@@ -13,6 +13,7 @@
 #include <mvsim/World.h>
 #include <mvsim/WorldElements/VerticalPlane.h>
 
+#include <array>
 #include <iostream>
 #include <rapidxml.hpp>
 
@@ -392,6 +393,13 @@ void VerticalPlane::createVisualRepresentation(
 			gl_plane_text_->assignNormalMap(mrpt::img::CImage::LoadFromFile(localNormalFile));
 		}
 	}
+	else
+	{
+		// Plain color: a white texture keeps the vertex colors.
+		mrpt::img::CImage white(1, 1, mrpt::img::CH_RGB);
+		white.setPixel({0, 0}, mrpt::img::TColor(0xff, 0xff, 0xff));
+		gl_plane_text_->assignImage(white);
+	}
 
 	gl_plane_text_->cullFaces(
 		mrpt::typemeta::TEnumType<mrpt::viz::TCullFace>::name2value(cull_faces_));
@@ -494,124 +502,42 @@ void VerticalPlane::renderWallFace(
 		const auto seg_p0_2d = p0 + TPoint2Df(dir.x, dir.y) * seg.pos_start + normal_offset;
 		const auto seg_p1_2d = p0 + TPoint2Df(dir.x, dir.y) * seg.pos_end + normal_offset;
 
-		if (texture)
+		// Texture coordinates are needed even without a texture: equal UVs at
+		// all vertices make the shading tangents degenerate (black faces).
+		const float u_min = seg.pos_start / textureSizeX_;
+		const float u_max = seg.pos_end / textureSizeX_;
+		const float v_min = seg.z_start / textureSizeY_;
+		const float v_max = seg.z_end / textureSizeY_;
+
+		// Corners: (start, bottom), (end, bottom), (end, top), (start, top)
+		const std::array<TPoint3Df, 4> pts = {
+			TPoint3Df(seg_p0_2d.x, seg_p0_2d.y, seg.z_start),
+			TPoint3Df(seg_p1_2d.x, seg_p1_2d.y, seg.z_start),
+			TPoint3Df(seg_p1_2d.x, seg_p1_2d.y, seg.z_end),
+			TPoint3Df(seg_p0_2d.x, seg_p0_2d.y, seg.z_end)};
+		const std::array<TPoint2Df, 4> uvs = {
+			TPoint2Df(u_min, v_min), TPoint2Df(u_max, v_min), TPoint2Df(u_max, v_max),
+			TPoint2Df(u_min, v_max)};
+
+		// Two triangles per segment, wound towards the face normal:
+		const std::array<std::array<int, 3>, 2> frontOrder = {{{0, 1, 2}, {0, 2, 3}}};
+		const std::array<std::array<int, 3>, 2> backOrder = {{{0, 2, 1}, {0, 3, 2}}};
+		const auto& order = is_front_face ? frontOrder : backOrder;
+
+		for (const auto& tri : order)
 		{
-			// Compute texture coordinates
-			const float u_min = seg.pos_start / textureSizeX_;
-			const float u_max = seg.pos_end / textureSizeX_;
-			const float v_min = seg.z_start / textureSizeY_;
-			const float v_max = seg.z_end / textureSizeY_;
-
-			// Triangle 1
+			mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
+			for (int i = 0; i < 3; i++)
 			{
-				mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-				if (is_front_face)
+				t.vertices[i].xyzrgba.pt = pts[tri[i]];
+				t.vertices[i].uv = uvs[tri[i]];
+				if (!texture)
 				{
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_start};
-					t.vertices[2].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-
-					t.vertices[0].uv = {u_min, v_min};
-					t.vertices[1].uv = {u_max, v_min};
-					t.vertices[2].uv = {u_max, v_max};
+					t.vertices[i].setColor(color_);
 				}
-				else
-				{
-					// Reverse winding for back face
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-					t.vertices[2].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_start};
-
-					// UV coordinates must match the new vertex order
-					t.vertices[0].uv = {u_min, v_min};	// p0, z_start
-					t.vertices[1].uv = {u_max, v_max};	// p1, z_end
-					t.vertices[2].uv = {u_max, v_min};	// p1, z_start
-				}
-
-				t.computeNormals();
-				gl_plane_text_->insertTriangle(t);
 			}
-
-			// Triangle 2
-			{
-				mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-				if (is_front_face)
-				{
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-					t.vertices[2].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_end};
-
-					t.vertices[0].uv = {u_min, v_min};
-					t.vertices[1].uv = {u_max, v_max};
-					t.vertices[2].uv = {u_min, v_max};
-				}
-				else
-				{
-					// Reverse winding for back face
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_end};
-					t.vertices[2].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-
-					// UV coordinates must match the new vertex order
-					t.vertices[0].uv = {u_min, v_min};	// p0, z_start
-					t.vertices[1].uv = {u_min, v_max};	// p0, z_end
-					t.vertices[2].uv = {u_max, v_max};	// p1, z_end
-				}
-
-				t.computeNormals();
-				gl_plane_text_->insertTriangle(t);
-			}
-		}
-		else
-		{
-			// Plain color
-			// Triangle 1
-			{
-				mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-				if (is_front_face)
-				{
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_start};
-					t.vertices[2].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-				}
-				else
-				{
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-					t.vertices[2].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_start};
-				}
-
-				t.vertices[0].setColor(color_);
-				t.vertices[1].setColor(color_);
-				t.vertices[2].setColor(color_);
-
-				t.computeNormals();
-				gl_plane_text_->insertTriangle(t);
-			}
-
-			// Triangle 2
-			{
-				mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-				if (is_front_face)
-				{
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-					t.vertices[2].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_end};
-				}
-				else
-				{
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_end};
-					t.vertices[2].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-				}
-
-				t.vertices[0].setColor(color_);
-				t.vertices[1].setColor(color_);
-				t.vertices[2].setColor(color_);
-
-				t.computeNormals();
-				gl_plane_text_->insertTriangle(t);
-			}
+			t.computeNormals();
+			gl_plane_text_->insertTriangle(t);
 		}
 	}
 }

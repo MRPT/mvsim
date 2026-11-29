@@ -62,12 +62,15 @@ std::string tempPath(const std::string& suffix)
  * 20 cm wide, centered at kLandmark, facing the cameras and uniformly lit),
  * with an RGB camera (20 Hz, at height camZ) and an RGB-D camera (10 Hz). */
 std::string writeWorld(
-	const std::string& cameraTags, const std::string& rgbdTags, double camZ = kLandmark.z)
+	const std::string& cameraTags, const std::string& rgbdTags, double camZ = kLandmark.z,
+	const std::string& extraElements = "")
 {
 	const std::string path = tempPath("cameras.world.xml");
 	std::ofstream f(path);
 	f << R"(<mvsim_world version="1.0">
   <element class="horizontal_plane"><x_min>-20</x_min><x_max>20</x_max><y_min>-20</y_min><y_max>20</y_max><z>0</z><color>#808080</color></element>
+  )" << extraElements
+	  << R"(
   <block name="wall"><static>true</static><color>#4060a0</color><zmin>0</zmin><zmax>4</zmax>
     <shape><pt>8 -10</pt><pt>8.5 -10</pt><pt>8.5 10</pt><pt>8 10</pt></shape><init_pose>0 0 0</init_pose></block>
   <block name="landmark"><static>true</static><skip_elevation_adjust/><color>#ff0000</color>
@@ -741,6 +744,49 @@ void test_determinism()
 	std::remove(traj.c_str());
 }
 
+void test_plain_vertical_plane()
+{
+	// A plain-color vertical plane (no texture) must be shaded with its color:
+	const std::string world = writeWorld(
+		"", "", kLandmark.z,
+		"<element class=\"vertical_plane\"><x0>6</x0><y0>-10</y0><x1>6</x1><y1>10</y1>"
+		"<z>0</z><height>4</height><color>#c0c0c0</color><cull_face>NONE</cull_face></element>");
+	const std::string traj = writeTrajectory();
+	const std::string out = tempPath("plainwall.rawlog");
+	EXPECT_TRUE(runDatasetGen(world, traj, out, "--duration 0.1 --seed 3") == 0);
+
+	mrpt::img::CImage::setImagesPathBase(imagesDirOf(out));
+	double sum = 0;
+	size_t n = 0;
+	for (const auto& o : loadObservations(out))
+	{
+		auto im = std::dynamic_pointer_cast<mrpt::obs::CObservationImage>(o);
+		if (!im)
+		{
+			continue;
+		}
+		im->load();
+		// Upper left part of the image: only the plane is seen there.
+		for (int v = 60; v < 120; v++)
+		{
+			const uint8_t* row = im->image.ptrLine<uint8_t>(v);
+			for (int u = 40; u < 200; u++)
+			{
+				sum += row[u * im->image.channels()];
+				n++;
+			}
+		}
+	}
+	EXPECT_GT(n, 0U);
+	const double mean = n > 0 ? sum / static_cast<double>(n) : 0.0;
+	EXPECT_GT(mean, 60.0);
+	std::cout << "Plain vertical plane: mean red level " << mean << "\n";
+
+	removeOutputs(out);
+	std::remove(world.c_str());
+	std::remove(traj.c_str());
+}
+
 void test_depth_error_model()
 {
 	// Depths beyond the range stay out of it, those that become non-positive
@@ -859,6 +905,7 @@ int main()
 		test_fisheye();
 		test_determinism();
 		test_depth_errors();
+		test_plain_vertical_plane();
 	}
 	catch (const std::exception& e)
 	{
