@@ -322,6 +322,12 @@ void DepthCameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 		fbo_renderer_rgb_ = std::make_shared<mrpt::opengl::CFBORender>(p);
 		rgbDistortion_.applyTo(
 			*fbo_renderer_rgb_, sensor_params_.cameraParamsIntensity, noiseSeed());
+		if (rgbDistortion_.grayscale)
+		{
+			world()->logStr(
+				mrpt::system::LVL_WARN,
+				"Camera '" + name_ + "': <rgb_grayscale> is not simulated, images are RGB.");
+		}
 	}
 
 	if (!fbo_renderer_depth_ && sense_depth_ && !single_render_pass_)

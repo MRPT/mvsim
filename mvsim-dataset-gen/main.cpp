@@ -904,6 +904,8 @@ int main(int argc, char** argv)
 				ASSERTMSG_(
 					io.exposureTime <= cam->sensor_period(),
 					"Camera '" + label + "': <exposure_time> must not exceed the sensor period");
+				// The sensor format, not an error: also in ideal (noiseless) data.
+				m.grayscale = io.grayscale;
 				// Deterministic image formation, also off in ideal (noiseless) data:
 				if (!noiseless)
 				{
@@ -943,6 +945,7 @@ int main(int argc, char** argv)
 				im.exposureMaxSamples = sm.exposureMaxSamples;
 				im.vignetting = sm.vignetting;
 				im.responseGamma = sm.responseGamma;
+				im.grayscale = sm.grayscale;
 				im.files = imagesDirName + "/" + label + "_%06d.png";
 				camGt.rgb = im;
 				groundTruth.cameras.push_back(camGt);

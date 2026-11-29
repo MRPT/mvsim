@@ -75,22 +75,23 @@ struct OdometryGroundTruth
 	double rotNoiseRel = 0;
 };
 
-/** One image stream of a camera (RGB or depth). */
+/** One image stream of a camera (RGB or gray, or depth). */
 struct CameraImageGroundTruth
 {
 	mrpt::img::TCamera camera;	//!< Intrinsics and lens distortion
 	mrpt::poses::CPose3D pose;	//!< Of the optical frame on the vehicle
 	double clipMin = 0;
 	double clipMax = 0;
-	double noiseStd = 0;  //!< RGB: [intensity levels]; depth: [m]
-	double rollingShutterLineTime = 0;	//!< [s], RGB only
+	double noiseStd = 0;  //!< RGB or gray: [intensity levels]; depth: [m]
+	double rollingShutterLineTime = 0;	//!< [s], RGB or gray only
 	int rollingShutterBands = 0;
 	double imageCircleFovDeg = 0;  //!< [deg], fisheye lenses; 0: none
-	bool cpuImageFormation = false;	 //!< Exposure, vignetting, response
+	bool cpuImageFormation = false;	 //!< Exposure, vignetting, response, gray
 	double exposureTime = 0;  //!< [s], 0: instantaneous
 	int exposureMaxSamples = 0;
 	std::array<double, 3> vignetting = {0, 0, 0};
 	double responseGamma = 0;  //!< 0: sRGB
+	bool grayscale = false;	 //!< 8-bit gray images (else RGB)
 	std::string files;	//!< Path pattern, relative to the dataset directory
 	bool isDepth = false;
 	double depthUnit = 0;  //!< [m]

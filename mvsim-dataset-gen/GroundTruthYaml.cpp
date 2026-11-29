@@ -475,6 +475,10 @@ void writeCameraImage(
 				o << indent << "response: {model: srgb}\n";
 			}
 		}
+		if (im.grayscale)
+		{
+			o << indent << "encoding: mono8\n";
+		}
 	}
 	o << indent << "files: " << str(im.files) << "\n";
 }

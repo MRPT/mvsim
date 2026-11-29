@@ -307,8 +307,8 @@ Example: a camera with barrel distortion and some pixel noise:
    .. literalinclude:: ../definitions/camera.sensor.xml
       :language: xml
 
-Exposure, vignetting and camera response (offline datasets)
-###########################################################
+Exposure, vignetting, camera response and gray images (offline datasets)
+########################################################################
 
 Only simulated by :doc:`mvsim-dataset-gen`, for ``camera`` sensors (all off
 by default). Images are then formed on the CPU in linear light: the sRGB
@@ -328,6 +328,14 @@ encoded by the camera response, and the pixel noise is added last.
 - ``response_gamma``: 0 (default) for the sRGB response of the renders;
   otherwise an irradiance ``E`` in [0, 1] gives the intensity
   ``255 E^(1 / response_gamma)``.
+- ``grayscale``: ``true`` for a monochrome sensor (default ``false``):
+  8-bit gray images (``mono8``) of the luminance of the irradiance,
+  ``Y = 0.2126 R + 0.7152 G + 0.0722 B`` (Rec. 709), taken before the
+  vignetting, saturation and response, with one noise draw per pixel, so
+  the noise std is ``image_noise_std`` (converting RGB images to gray would
+  average the noise of the channels). It works with the rolling shutter,
+  the exposure and fisheye lenses. The interactive simulator renders RGB
+  images instead, with a warning when it creates the camera renderer.
 
 ----
 

@@ -196,6 +196,14 @@ void CameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 
 		fbo_renderer_rgb_ = std::make_shared<mrpt::opengl::CFBORender>(p);
 		distortion_.applyTo(*fbo_renderer_rgb_, sensor_params_.cameraParams, noiseSeed());
+		if (distortion_.grayscale)
+		{
+			world()->logStr(
+				mrpt::system::LVL_WARN,
+				"Camera '" + name_ +
+					"': <grayscale> is only simulated by mvsim-dataset-gen, "
+					"images are RGB here.");
+		}
 	}
 
 	auto viewport = world3DScene.getViewport();
@@ -308,6 +316,7 @@ void CameraDistortionOptions::declareParams(
 	params[prefix + "vignetting_v2"] = TParamEntry("%lf", &vignettingV2);
 	params[prefix + "vignetting_v3"] = TParamEntry("%lf", &vignettingV3);
 	params[prefix + "response_gamma"] = TParamEntry("%lf", &responseGamma);
+	params[prefix + "grayscale"] = TParamEntry("%bool", &grayscale);
 }
 
 void CameraDistortionOptions::applyTo(mrpt::img::TCamera& cam) const
