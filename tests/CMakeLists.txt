@@ -266,6 +266,15 @@ target_compile_definitions(test_dataset_gen_cameras PRIVATE
 add_dependencies(test_dataset_gen_cameras mvsim-dataset-gen)
 
 mvsim_add_test(
+	TARGET test_dataset_gen_block_geometry
+	SOURCES test_dataset_gen_block_geometry.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../mvsim-dataset-gen/SceneBuilder.cpp
+	LINK_LIBRARIES mvsim::simulator mvsim::raytracer
+	)
+target_include_directories(test_dataset_gen_block_geometry PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/../mvsim-dataset-gen
+	)
+
+mvsim_add_test(
 	TARGET test_xml_if_in_instances
 	SOURCES test_xml_if_in_instances.cpp
 	LINK_LIBRARIES mvsim::simulator

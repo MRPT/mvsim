@@ -124,33 +124,35 @@ void addBlock(
 		}
 		case GeometryType::SemiCylinderBump:
 		{
-			// A half-ellipse cross section (width ly, height lz) extruded
-			// along local X in [0,lx], matching the same
-			// z(y) = lz*sqrt(max(0,1-(2y/ly)^2)) profile used by
-			// Block::getElevationAt() for this geometry type. mvsim's own
-			// visual model reaches this shape via a scaled+rotated
-			// CCylinder tied to <shape_from_visual/>'s bounding box, whose
-			// exact local-X placement is not otherwise pinned down; this
-			// is a faithful, self-consistent reconstruction of the same
-			// profile rather than a byte-exact replay of that pipeline.
+			// The visual model (and so the collision shape from
+			// <shape_from_visual/>): an elliptic cylinder along local X in
+			// [-lx/2, lx/2], with semi-axes ly/2 (Y) and lz (Z). Only its upper
+			// half is above the ground: its curved side, tessellated in angle
+			// as the visual model (same vertices for vertex_count=64), and its
+			// two half-elliptic ends.
 			const double lx = block.geometryLx(), ly = block.geometryLy(), lz = block.geometryLz();
-			constexpr int kSlices = 16;
+			constexpr int kSlices = 32;
 			const auto profile = [&](int i)
 			{
-				const double y = -ly * 0.5 + ly * i / kSlices;
-				const double f = std::sqrt(std::max(0.0, 1.0 - std::pow(2 * y / ly, 2)));
-				return std::pair<double, double>{y, lz * f};
+				const double a = M_PI * i / kSlices;
+				return std::pair<double, double>{0.5 * ly * std::cos(a), lz * std::sin(a)};
 			};
+			const double x0 = -0.5 * lx;
+			const double x1 = 0.5 * lx;
+			const TPoint3D c0 = pose.composePoint(TPoint3D(x0, 0, 0));
+			const TPoint3D c1 = pose.composePoint(TPoint3D(x1, 0, 0));
 			for (int i = 0; i < kSlices; i++)
 			{
 				const auto [y0, z0] = profile(i);
 				const auto [y1, z1] = profile(i + 1);
-				const TPoint3D a0 = pose.composePoint(TPoint3D(0, y0, z0));
-				const TPoint3D a1 = pose.composePoint(TPoint3D(0, y1, z1));
-				const TPoint3D b0 = pose.composePoint(TPoint3D(lx, y0, z0));
-				const TPoint3D b1 = pose.composePoint(TPoint3D(lx, y1, z1));
+				const TPoint3D a0 = pose.composePoint(TPoint3D(x0, y0, z0));
+				const TPoint3D a1 = pose.composePoint(TPoint3D(x0, y1, z1));
+				const TPoint3D b0 = pose.composePoint(TPoint3D(x1, y0, z0));
+				const TPoint3D b1 = pose.composePoint(TPoint3D(x1, y1, z1));
 				scene.addPrimitive(primitiveOf(mvsim::rt::Triangle{a0, b0, b1}, block));
 				scene.addPrimitive(primitiveOf(mvsim::rt::Triangle{a0, b1, a1}, block));
+				scene.addPrimitive(primitiveOf(mvsim::rt::Triangle{c0, a1, a0}, block));
+				scene.addPrimitive(primitiveOf(mvsim::rt::Triangle{c1, b0, b1}, block));
 			}
 			return;
 		}
