@@ -202,6 +202,29 @@ lighter pixels represent higher elevations and darker pixels represent lower ele
 * **<corner_min_x>, <corner_min_y>** - World coordinates of the map corner
 * **<texture_extension_x>, <texture_extension_y>** - Texture size in world units (0=auto)
 * **<texture_image_rotate>** - Rotation angle for texture in degrees: 0, 90, -90 or 180 (clockwise for positive values)
+* **<detail_texture>** - Optional detail texture: a small, high resolution image tiled over the
+  terrain, which modulates the main texture (or the ``mesh_color``, if there is no main texture)
+  to give sharp ground images close to cameras. Its color multiplies the main one by
+  ``2 * detail``, so a mid-gray detail keeps the brightness. Visual only (it changes neither the
+  physics nor the ray tracing of ``mvsim-dataset-gen``). Requires an MRPT version with detail
+  maps; otherwise it is ignored with a warning.
+* **<detail_texture_size_x>, <detail_texture_size_y>** - Meters per repeat of the detail texture
+  along world X and Y (default: 1). The repeats start at the terrain corner and do not depend on
+  the main texture mapping (``texture_extension_x/y``, ``texture_image_rotate``). Seen from
+  above with +X to the right and +Y up, the detail image is upright and unmirrored.
+* **<detail_normal_map>** - Optional normal map for the detail texture, tiled as it (OpenGL
+  convention: green points to the image top).
+
+.. code-block:: xml
+
+   <element class="elevation_map">
+       <!-- ... -->
+       <texture_image>terrain_texture.jpg</texture_image>
+       <detail_texture>gravel.png</detail_texture>
+       <detail_texture_size_x>0.5</detail_texture_size_x>
+       <detail_texture_size_y>0.5</detail_texture_size_y>
+       <detail_normal_map>gravel_normal.png</detail_normal_map>
+   </element>
 
 .. warning::
    Do not use both **<texture_image>** and **<mesh_color>** simultaneously. Choose one method

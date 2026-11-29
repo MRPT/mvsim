@@ -95,6 +95,18 @@ mvsim_add_test(
 	)
 
 mvsim_add_test(
+	TARGET test_terrain_detail_texture
+	SOURCES test_terrain_detail_texture.cpp
+	LINK_LIBRARIES mvsim::simulator
+	)
+
+mvsim_add_test(
+	TARGET test_terrain_detail_render
+	SOURCES test_terrain_detail_render.cpp
+	LINK_LIBRARIES mvsim::simulator
+	)
+
+mvsim_add_test(
 	TARGET test_camera_distortion
 	SOURCES test_camera_distortion.cpp
 	LINK_LIBRARIES mvsim::simulator

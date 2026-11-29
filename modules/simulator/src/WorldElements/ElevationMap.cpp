@@ -9,12 +9,14 @@
 
 #include <mrpt/maps/CSimplePointsMap.h>
 #include <mrpt/version.h>
+#include <mrpt/viz/CVisualObject.h>	 // MRPT_VIZ_HAS_DETAIL_MAPS
 #include <mrpt/viz/Scene.h>
 #include <mvsim/VehicleBase.h>
 #include <mvsim/World.h>
 #include <mvsim/WorldElements/ElevationMap.h>
 
 #include <Eigen/Dense>	// asEigen()
+#include <cmath>
 #include <limits>
 #include <rapidxml.hpp>
 
@@ -65,6 +67,51 @@ mrpt::img::CImage rotateImageRightAngle(const mrpt::img::CImage& src, int angle_
 		}
 	}
 	return dst;
+}
+
+/** Rotates a tangent-space normal map as rotateImageRightAngle() does, and
+ * also the normals encoded in it, so they keep their directions on the
+ * surface. */
+mrpt::img::CImage rotateNormalMapRightAngle(const mrpt::img::CImage& src, int angle_deg)
+{
+	if (!src.isColor())
+	{
+		throw std::runtime_error("[ElevationMap] ERROR: normal map image must be RGB");
+	}
+	if (angle_deg == 0)
+	{
+		return src;
+	}
+	mrpt::img::CImage im = rotateImageRightAngle(src, angle_deg);
+	const bool isBGR = im.getChannelsOrder() == std::string("BGR");
+	const int8_t chR = isBGR ? 2 : 0;
+	const int8_t chG = 1;
+	for (int row = 0; row < static_cast<int>(im.getHeight()); row++)
+	{
+		for (int col = 0; col < static_cast<int>(im.getWidth()); col++)
+		{
+			uint8_t& r = im.at<uint8_t>(col, row, chR);
+			uint8_t& g = im.at<uint8_t>(col, row, chG);
+			const uint8_t r0 = r;
+			const uint8_t g0 = g;
+			if (angle_deg == 90)
+			{
+				r = g0;
+				g = 255 - r0;
+			}
+			else if (angle_deg == -90)
+			{
+				r = 255 - g0;
+				g = r0;
+			}
+			else
+			{
+				r = 255 - r0;
+				g = 255 - g0;
+			}
+		}
+	}
+	return im;
 }
 
 mrpt::math::CMatrixFloat applyConvolution(
@@ -174,7 +221,19 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 	std::string convolution_kernel_str;
 	params["apply_kernel"] = TParamEntry("%s", &convolution_kernel_str);
 
+	params["detail_texture"] = TParamEntry("%s", &detail_.image);
+	params["detail_normal_map"] = TParamEntry("%s", &detail_.normalMap);
+	params["detail_texture_size_x"] = TParamEntry("%lf", &detail_.sizeX);
+	params["detail_texture_size_y"] = TParamEntry("%lf", &detail_.sizeY);
+
 	parse_xmlnode_children_as_param(*root, params, world_->user_defined_variables());
+
+	ASSERTMSG_(
+		detail_.normalMap.empty() || !detail_.image.empty(),
+		"[ElevationMap] <detail_normal_map> requires <detail_texture>");
+	ASSERTMSG_(
+		detail_.image.empty() || (detail_.sizeX > 0 && detail_.sizeY > 0),
+		"[ElevationMap] <detail_texture_size_x> and <detail_texture_size_y> must be positive");
 
 	// Load elevation data & (optional) image data:
 	mrpt::math::CMatrixFloat elevation_data;
@@ -319,47 +378,11 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 		}
 	}
 
-	// Optional normal map for the texture image:
+	// Optional normal map for the texture image, rotated as the texture:
 	if (mesh_image && !sTextureImgFile.empty() && !sNormalMapImgFile.empty())
 	{
-		normal_map_image = world_->getTextureImage(sNormalMapImgFile);
-		if (normal_map_image->isColor() == false)
-			throw std::runtime_error("[ElevationMap] ERROR: normal map image must be RGB");
-
-		if (texture_rotate != 0)
-		{
-			// Rotate the image as the texture, then the normals encoded in it:
-			mrpt::img::CImage im = rotateImageRightAngle(*normal_map_image, texture_rotate);
-			const bool isBGR = im.getChannelsOrder() == std::string("BGR");
-			const int chR = isBGR ? 2 : 0;
-			const int chG = 1;
-			for (int row = 0; row < static_cast<int>(im.getHeight()); row++)
-			{
-				for (int col = 0; col < static_cast<int>(im.getWidth()); col++)
-				{
-					uint8_t& r = im.at<uint8_t>(col, row, chR);
-					uint8_t& g = im.at<uint8_t>(col, row, chG);
-					const uint8_t r0 = r;
-					const uint8_t g0 = g;
-					if (texture_rotate == 90)
-					{
-						r = g0;
-						g = 255 - r0;
-					}
-					else if (texture_rotate == -90)
-					{
-						r = 255 - g0;
-						g = r0;
-					}
-					else
-					{
-						r = 255 - r0;
-						g = 255 - g0;
-					}
-				}
-			}
-			normal_map_image = std::move(im);
-		}
+		normal_map_image =
+			rotateNormalMapRightAngle(world_->getTextureImage(sNormalMapImgFile), texture_rotate);
 	}
 
 	// Optional height filtering:
@@ -422,6 +445,15 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 	// Smooth (not blocky) texture close to the camera:
 	gl_mesh_->enableTextureLinearInterpolation(true);
 
+#if defined(MRPT_VIZ_HAS_DETAIL_MAPS)
+	// The detail texture modulates the main one: without one, use the mesh color.
+	if (!mesh_image && !detail_.image.empty())
+	{
+		mesh_image.emplace(1, 1, mrpt::img::CH_RGB);
+		mesh_image->setPixel({0, 0}, mesh_color);
+	}
+#endif
+
 	if (mesh_image)
 	{
 		gl_mesh_->assignImageAndZ(*mesh_image, elevation_data);
@@ -438,6 +470,36 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 	}
 
 	gl_mesh_->setGridLimits(corner_min_x, corner_min_x + LX, corner_min_y, corner_min_y + LY);
+
+	if (!detail_.image.empty())
+	{
+#if defined(MRPT_VIZ_HAS_DETAIL_MAPS)
+		// CMesh lays image columns along +Y and rows along +X: rotate the detail
+		// images so they look upright and unmirrored from above (+X right, +Y up).
+		gl_mesh_->assignDetailMap(
+			rotateImageRightAngle(world_->getTextureImage(detail_.image), 90), detailUVScale());
+		if (!detail_.normalMap.empty())
+		{
+			gl_mesh_->assignDetailNormalMap(
+				rotateNormalMapRightAngle(world_->getTextureImage(detail_.normalMap), 90));
+		}
+#else
+		world_->logStr(
+			mrpt::system::LVL_WARN,
+			"[ElevationMap] <detail_texture> is ignored: it needs an MRPT version with detail "
+			"maps (MRPT_VIZ_HAS_DETAIL_MAPS)");
+#endif
+	}
+}
+
+mrpt::math::TPoint2Df ElevationMap::detailUVScale() const
+{
+	// Meters covered by the main texture coordinates from 0 to 1, as in CMesh:
+	const double mainX =
+		textureExtensionX_ != 0 ? std::abs(textureExtensionX_) : meshMaxX_ - meshMinX_;
+	const double mainY =
+		textureExtensionY_ != 0 ? std::abs(textureExtensionY_) : meshMaxY_ - meshMinY_;
+	return {static_cast<float>(mainY / detail_.sizeY), static_cast<float>(mainX / detail_.sizeX)};
 }
 
 void ElevationMap::internalGuiUpdate(
