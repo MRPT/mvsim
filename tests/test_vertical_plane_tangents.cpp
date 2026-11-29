@@ -6,10 +6,10 @@
   |   See COPYING                                                           |
   +-------------------------------------------------------------------------+ */
 
-// Every triangle of a vertical plane (faces, end caps, door and window jambs;
-// plain and textured) must have texture coordinates that give a shading
-// tangent not parallel to its normal: MRPT falls back to (1,0,0) for
-// degenerate coordinates, and lit faces along +-X then render black. No GPU.
+// Every triangle of a plain-color vertical plane (faces, end caps, door and
+// window jambs) must have texture coordinates that give a shading tangent not
+// parallel to its normal: MRPT falls back to (1,0,0) for degenerate
+// coordinates, and lit faces along +-X then render black. No GPU.
 
 #include <mrpt/viz/CSetOfTexturedTriangles.h>
 #include <mrpt/viz/Scene.h>
