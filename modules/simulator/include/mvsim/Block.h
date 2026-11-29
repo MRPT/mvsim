@@ -13,7 +13,6 @@
 #include <box2d/b2_friction_joint.h>
 #include <box2d/b2_polygon_shape.h>
 #include <box2d/b2_world.h>
-#include <mrpt/img/CImage.h>
 #include <mrpt/img/TColor.h>
 #include <mrpt/math/TPolygon2D.h>
 #include <mrpt/poses/CPose2D.h>
@@ -265,8 +264,9 @@ class Block : public CVisualObject, public Simulable
 	void internal_parseGeometry(const rapidxml::xml_node<char>& xml_geom_node);
 
 	/** Adds the visual model of a <geometry> tag. With a texture, it is
-	 * replaced by its textured version, but the collision shape still comes
-	 * from the untextured one, so textures never change the physics. */
+	 * replaced by its textured version when first rendered, but the
+	 * collision shape still comes from the untextured one, so textures never
+	 * change the physics. */
 	void addGeometryVisual(
 		const mrpt::viz::CVisualObject::Ptr& glModel, const mrpt::poses::CPose3D& modelPose = {});
 
@@ -274,9 +274,10 @@ class Block : public CVisualObject, public Simulable
 	 * no <geometry>), or nullptr if it has no texture. */
 	mrpt::viz::CSetOfTexturedTriangles::Ptr createTexturedVisual() const;
 
-	/** The texture image, if any (shared with other users of the same file
-	 * through World::getTextureImage()) */
-	mrpt::img::CImage texture_;
+	/** With a texture: the group with the untextured <geometry> model, until
+	 * it is replaced by the textured one (only if it is ever rendered, so the
+	 * texture file is not read otherwise). */
+	mrpt::viz::CSetOfObjects::Ptr glGeometryGroup_;
 
 	/// Params for the <geometry> XML tag:
 	struct GeometryParams

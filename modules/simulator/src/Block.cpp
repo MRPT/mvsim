@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <map>
 #include <optional>
 #include <rapidxml.hpp>
@@ -109,14 +110,18 @@ void addQuad(
 	addTriangle(o, m, a, c, d);
 }
 
+/** Distances (rightwards, upwards) in meters of a point of a cap, as seen
+ * from outside, for the top (true) or bottom cap. */
+using CapMapping = std::function<TPoint2Df(const TPoint2Df& p, bool top)>;
+
 /** Adds the polygon `poly` (counterclockwise) extruded along +Z from z0 to
  * z1. Sides mapped by the length along the perimeter (restarting at each side
- * unless `continuousU`) and z; caps by x and y, fan triangulated as untextured
- * prisms. `smooth`: averaged normals at the vertices of the sides (curved
- * surfaces). */
+ * unless `continuousU`) and z; caps by `capMapping`, or x and y if empty, fan
+ * triangulated as untextured prisms. `smooth`: averaged normals at the
+ * vertices of the sides (curved surfaces). */
 void addExtrusion(
 	TexturedTriangles& o, const TextureMapping& m, const std::vector<TPoint2Df>& poly, float z0,
-	float z1, bool smooth, bool continuousU)
+	float z1, bool smooth, bool continuousU, const CapMapping& capMapping = {})
 {
 	const size_t n = poly.size();
 
@@ -154,8 +159,10 @@ void addExtrusion(
 			{{a.x, a.y, z1}, m.uv(u0, z1), vertexNormal(i)});
 	}
 
-	const auto capVertex = [&](const TPoint2Df& p, float z) -> Vertex {
-		return {{p.x, p.y, z}, m.uv(p.x, p.y), {}};
+	const auto capVertex = [&](const TPoint2Df& p, float z) -> Vertex
+	{
+		const auto rightUp = capMapping ? capMapping(p, z == z1) : p;
+		return {{p.x, p.y, z}, m.uv(rightUp.x, rightUp.y), {}};
 	};
 	for (size_t i = 1; i + 1 < n; i++)
 	{
@@ -348,13 +355,12 @@ Block::Ptr Block::factory(World* parent, const rapidxml::xml_node<char>* rootIn)
 	parse_xmlnode_children_as_param(
 		*root, block->params_, parent->user_defined_variables(), "[Block::factory]");
 
-	// Optional texture (visual only):
+	// Optional texture (visual only, read when first rendered):
 	if (!block->textureFileName_.empty())
 	{
 		ASSERTMSG_(
 			block->textureSizeX_ > 0 && block->textureSizeY_ > 0,
 			"texture_size_x and texture_size_y must be positive");
-		block->texture_ = parent->getTextureImage(block->textureFileName_);
 
 		// Untinted texture, unless a color is given:
 		if (!nodes.first_node("color"))
@@ -378,7 +384,7 @@ Block::Ptr Block::factory(World* parent, const rapidxml::xml_node<char>* rootIn)
 		block->internal_parseGeometry(*xml_geom);
 	}
 
-	if (!block->texture_.isEmpty() && hasVisualModel &&
+	if (!block->textureFileName_.empty() && hasVisualModel &&
 		block->geometryType() == GeometryType::Invalid)
 	{
 		parent->logFmt(
@@ -489,6 +495,15 @@ void Block::internalGuiUpdate(
 	const mrpt::optional_ref<mrpt::viz::Scene>& viz,
 	const mrpt::optional_ref<mrpt::viz::Scene>& physical, bool childrenOnly)
 {
+	// Textured <geometry>: replace the untextured model when first rendered:
+	if (glGeometryGroup_ && viz && physical)
+	{
+		const auto glTextured = createTexturedVisual();
+		glGeometryGroup_->clear();
+		glGeometryGroup_->insert(glTextured);
+		glGeometryGroup_.reset();
+	}
+
 	// 1st time call?? -> Create objects
 	// ----------------------------------
 	if (!childrenOnly)
@@ -876,16 +891,15 @@ void Block::addGeometryVisual(
 	const mrpt::viz::CVisualObject::Ptr& glModel, const mrpt::poses::CPose3D& modelPose)
 {
 	auto glGroup = addCustomVisualization(glModel, modelPose);
-	if (auto glTextured = createTexturedVisual(); glTextured)
+	if (!textureFileName_.empty())
 	{
-		glGroup->clear();
-		glGroup->insert(glTextured);
+		glGeometryGroup_ = glGroup;	 // see internalGuiUpdate()
 	}
 }
 
 mrpt::viz::CSetOfTexturedTriangles::Ptr Block::createTexturedVisual() const
 {
-	if (texture_.isEmpty())
+	if (textureFileName_.empty())
 	{
 		return {};
 	}
@@ -893,7 +907,7 @@ mrpt::viz::CSetOfTexturedTriangles::Ptr Block::createTexturedVisual() const
 	auto o = TexturedTriangles::Create();
 	// Same options as textured planes, so they can share the GPU texture:
 	o->enableTextureLinearInterpolation(true);
-	o->assignImage(texture_);
+	o->assignImage(world_->getTextureImage(textureFileName_));
 
 	TextureMapping m;
 	m.sizeX = static_cast<float>(textureSizeX_);
@@ -913,9 +927,14 @@ mrpt::viz::CSetOfTexturedTriangles::Ptr Block::createTexturedVisual() const
 				*o, m, ellipsePolygon(g.radius, g.radius, g.vertex_count), 0, g.length, true, true);
 			break;
 		case GeometryType::SemiCylinderBump:
-			// In the frame of the untextured model: a scaled cylinder along +Z
+			// In the frame of the untextured model: a scaled cylinder along +Z,
+			// which is the block +X, with its X along the block -Z. Its ends
+			// (at -X and +X in the block frame) are upright from outside:
 			addExtrusion(
-				*o, m, ellipsePolygon(g.lz, 0.5f * g.ly, g.vertex_count), 0, g.lx, true, true);
+				*o, m, ellipsePolygon(g.lz, 0.5f * g.ly, g.vertex_count), 0, g.lx, true, true,
+				[](const TPoint2Df& p, bool top) -> TPoint2Df {
+					return {top ? p.y : -p.y, -p.x};
+				});
 			break;
 		case GeometryType::Sphere:
 			addSphere(*o, m, g.radius, g.vertex_count);

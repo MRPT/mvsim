@@ -166,30 +166,30 @@ int main()
 {
 	try
 	{
-		const auto textured = getImage(worldXml(makeCheckerboard()));
-		if (!textured)
+		// The untextured box decides whether OpenGL rendering is available:
+		const auto plain = getImage(worldXml(""));
+		if (!plain)
 		{
 			std::cout << "[SKIPPED] No OpenGL rendering available.\n";
 			return 0;
 		}
-		const auto plain = getImage(worldXml(""));
-		EXPECT_TRUE(plain != nullptr);
-
 		int minV = 0;
 		int maxV = 0;
 		double mean = 0;
-		faceStats(textured->image, minV, maxV, mean);
-		std::cout << "Textured face: gray min=" << minV << " max=" << maxV << " mean=" << mean
+		faceStats(plain->image, minV, maxV, mean);
+		std::cout << "Untextured face: gray min=" << minV << " max=" << maxV << " mean=" << mean
 				  << "\n";
-		EXPECT_GT(maxV - minV, 100);
+		EXPECT_LT(maxV - minV, 20);
 		EXPECT_GT(mean, 30);
 
-		if (plain)
+		const auto textured = getImage(worldXml(makeCheckerboard()));
+		EXPECT_TRUE(textured != nullptr);
+		if (textured)
 		{
-			faceStats(plain->image, minV, maxV, mean);
-			std::cout << "Untextured face: gray min=" << minV << " max=" << maxV << " mean=" << mean
+			faceStats(textured->image, minV, maxV, mean);
+			std::cout << "Textured face: gray min=" << minV << " max=" << maxV << " mean=" << mean
 					  << "\n";
-			EXPECT_LT(maxV - minV, 20);
+			EXPECT_GT(maxV - minV, 100);
 			EXPECT_GT(mean, 30);
 		}
 	}

@@ -9,21 +9,27 @@
 // Textured blocks (no GPU needed): every triangle of each geometry type must
 // have texture coordinates giving a shading tangent not parallel to its normal
 // (MRPT falls back to (1,0,0) for degenerate ones, and lit faces along +-X
-// then render black), in meters divided by the meters per texture repeat.
-// Untextured blocks keep their models, and all the elements using the same
-// texture file share its image data (hence its GPU texture).
+// then render black), in meters divided by the meters per texture repeat, and
+// faces wound outwards with upright, unmirrored images. Textures do not change
+// the physics, untextured blocks keep their models, and all the elements using
+// the same texture file share its image data (hence its GPU texture).
 
 #include <mrpt/img/CImage.h>
+#include <mrpt/math/CMatrixFixed.h>
 #include <mrpt/system/filesystem.h>
 #include <mrpt/viz/CBox.h>
 #include <mrpt/viz/CMesh.h>
 #include <mrpt/viz/CPolyhedron.h>
+#include <mrpt/viz/CSetOfObjects.h>
 #include <mrpt/viz/CSetOfTexturedTriangles.h>
 #include <mrpt/viz/Scene.h>
 #include <mvsim/World.h>
 
+#include <chrono>
 #include <cmath>
 #include <exception>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -36,15 +42,17 @@ int g_failures = 0;
 
 namespace
 {
+using mrpt::math::TPoint3Df;
 using mrpt::math::TVector3Df;
+using M44 = mrpt::math::CMatrixDouble44;
 
-std::string makeTexture(const mrpt::img::TColor& c)
+std::string makeTexture(const mrpt::img::TColor& c, const std::string& file = {})
 {
 	mrpt::img::CImage img(16, 16, mrpt::img::CH_RGB);
 	img.filledRectangle({0, 0}, {15, 15}, c);
-	const auto file = mrpt::system::getTempFileName() + ".png";
-	ASSERT_(img.saveToFile(file));
-	return file;
+	const auto f = file.empty() ? mrpt::system::getTempFileName() + ".png" : file;
+	ASSERT_(img.saveToFile(f));
+	return f;
 }
 
 // Meters per texture repeat: different along U and V to catch swapped axes.
@@ -53,12 +61,13 @@ constexpr float kSizeY = 2.0f;
 
 // Geometries of the textured blocks (each with an untextured twin):
 const std::vector<std::pair<std::string, std::string>> kBlocks = {
-	{"box", R"(<geometry type="box" lx="1.5" ly="1.0" lz="1.2"/>)"},
-	{"cylinder", R"(<geometry type="cylinder" radius="0.4" length="3.0" vertex_count="16"/>)"},
-	{"sphere", R"(<geometry type="sphere" radius="0.5" vertex_count="12"/>)"},
-	{"ramp", R"(<geometry type="ramp" lx="2.0" ly="1.0" lz="0.5"/>)"},
+	{"box", R"(<geometry type="box" lx="1.5" ly="1.0" lz="1.2"/><shape_from_visual/>)"},
+	{"cylinder",
+	 R"(<geometry type="cylinder" radius="0.4" length="3.0" vertex_count="16"/><shape_from_visual/>)"},
+	{"sphere", R"(<geometry type="sphere" radius="0.5" vertex_count="12"/><shape_from_visual/>)"},
+	{"ramp", R"(<geometry type="ramp" lx="2.0" ly="1.0" lz="0.5"/><shape_from_visual/>)"},
 	{"bump",
-	 R"(<geometry type="semi_cylinder_bump" lx="1.0" ly="0.5" lz="0.2" vertex_count="10"/>)"},
+	 R"(<geometry type="semi_cylinder_bump" lx="1.0" ly="0.5" lz="0.2" vertex_count="10"/><shape_from_visual/>)"},
 	{"prism",
 	 "<zmin>0.2</zmin><zmax>1.7</zmax><shape><pt>0 0</pt><pt>0 1</pt><pt>1 1.5</pt><pt>2 "
 	 "1</pt><pt>2 0</pt></shape>"},
@@ -72,14 +81,16 @@ std::string blocksWorldXml(const std::string& tex)
 								"<texture_size_y>2.0</texture_size_y>";
 	std::string xml = R"(<mvsim_world version="1.0">
   <block:class name="tex_box">)" +
-					  texTags + kBlocks.at(0).second + R"(</block:class>
-  <block name="box_override" class="tex_box"><init_pose>0 -5 0</init_pose>
-    <texture_size_x>0.25</texture_size_x><color>#ff0000</color></block>
+					  texTags + kBlocks.at(0).second + R"(<mass>10</mass></block:class>
+  <block name="box_class" class="tex_box"><init_pose>0 -5 0</init_pose></block>
+  <block name="box_override" class="tex_box"><init_pose>5 -5 0</init_pose>
+    <texture_size_x>0.25</texture_size_x><color>#ff0000</color><mass>20</mass></block>
 )";
 	int x = 0;
 	for (const auto& [name, geom] : kBlocks)
 	{
-		const std::string pose = mrpt::format("<init_pose>%d 0 0</init_pose>", 5 * x++);
+		// Rotated, to check the block frame too:
+		const std::string pose = mrpt::format("<init_pose>%d 0 30</init_pose>", 5 * x++);
 		xml += "<block name=\"" + name + "\">" + pose + texTags + geom + "</block>\n";
 		xml += "<block name=\"plain_" + name + "\">" + pose + geom + "</block>\n";
 	}
@@ -151,6 +162,64 @@ mrpt::viz::CSetOfTexturedTriangles::Ptr texturedObjectOf(
 	return blockScene(world, name)->getByClass<mrpt::viz::CSetOfTexturedTriangles>();
 }
 
+/** Appends the textured triangles of `o` and its children, transformed by
+ * `parent` and their own poses and scales. */
+void collectTriangles(
+	const mrpt::viz::CVisualObject::Ptr& o, const M44& parent,
+	std::vector<mrpt::viz::TTriangle>& out)
+{
+	if (!o)
+	{
+		return;
+	}
+	M44 scale = M44::Identity();
+	scale(0, 0) = o->getScaleX();
+	scale(1, 1) = o->getScaleY();
+	scale(2, 2) = o->getScaleZ();
+	const M44 m = parent * o->getCPose().getHomogeneousMatrixVal<M44>() * scale;
+	if (const auto set = std::dynamic_pointer_cast<mrpt::viz::CSetOfObjects>(o); set)
+	{
+		for (const auto& child : *set)
+		{
+			collectTriangles(child, m, out);
+		}
+		return;
+	}
+	const auto tt = std::dynamic_pointer_cast<mrpt::viz::CSetOfTexturedTriangles>(o);
+	if (!tt)
+	{
+		return;
+	}
+	for (size_t i = 0; i < tt->getTrianglesCount(); i++)
+	{
+		auto t = tt->getTriangle(i);
+		for (auto& v : t.vertices)
+		{
+			const auto p = v.xyzrgba.pt;
+			for (int r = 0; r < 3; r++)
+			{
+				v.xyzrgba.pt[r] =
+					static_cast<float>(m(r, 0) * p.x + m(r, 1) * p.y + m(r, 2) * p.z + m(r, 3));
+			}
+		}
+		out.push_back(t);
+	}
+}
+
+/** The textured triangles of a block, in the block frame. */
+std::vector<mrpt::viz::TTriangle> blockFrameTriangles(mvsim::World& world, const std::string& name)
+{
+	const auto scene = blockScene(world, name);
+	const auto worldToBlock =
+		blockByName(world, name).getCPose3D().getInverseHomogeneousMatrixVal<M44>();
+	std::vector<mrpt::viz::TTriangle> tris;
+	for (const auto& o : *scene->getViewport())
+	{
+		collectTriangles(o, worldToBlock, tris);
+	}
+	return tris;
+}
+
 /** Checks all the triangles of a textured block. For spheres, the texture
  * scale is only exact along the equator and the meridians: it checks the
  * total range of (u,v) instead. */
@@ -158,23 +227,34 @@ void checkBlock(
 	mvsim::World& world, const std::string& name, float sizeX, float sizeY,
 	const mrpt::img::TColor& color, bool isSphere = false, float sphereRadius = 0)
 {
-	const auto obj = texturedObjectOf(world, name);
-	EXPECT_TRUE(obj != nullptr);
-	if (!obj)
+	const auto tris = blockFrameTriangles(world, name);
+	EXPECT_GT(tris.size(), 0U);
+	if (tris.empty())
 	{
 		return;
 	}
-	EXPECT_GT(obj->getTrianglesCount(), 0U);
+	TPoint3Df center(0, 0, 0);
+	for (const auto& t : tris)
+	{
+		for (const auto& v : t.vertices)
+		{
+			center = center + v.xyzrgba.pt * (1.0f / (3 * tris.size()));
+		}
+	}
+
 	int badTangent = 0;
 	int badScale = 0;
 	int badColor = 0;
+	int badOrientation = 0;
 	float uMin = 1e9f;
 	float uMax = -1e9f;
 	float vMin = 1e9f;
 	float vMax = -1e9f;
-	for (size_t i = 0; i < obj->getTrianglesCount(); i++)
+	const TVector3Df x(1, 0, 0);
+	const TVector3Df y(0, 1, 0);
+	const TVector3Df z(0, 0, 1);
+	for (const auto& t : tris)
 	{
-		const auto t = obj->getTriangle(i);
 		if (degenerateTangent(t))
 		{
 			badTangent++;
@@ -191,18 +271,55 @@ void checkBlock(
 				badColor++;
 			}
 		}
-		if (isSphere)
-		{
-			continue;
-		}
 		TVector3Df gu;
 		TVector3Df gv;
 		uvGradients(t, gu, gv);
-		const float tol = 1e-3f;
-		if (std::abs(gu.norm() * sizeX - 1) > tol || std::abs(gv.norm() * sizeY - 1) > tol ||
-			std::abs(gu.dot(gv)) > tol * gu.norm() * gv.norm())
+		if (!isSphere)
 		{
-			badScale++;
+			const float tol = 1e-3f;
+			if (std::abs(gu.norm() * sizeX - 1) > tol || std::abs(gv.norm() * sizeY - 1) > tol ||
+				std::abs(gu.dot(gv)) > tol * gu.norm() * gv.norm())
+			{
+				badScale++;
+			}
+		}
+
+		// Orientation, in the block frame: wound outwards, the image not
+		// mirrored seen from outside (except on bottom faces), and its top
+		// (v decreases upwards) up on vertical faces, towards +Y on top
+		// faces, uphill on slopes, and along +X on the curved side of bumps:
+		const auto& p0 = t.vertices[0].xyzrgba.pt;
+		const auto n =
+			(t.vertices[1].xyzrgba.pt - p0).cross(t.vertices[2].xyzrgba.pt - p0).unitarize();
+		const auto right = gu.unitarize();
+		const auto up = (gv * -1.0f).unitarize();
+		const auto mid =
+			(t.vertices[0].xyzrgba.pt + t.vertices[1].xyzrgba.pt + t.vertices[2].xyzrgba.pt) *
+			(1.0f / 3);
+		bool ok = n.dot(mid - center) > 0;
+		if (n.z > -0.999f)
+		{
+			ok = ok && right.cross(up).dot(n) > 0;
+		}
+		if (name == "bump" && std::abs(n.x) < 0.999f)
+		{
+			ok = ok && up.dot(x) > 0.999f;
+		}
+		else if (std::abs(n.z) < 1e-3f)
+		{
+			ok = ok && up.dot(z) > 0.999f;
+		}
+		else if (n.z > 0.999f)
+		{
+			ok = ok && up.dot(y) > 0.999f;
+		}
+		else if (n.z > -0.999f)
+		{
+			ok = ok && up.z > 0;
+		}
+		if (!ok)
+		{
+			badOrientation++;
 		}
 	}
 	if (isSphere)
@@ -211,11 +328,13 @@ void checkBlock(
 		EXPECT_NEAR((uMax - uMin) * sizeX, 2 * pi * sphereRadius, 1e-3);
 		EXPECT_NEAR((vMax - vMin) * sizeY, pi * sphereRadius, 1e-3);
 	}
-	std::cout << name << ": " << obj->getTrianglesCount() << " triangles, " << badTangent
+	std::cout << name << ": " << tris.size() << " triangles, " << badTangent
 			  << " with a degenerate tangent, " << badScale << " with a wrong texture scale, "
-			  << badColor << " vertices with a wrong color\n";
+			  << badOrientation << " with a wrong orientation, " << badColor
+			  << " vertices with a wrong color\n";
 	EXPECT_TRUE(badTangent == 0);
 	EXPECT_TRUE(badScale == 0);
+	EXPECT_TRUE(badOrientation == 0);
 	EXPECT_TRUE(badColor == 0);
 }
 
@@ -232,17 +351,31 @@ void test_textured_blocks()
 		const bool isSphere = name == "sphere";
 		checkBlock(world, name, kSizeX, kSizeY, white, isSphere, 0.5f);
 
-		// Same physics as the untextured twin:
+		// Same physics as the untextured twin (from <shape_from_visual/>, if
+		// given):
 		const auto& a = blockByName(world, name);
 		const std::string plainName = "plain_" + name;
 		const auto& b = blockByName(world, plainName);
 		EXPECT_TRUE(a.blockShape() == b.blockShape());
+		EXPECT_NEAR(a.block_z_min(), b.block_z_min(), 0);
+		EXPECT_NEAR(a.block_z_max(), b.block_z_max(), 0);
 		EXPECT_TRUE(a.collisionShape()->getContour() == b.collisionShape()->getContour());
-		EXPECT_NEAR(a.collisionShape()->zMin(), b.collisionShape()->zMin(), 0);
-		EXPECT_NEAR(a.collisionShape()->zMax(), b.collisionShape()->zMax(), 0);
 	}
-	// Class parameters overridden by the instance:
+	// Footprints from the visual models, not the default square:
+	{
+		mrpt::math::TPoint2D bbMin;
+		mrpt::math::TPoint2D bbMax;
+		blockByName(world, "box").blockShape().getBoundingBox(bbMin, bbMax);
+		EXPECT_NEAR(bbMin.x, 0.0, 1e-3);
+		EXPECT_NEAR(bbMax.x, 1.5, 1e-3);
+		EXPECT_NEAR(blockByName(world, "box").block_z_max(), 1.2, 1e-3);
+	}
+
+	// Class parameters, inherited and overridden by the instance:
+	checkBlock(world, "box_class", kSizeX, kSizeY, white);
 	checkBlock(world, "box_override", 0.25f, kSizeY, {0xff, 0x00, 0x00});
+	EXPECT_NEAR(blockByName(world, "box_class").getMass(), 10.0, 1e-9);
+	EXPECT_NEAR(blockByName(world, "box_override").getMass(), 20.0, 1e-9);
 
 	// Untextured blocks keep their models:
 	{
@@ -317,6 +450,112 @@ void test_shared_texture_data()
 	EXPECT_TRUE(imageDataOf(*texturedObjectOf(world, "b3")) != data);
 	std::cout << "Shared texture data: " << elements << " world elements and 2 blocks\n";
 }
+
+void test_texture_file_changes()
+{
+	namespace fs = std::filesystem;
+	const fs::path dir = fs::path(mrpt::system::getTempFileName() + "_dir");
+	fs::create_directories(dir);
+	const std::string file = (dir / "tex.png").string();
+	makeTexture({0xff, 0x00, 0x00}, file);
+
+	mvsim::World world;
+	const auto red = world.getTextureImage(file);
+	EXPECT_TRUE(red.at<uint8_t>(0, 0, 0) == 0xff);
+
+	// The same file through another path:
+	const auto same = world.getTextureImage((dir / "." / "tex.png").string());
+	EXPECT_TRUE(same.ptrLine<uint8_t>(0) == red.ptrLine<uint8_t>(0));
+
+	// Rewritten (with a later time, as file systems may store coarse times):
+	const auto t0 = fs::last_write_time(file);
+	makeTexture({0x00, 0xff, 0x00}, file);
+	fs::last_write_time(file, t0 + std::chrono::seconds(1));
+	const auto green = world.getTextureImage(file);
+	EXPECT_TRUE(green.at<uint8_t>(0, 0, 0) == 0x00);
+	EXPECT_TRUE(green.at<uint8_t>(0, 0, 1) == 0xff);
+	// Images already returned are not modified:
+	EXPECT_TRUE(red.at<uint8_t>(0, 0, 0) == 0xff);
+
+	fs::remove_all(dir);
+}
+
+void test_texture_not_read_unless_rendered()
+{
+	// A minimal 3D model:
+	const std::string model = mrpt::system::getTempFileName() + ".obj";
+	{
+		std::ofstream f(model);
+		f << "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n";
+	}
+	const std::string missing = "/nonexistent/texture.png";
+	const std::string xml = R"(<mvsim_world version="1.0">
+  <block name="box"><init_pose>0 0 0</init_pose><texture>)" +
+							missing +
+							R"(</texture><geometry type="box" lx="1" ly="1" lz="1"/></block>
+  <block name="model"><init_pose>3 0 0</init_pose><texture>)" +
+							missing + R"(</texture>
+    <visual><model_uri>)" + model +
+							R"(</model_uri></visual><shape_from_visual/></block>
+</mvsim_world>)";
+
+	mvsim::World world;
+	int warnings = 0;
+	world.logRegisterCallback(
+		[&](std::string_view msg, const mrpt::system::VerbosityLevel level, std::string_view,
+			const mrpt::Clock::time_point)
+		{
+			if (level == mrpt::system::LVL_WARN &&
+				msg.find("<texture> is ignored") != std::string_view::npos)
+			{
+				warnings++;
+			}
+		});
+
+	// Loading does not read the texture files:
+	bool loaded = false;
+	try
+	{
+		world.load_from_XML(xml);
+		loaded = true;
+	}
+	catch (const std::exception& e)
+	{
+		std::cerr << e.what() << "\n";
+	}
+	EXPECT_TRUE(loaded);
+	EXPECT_TRUE(warnings == 1);
+
+	if (loaded)
+	{
+		// The model block does not read it either, when rendered:
+		bool rendered = false;
+		try
+		{
+			blockScene(world, "model");
+			rendered = true;
+		}
+		catch (const std::exception& e)
+		{
+			std::cerr << e.what() << "\n";
+		}
+		EXPECT_TRUE(rendered);
+
+		// The textured box does:
+		bool threw = false;
+		try
+		{
+			blockScene(world, "box");
+		}
+		catch (const std::exception&)
+		{
+			threw = true;
+		}
+		EXPECT_TRUE(threw);
+	}
+	std::cout << "Texture files only read when rendered, " << warnings
+			  << " warning for a texture on a 3D model\n";
+}
 }  // namespace
 
 int main()
@@ -325,6 +564,8 @@ int main()
 	{
 		test_textured_blocks();
 		test_shared_texture_data();
+		test_texture_file_changes();
+		test_texture_not_read_unless_rendered();
 	}
 	catch (const std::exception& e)
 	{

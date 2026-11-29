@@ -189,30 +189,39 @@ overridden in each block:
 
 Texture coordinates are in meters, so a texture keeps its physical size on blocks of any size.
 Seen from outside, images on vertical faces are upright and not mirrored; on top faces, the image
-top points towards +Y (block frame):
+top points towards +Y (block frame). Bottom faces are mapped as top faces, so they look mirrored
+from below.
 
 - **box**: each face by its own two dimensions, starting at its corner.
 - prisms (no ``<geometry>``): sides by the length along the perimeter (continuous around corners)
   and the height.
-- **cylinder**: side by the arc length and the height (the seam may not match if the perimeter is
-  not a multiple of ``texture_size_x``).
+- **cylinder**: side by the arc length and the height.
 - Top and bottom of boxes, prisms and cylinders: X and Y.
 - **semi_cylinder_bump**: curved side by the length along its cross section and along its axis
-  (the image top along the axis); ends by their height and width.
+  (the image top towards +X); ends by their width and height.
 - **ramp**: the slope by its width and its length up the incline; sides and back by their width
   and height.
 - **sphere**: by the arc lengths along the equator and the meridians (so the texture shrinks
   horizontally towards the poles).
 
-Textures are visual only: the collision shapes, the physics and the ray-traced sensors of
-``mvsim-dataset-gen`` are the same as without them, while cameras (both in
-the simulator and in ``mvsim-dataset-gen``) see them. Untextured blocks are rendered as before.
-Textures are ignored on blocks drawn by a ``<visual>`` 3D model (without ``<geometry>``), which
-have their own materials. As in untextured blocks, the top and bottom faces of prisms are
+Where the texture wraps around (the perimeter of prisms and cylinders, and longitude 0 of spheres,
+on their +X side), a seam is visible unless the length is a multiple of ``texture_size_x``.
+
+Textures are visual only: they change neither the collision shapes and the physics, nor the
+ray-traced LiDARs of ``mvsim-dataset-gen``. Sensors rendered with OpenGL do see them: cameras (in
+the simulator and in ``mvsim-dataset-gen``), and in the simulator, the intensity or color of 3D
+LiDARs with ``generate_intensity`` or ``generate_rgb`` (not their ranges). Untextured blocks are
+rendered as before. Textures are ignored, with a warning, on blocks drawn by a ``<visual>`` 3D
+model (without ``<geometry>``), which have their own materials. The texture file is only read when
+the block is first rendered. As in untextured blocks, the top and bottom faces of prisms are
 triangulated as convex polygons.
 
-Each texture file is loaded once, and shared by all the blocks, planes and elevation maps using it,
-so it takes GPU memory only once.
+Texture images are read once per file (and again if the file changes), and all the blocks, planes
+and elevation maps using a file share its pixel data, so MRPT uploads it to the GPU once per OpenGL
+context (e.g. the GUI window, or the off-screen context of headless sensors) and texture options,
+instead of once per object. Runtime decals (no texture interpolation) and normal maps get their
+own GPU copy, and once an object using a shared GPU texture is released (e.g. an entity removed
+at runtime), objects created later upload their own copy.
 
 
 Block instances
