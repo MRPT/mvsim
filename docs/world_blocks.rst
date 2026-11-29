@@ -69,6 +69,12 @@ Geometry properties
 - **texture**: Optional texture image file (see :ref:`below <world_blocks_textures>`)
 - **texture_size_x**, **texture_size_y**: Meters per texture repeat, horizontally and vertically
   on each face (Default: 1.0)
+- **texture_top**, **texture_bottom**: Optional texture images of the top and bottom faces of
+  boxes, cylinders and prisms, instead of ``texture`` (which they require), e.g. a floor and a
+  ceiling on a slab, or a roof on a building
+- **texture_top_size_x**, **texture_top_size_y**, **texture_bottom_size_x**,
+  **texture_bottom_size_y**: Meters per repeat of those textures (Default, or 0: those of
+  ``texture``)
 
 Visual properties
 ^^^^^^^^^^^^^^^^^^^^^
@@ -190,7 +196,7 @@ overridden in each block:
 Texture coordinates are in meters, so a texture keeps its physical size on blocks of any size.
 Seen from outside, images on vertical faces are upright and not mirrored; on top faces, the image
 top points towards +Y (block frame). Bottom faces are mapped as top faces, so they look mirrored
-from below.
+from below (as horizontal planes do).
 
 - **box**: each face by its own two dimensions, starting at its corner.
 - prisms (no ``<geometry>``): sides by the length along the perimeter (continuous around corners)
@@ -206,6 +212,22 @@ from below.
 
 Where the texture wraps around (the perimeter of prisms and cylinders, and longitude 0 of spheres,
 on their +X side), a seam is visible unless the length is a multiple of ``texture_size_x``.
+
+The top and bottom faces (those at the highest and lowest z of the block frame) can have their own
+images, ``texture_top`` and ``texture_bottom``, mapped in the same way with their own sizes and
+tinted by the same ``color``. They are ignored, with a warning, in spheres, ramps and
+semi-cylinder bumps. If one of them cannot be decoded, its faces use ``texture``. For example:
+
+.. code-block:: xml
+
+    <block:class name="slab">
+        <geometry type="box" lx="20" ly="10" lz="0.3"/>
+        <texture>textures/concrete.png</texture>              <!-- sides -->
+        <texture_top>textures/floor.png</texture_top>
+        <texture_top_size_x>4</texture_top_size_x>
+        <texture_top_size_y>4</texture_top_size_y>
+        <texture_bottom>textures/ceiling.png</texture_bottom>  <!-- same size as <texture> -->
+    </block:class>
 
 Textures are visual only: they change neither the collision shapes and the physics, nor the
 ray-traced LiDARs of ``mvsim-dataset-gen``. Sensors rendered with OpenGL do see them: cameras (in

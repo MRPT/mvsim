@@ -12,7 +12,8 @@
 // then render black), in meters divided by the meters per texture repeat, and
 // faces wound outwards with upright, unmirrored images. Textures do not change
 // the physics, untextured blocks keep their models, and all the elements using
-// the same texture file share its image data (hence its GPU texture).
+// the same texture file share its image data (hence its GPU texture). Top and
+// bottom faces can have their own textures.
 
 #include <mrpt/img/CImage.h>
 #include <mrpt/math/CMatrixFixed.h>
@@ -595,6 +596,279 @@ void test_texture_not_read_unless_rendered()
 			  << " errors for an invalid image), required at load time; " << warnings
 			  << " warning for a texture on a 3D model\n";
 }
+
+/** The textured triangle objects of a block, in scene order. */
+std::vector<mrpt::viz::CSetOfTexturedTriangles::Ptr> texturedObjectsOf(
+	const mrpt::viz::CVisualObject::Ptr& o)
+{
+	std::vector<mrpt::viz::CSetOfTexturedTriangles::Ptr> out;
+	if (const auto set = std::dynamic_pointer_cast<mrpt::viz::CSetOfObjects>(o); set)
+	{
+		for (const auto& child : *set)
+		{
+			const auto v = texturedObjectsOf(child);
+			out.insert(out.end(), v.begin(), v.end());
+		}
+	}
+	else if (const auto tt = std::dynamic_pointer_cast<mrpt::viz::CSetOfTexturedTriangles>(o); tt)
+	{
+		out.push_back(tt);
+	}
+	return out;
+}
+
+std::vector<mrpt::viz::CSetOfTexturedTriangles::Ptr> texturedObjectsOf(
+	mvsim::World& world, const std::string& name)
+{
+	std::vector<mrpt::viz::CSetOfTexturedTriangles::Ptr> out;
+	const auto scene = blockScene(world, name);
+	const auto viewport = scene->getViewport();
+	for (const auto& o : *viewport)
+	{
+		const auto v = texturedObjectsOf(o);
+		out.insert(out.end(), v.begin(), v.end());
+	}
+	return out;
+}
+
+/** Checks that the triangles of `o` are a cap at height `z` (in the object
+ * frame), facing up (top) or down, with (u,v) = (x/sizeX, -y/sizeY). With
+ * `alsoSides`, `o` may have other triangles too (not at that height and
+ * horizontal), which are skipped. */
+void checkCap(
+	const mrpt::viz::CSetOfTexturedTriangles& o, float z, bool top, float sizeX, float sizeY,
+	bool alsoSides = false)
+{
+	int checked = 0;
+	int bad = 0;
+	for (size_t i = 0; i < o.getTrianglesCount(); i++)
+	{
+		const auto t = o.getTriangle(i);
+		const auto& p0 = t.vertices[0].xyzrgba.pt;
+		const TVector3Df n = (t.vertices[1].xyzrgba.pt - p0).cross(t.vertices[2].xyzrgba.pt - p0);
+		bool atZ = std::abs(n.z) > 0.99f * n.norm();
+		for (const auto& v : t.vertices)
+		{
+			atZ = atZ && std::abs(v.xyzrgba.pt.z - z) < 1e-5f;
+		}
+		if (alsoSides && !atZ)
+		{
+			continue;
+		}
+		checked++;
+		if (!atZ || (top ? n.z : -n.z) <= 0)
+		{
+			bad++;
+		}
+		for (const auto& v : t.vertices)
+		{
+			const auto& p = v.xyzrgba.pt;
+			if (std::abs(v.uv.x - p.x / sizeX) > 1e-4f || std::abs(v.uv.y + p.y / sizeY) > 1e-4f)
+			{
+				bad++;
+			}
+		}
+	}
+	EXPECT_GT(checked, 0);
+	EXPECT_TRUE(bad == 0);
+}
+
+/** Whether `o` has a triangle facing up or down. */
+bool hasHorizontalTriangles(const mrpt::viz::CSetOfTexturedTriangles& o)
+{
+	for (size_t i = 0; i < o.getTrianglesCount(); i++)
+	{
+		const auto t = o.getTriangle(i);
+		const auto& p0 = t.vertices[0].xyzrgba.pt;
+		const TVector3Df n = (t.vertices[1].xyzrgba.pt - p0).cross(t.vertices[2].xyzrgba.pt - p0);
+		if (std::abs(n.z) > 0.99f * n.norm())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+std::string notAnImageFile()
+{
+	const std::string f = mrpt::system::getTempFileName() + ".png";
+	std::ofstream(f) << "not an image\n";
+	return f;
+}
+
+/** <texture_top> and <texture_bottom>: own images and sizes on the caps of
+ * boxes, cylinders and prisms; inherited from block classes; ignored, with a
+ * warning, in other geometries; load errors if invalid. */
+void test_cap_textures()
+{
+	const auto sides = makeTexture({0x80, 0x80, 0x80});
+	const auto top = makeTexture({0x80, 0x20, 0x20});
+	const auto bottom = makeTexture({0x20, 0x20, 0x80});
+	const auto notAnImage = notAnImageFile();
+	const std::string sideTags = "<texture>" + sides +
+								 "</texture><texture_size_x>0.5</texture_size_x>"
+								 "<texture_size_y>2.0</texture_size_y>";
+	const std::string topTags = "<texture_top>" + top +
+								"</texture_top><texture_top_size_x>3</texture_top_size_x>"
+								"<texture_top_size_y>4</texture_top_size_y>";
+	const std::string bottomTags = "<texture_bottom>" + bottom + "</texture_bottom>";
+	const std::string xml =
+		R"(<mvsim_world version="1.0">
+  <block:class name="slab">)" +
+		sideTags + topTags + bottomTags +
+		R"(<geometry type="box" lx="6" ly="5" lz="0.3"/></block:class>
+  <block name="box" class="slab"><init_pose>0 0 0</init_pose></block>
+  <block name="box_override" class="slab"><init_pose>0 10 0</init_pose>
+    <texture_bottom></texture_bottom><texture_top_size_x>0</texture_top_size_x></block>
+  <block name="cylinder"><init_pose>10 0 0</init_pose>)" +
+		sideTags + topTags +
+		R"(<geometry type="cylinder" radius="0.5" length="2" vertex_count="12"/></block>
+  <block name="prism"><init_pose>20 0 0</init_pose><zmin>0.2</zmin><zmax>1.7</zmax>)" +
+		sideTags + bottomTags +
+		R"(<shape><pt>0 0</pt><pt>2 0</pt><pt>1 2</pt></shape></block>
+  <block name="no_caps"><init_pose>40 0 0</init_pose>)" +
+		sideTags + R"(<geometry type="box" lx="1" ly="1" lz="1"/></block>
+  <block name="sphere"><init_pose>30 0 0</init_pose>)" +
+		sideTags + "<texture_top>" + notAnImage + "</texture_top>" +
+		R"(<geometry type="sphere" radius="0.5" vertex_count="12"/></block>
+  <block name="ramp"><init_pose>30 5 0</init_pose>)" +
+		sideTags + bottomTags + R"(<geometry type="ramp" lx="2" ly="1" lz="0.5"/></block>
+  <block name="bump"><init_pose>30 10 0</init_pose>)" +
+		sideTags + topTags +
+		R"(<geometry type="semi_cylinder_bump" lx="1" ly="0.5" lz="0.2" vertex_count="10"/></block>
+  <block name="bad_bottom"><init_pose>50 0 0</init_pose>)" +
+		sideTags + "<texture_bottom>" + notAnImage +
+		R"(</texture_bottom><texture_bottom_size_x>3</texture_bottom_size_x>
+    <geometry type="box" lx="1" ly="1" lz="1"/></block>
+</mvsim_world>)";
+
+	mvsim::World world;
+	int warnings = 0;
+	int errors = 0;
+	world.logRegisterCallback(
+		[&](std::string_view msg, const mrpt::system::VerbosityLevel level, std::string_view,
+			const mrpt::Clock::time_point)
+		{
+			if (level == mrpt::system::LVL_WARN &&
+				msg.find("<texture_bottom> are ignored") != std::string_view::npos)
+			{
+				warnings++;
+			}
+			if (level == mrpt::system::LVL_ERROR &&
+				msg.find("drawn without its texture") != std::string_view::npos)
+			{
+				errors++;
+			}
+		});
+	world.load_from_XML(xml);
+	EXPECT_TRUE(warnings == 3);
+
+	const uint8_t* sidesData = world.getTextureImage(sides).ptrLine<uint8_t>(0);
+	const uint8_t* topData = world.getTextureImage(top).ptrLine<uint8_t>(0);
+	const uint8_t* bottomData = world.getTextureImage(bottom).ptrLine<uint8_t>(0);
+
+	// Box (from its class): sides, top and bottom objects; the bottom with
+	// the sizes of <texture>:
+	{
+		const auto objs = texturedObjectsOf(world, "box");
+		EXPECT_TRUE(objs.size() == 3);
+		if (objs.size() == 3)
+		{
+			EXPECT_TRUE(imageDataOf(*objs[0]) == sidesData);
+			EXPECT_TRUE(imageDataOf(*objs[1]) == topData);
+			EXPECT_TRUE(imageDataOf(*objs[2]) == bottomData);
+			EXPECT_TRUE(!hasHorizontalTriangles(*objs[0]));
+			checkCap(*objs[1], 0.3f, true, 3.0f, 4.0f);
+			checkCap(*objs[2], 0.0f, false, kSizeX, kSizeY);
+		}
+	}
+	// The instance clears the class bottom, and a size of 0 is the main one:
+	{
+		const auto objs = texturedObjectsOf(world, "box_override");
+		EXPECT_TRUE(objs.size() == 2);
+		if (objs.size() == 2)
+		{
+			EXPECT_TRUE(imageDataOf(*objs[1]) == topData);
+			checkCap(*objs[1], 0.3f, true, kSizeX, 4.0f);
+			checkCap(*objs[0], 0.0f, false, kSizeX, kSizeY, true);
+		}
+	}
+	// Cylinder: top only, the bottom with the side texture:
+	{
+		const auto objs = texturedObjectsOf(world, "cylinder");
+		EXPECT_TRUE(objs.size() == 2);
+		if (objs.size() == 2)
+		{
+			EXPECT_TRUE(imageDataOf(*objs[0]) == sidesData);
+			EXPECT_TRUE(imageDataOf(*objs[1]) == topData);
+			EXPECT_TRUE(objs[1]->getTrianglesCount() == 10);
+			checkCap(*objs[1], 2.0f, true, 3.0f, 4.0f);
+			checkCap(*objs[0], 0.0f, false, kSizeX, kSizeY, true);
+		}
+	}
+	// Prism: bottom only, at zmin:
+	{
+		const auto objs = texturedObjectsOf(world, "prism");
+		EXPECT_TRUE(objs.size() == 2);
+		if (objs.size() == 2)
+		{
+			EXPECT_TRUE(imageDataOf(*objs[0]) == sidesData);
+			EXPECT_TRUE(imageDataOf(*objs[1]) == bottomData);
+			checkCap(*objs[1], 0.2f, false, kSizeX, kSizeY);
+			checkCap(*objs[0], 1.7f, true, kSizeX, kSizeY, true);
+		}
+	}
+	// Without caps, one object as before; ignored caps (warned above) are not
+	// even decoded:
+	EXPECT_TRUE(texturedObjectsOf(world, "no_caps").size() == 1);
+	for (const auto* name : {"sphere", "ramp", "bump"})
+	{
+		EXPECT_TRUE(texturedObjectsOf(world, name).size() == 1);
+	}
+	EXPECT_TRUE(errors == 0);
+
+	// A cap image that cannot be decoded: its faces use <texture>, with its
+	// mapping, and an error log:
+	{
+		const auto objs = texturedObjectsOf(world, "bad_bottom");
+		EXPECT_TRUE(objs.size() == 1);
+		EXPECT_TRUE(errors == 1);
+		if (objs.size() == 1)
+		{
+			EXPECT_TRUE(objs[0]->getTrianglesCount() == 12);
+			checkCap(*objs[0], 0.0f, false, kSizeX, kSizeY, true);
+		}
+	}
+
+	// Load errors, naming the block:
+	const auto loadError = [](const std::string& blockTags)
+	{
+		mvsim::World w;
+		try
+		{
+			w.load_from_XML(
+				"<mvsim_world version=\"1.0\"><block name=\"bad_block\"><init_pose>0 0 "
+				"0</init_pose>" +
+				blockTags + "</block></mvsim_world>");
+		}
+		catch (const std::exception& e)
+		{
+			return std::string(e.what());
+		}
+		return std::string();
+	};
+	for (const auto& [tags, error] : std::vector<std::pair<std::string, std::string>>{
+			 {topTags, "require a <texture>"},
+			 {sideTags + bottomTags + "<texture_bottom_size_x>-1</texture_bottom_size_x>",
+			  "must not be negative"},
+			 {sideTags + "<texture_top>/nonexistent/top.png</texture_top>", "not found"}})
+	{
+		const auto msg = loadError(tags);
+		EXPECT_TRUE(msg.find(error) != std::string::npos);
+		EXPECT_TRUE(msg.find("bad_block") != std::string::npos);
+	}
+	std::cout << "Cap textures: own images and sizes on boxes, cylinders and prisms\n";
+}
 }  // namespace
 
 int main()
@@ -605,6 +879,7 @@ int main()
 		test_shared_texture_data();
 		test_texture_file_changes();
 		test_texture_not_read_unless_rendered();
+		test_cap_textures();
 	}
 	catch (const std::exception& e)
 	{

@@ -216,6 +216,16 @@ class Block : public CVisualObject, public Simulable
 	double textureSizeX_ = 1.0;	 //!< Meters per texture repeat along U
 	double textureSizeY_ = 1.0;	 //!< Meters per texture repeat along V
 
+	/** Optional textures of the top and bottom faces of boxes, cylinders and
+	 * prisms, instead of `textureFileName_` (which they require); cleared at
+	 * load time for other geometries. Sizes of 0: those of the main texture. */
+	std::string textureTopFileName_;
+	double textureTopSizeX_ = 0;
+	double textureTopSizeY_ = 0;
+	std::string textureBottomFileName_;
+	double textureBottomSizeX_ = 0;
+	double textureBottomSizeY_ = 0;
+
 	double lateral_friction_ = 0.5;	 //!< Default: 0.5
 	double groundFriction_ = 0.5;  //!< Default: 0.5
 	double restitution_ = 0.01;	 //!< Default: 0.01
@@ -252,7 +262,13 @@ class Block : public CVisualObject, public Simulable
 		{"angular_damping", {"%f", &angular_damping_}},
 		{"texture", {"%s", &textureFileName_}},
 		{"texture_size_x", {"%lf", &textureSizeX_}},
-		{"texture_size_y", {"%lf", &textureSizeY_}}
+		{"texture_size_y", {"%lf", &textureSizeY_}},
+		{"texture_top", {"%s", &textureTopFileName_}},
+		{"texture_top_size_x", {"%lf", &textureTopSizeX_}},
+		{"texture_top_size_y", {"%lf", &textureTopSizeY_}},
+		{"texture_bottom", {"%s", &textureBottomFileName_}},
+		{"texture_bottom_size_x", {"%lf", &textureBottomSizeX_}},
+		{"texture_bottom_size_y", {"%lf", &textureBottomSizeY_}}
 		//
 	};
 
@@ -274,8 +290,9 @@ class Block : public CVisualObject, public Simulable
 		const mrpt::viz::CVisualObject::Ptr& glModel, const mrpt::poses::CPose3D& modelPose = {});
 
 	/** The textured triangles of this block geometry (or prism, if it has
-	 * no <geometry>), or nullptr if it has no texture. */
-	mrpt::viz::CSetOfTexturedTriangles::Ptr createTexturedVisual() const;
+	 * no <geometry>): one object per texture image, or none if it has no
+	 * texture. */
+	std::vector<mrpt::viz::CVisualObject::Ptr> createTexturedVisual() const;
 
 	/** With a texture: the group with the untextured <geometry> model, until
 	 * it is replaced by the textured one (only if it is ever rendered, so the
