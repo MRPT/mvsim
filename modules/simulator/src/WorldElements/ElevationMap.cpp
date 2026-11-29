@@ -114,6 +114,16 @@ mrpt::img::CImage rotateNormalMapRightAngle(const mrpt::img::CImage& src, int an
 	return im;
 }
 
+#if defined(MRPT_VIZ_HAS_DETAIL_MAPS)
+/** Encodes a linear color channel as sRGB. */
+uint8_t linearToSrgb(uint8_t c)
+{
+	const double v = c / 255.0;
+	const double s = v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - 0.055;
+	return static_cast<uint8_t>(std::lround(255 * s));
+}
+#endif
+
 mrpt::math::CMatrixFloat applyConvolution(
 	const mrpt::math::CMatrixFloat& data, const mrpt::math::CMatrixDouble& kernel)
 {
@@ -446,11 +456,16 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 	gl_mesh_->enableTextureLinearInterpolation(true);
 
 #if defined(MRPT_VIZ_HAS_DETAIL_MAPS)
-	// The detail texture modulates the main one: without one, use the mesh color.
+	// The detail texture modulates the main one: without one, use the mesh
+	// color, sRGB-encoded as textures are (unlike vertex colors), so it looks
+	// the same.
 	if (!mesh_image && !detail_.image.empty())
 	{
 		mesh_image.emplace(1, 1, mrpt::img::CH_RGB);
-		mesh_image->setPixel({0, 0}, mesh_color);
+		mesh_image->setPixel(
+			{0, 0}, mrpt::img::TColor(
+						linearToSrgb(mesh_color.R), linearToSrgb(mesh_color.G),
+						linearToSrgb(mesh_color.B)));
 	}
 #endif
 

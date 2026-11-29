@@ -10,8 +10,9 @@
 // texture whose top-left quadrant is white and the rest black: the white
 // quadrants must be seen where predicted from the detail size in meters along
 // world X and Y (different, to catch swapped axes), with the image upright
-// seen from above, with and without a main texture. Requires MRPT detail maps
-// and off-screen OpenGL rendering (otherwise, only the warning is checked).
+// seen from above, with and without a main texture; a mid-gray detail keeps
+// the terrain color. Requires MRPT detail maps and off-screen OpenGL rendering
+// (otherwise, only the warning is checked).
 
 #include <mrpt/img/CImage.h>
 #include <mrpt/obs/CObservationImage.h>
@@ -166,6 +167,19 @@ int grayAt(const mrpt::img::CImage& im, int u, int v)
 	return (im.at<uint8_t>(u, v, 0) + im.at<uint8_t>(u, v, 1) + im.at<uint8_t>(u, v, 2)) / 3;
 }
 
+double meanGray(const mrpt::img::CImage& im)
+{
+	double sum = 0;
+	for (int v = 0; v < kH; v++)
+	{
+		for (int u = 0; u < kW; u++)
+		{
+			sum += grayAt(im, u, v);
+		}
+	}
+	return sum / (kW * kH);
+}
+
 /** Mean distance in pixels between the rising edges (dark to bright) along a
  * line of the image, or 0 if there are less than two. */
 double meanEdgeSpacing(const mrpt::img::CImage& im, bool alongRows, int line, int threshold)
@@ -270,10 +284,23 @@ int main()
 		const auto detail = makeQuadrantImage();
 #if defined(MRPT_VIZ_HAS_DETAIL_MAPS)
 		// The plain terrain decides whether OpenGL rendering is available:
-		if (!getImage(worldXml("<mesh_color>#808080</mesh_color>")))
+		const auto plain = getImage(worldXml("<mesh_color>#808080</mesh_color>"));
+		if (!plain)
 		{
 			std::cout << "[SKIPPED] No OpenGL rendering available.\n";
 			return 0;
+		}
+		// A mid-gray detail keeps the terrain color:
+		const auto gray =
+			getImage(worldXml("<mesh_color>#808080</mesh_color>" + detailTags(makeGrayImage())));
+		EXPECT_TRUE(gray != nullptr);
+		if (gray)
+		{
+			const double m0 = meanGray(plain->image);
+			const double m1 = meanGray(gray->image);
+			std::cout << "Mean gray level without detail: " << m0 << ", with a mid-gray one: " << m1
+					  << "\n";
+			EXPECT_NEAR(m0, m1, 3.0);
 		}
 		// Detail over the mesh color, and over a main texture with an extension
 		// and rotation (they must not change the detail):

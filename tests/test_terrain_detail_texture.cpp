@@ -240,16 +240,19 @@ void test_uv_scale()
 		// Rotated 90 degrees, to look upright from above:
 		EXPECT_TRUE(mesh->getDetailMapImage().getWidth() == 8);
 		EXPECT_TRUE(mesh->getDetailMapImage().getHeight() == 16);
-		// Without a main texture, the detail modulates the mesh color:
+		// Without a main texture, the detail modulates the mesh color, encoded
+		// as sRGB as textures are:
 		EXPECT_TRUE(mesh->textureImageHasBeenAssigned());
 		if (i < 2)
 		{
 			const auto& img = mesh->getTextureImage();
 			EXPECT_TRUE(img.getWidth() == 1 && img.getHeight() == 1);
 			// The default mesh color, #a0e0a0 (same in RGB and BGR order):
-			EXPECT_TRUE(img.at<uint8_t>(0, 0, 0) == 0xa0);
-			EXPECT_TRUE(img.at<uint8_t>(0, 0, 1) == 0xe0);
-			EXPECT_TRUE(img.at<uint8_t>(0, 0, 2) == 0xa0);
+			const auto srgb = [](double c)
+			{ return std::round(255 * (1.055 * std::pow(c / 255, 1 / 2.4) - 0.055)); };
+			EXPECT_NEAR(img.at<uint8_t>(0, 0, 0), srgb(0xa0), 0.5);
+			EXPECT_NEAR(img.at<uint8_t>(0, 0, 1), srgb(0xe0), 0.5);
+			EXPECT_NEAR(img.at<uint8_t>(0, 0, 2), srgb(0xa0), 0.5);
 		}
 #else
 		// Unchanged meshes:
