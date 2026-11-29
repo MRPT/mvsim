@@ -734,6 +734,7 @@ int main(int argc, char** argv)
 		}
 
 		size_t nGnss = 0;
+		std::vector<std::pair<std::string, std::shared_ptr<std::ofstream>>> epochFiles;
 		for (size_t gnssIdx = 0; gnssIdx < gnssSensors.size(); gnssIdx++)
 		{
 			const auto& gnss = gnssSensors[gnssIdx];
@@ -766,6 +767,7 @@ int main(int argc, char** argv)
 			{
 				THROW_EXCEPTION("Cannot write '" + epochsPath + "'");
 			}
+			epochFiles.emplace_back(epochsPath, epochsOut);
 			*epochsOut << "# t visible_fraction quality error_e error_n error_u correlated_e "
 						  "correlated_n correlated_u offset_e offset_n offset_u\n"
 						  "# Each epoch at its sampling time [s]: visible sky fraction (nan "
@@ -790,7 +792,7 @@ int main(int argc, char** argv)
 						 skyFraction =
 							 mvsim::rt::openSkyFraction(scene, antenna, *skyDirs, skyMaxRange);
 						 baseQuality = gnss->skyVisibilityQuality(skyFraction);
-						 if (!*skyWarned && !mvsim::rt::isAboveSurface(scene, antenna, skyMaxRange))
+						 if (!*skyWarned && !mvsim::rt::isAboveSurface(scene, antenna))
 						 {
 							 *skyWarned = true;
 							 std::cerr
@@ -1102,6 +1104,14 @@ int main(int argc, char** argv)
 		if (imageWriter)
 		{
 			imageWriter->finish();
+		}
+		for (const auto& [path, f] : epochFiles)
+		{
+			f->close();
+			if (f->fail())
+			{
+				THROW_EXCEPTION("Error writing '" + path + "'");
+			}
 		}
 
 		std::cout << "[mvsim-dataset-gen] Wrote " << nSweeps << " lidar sweep(s) from "

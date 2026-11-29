@@ -28,9 +28,9 @@ double openSkyFraction(
 	const RayScene& scene, const mrpt::math::TPoint3D& org,
 	const std::vector<mrpt::math::TVector3D>& dirs, double maxRange);
 
-/** Whether a ray from `org` straight down hits a surface within `maxRange`
- * [m], and not right at `org`. Rays from a point on, inside or under some
- * geometry may see through it, so openSkyFraction() needs this. */
-bool isAboveSurface(const RayScene& scene, const mrpt::math::TPoint3D& org, double maxRange);
+/** Whether a ray from `org` straight down hits a surface, and not right at
+ * `org`. Rays from a point on, inside or under some geometry may see through
+ * it, so openSkyFraction() needs this. */
+bool isAboveSurface(const RayScene& scene, const mrpt::math::TPoint3D& org);
 
 }  // namespace mvsim::rt

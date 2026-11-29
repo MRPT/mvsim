@@ -239,7 +239,7 @@ void GNSS::loadConfigFrom(const rapidxml::xml_node<char>* root)
 			ASSERTMSG_(
 				sky.levels.empty() || level.min_fraction < sky.levels.back().min_fraction,
 				"GNSS <sky_visibility>: the <level> tags must have decreasing 'min_fraction'");
-			anyCorrelated = anyCorrelated || hasCorrelatedError(level);
+			anyCorrelated = anyCorrelated || (sky.enabled && hasCorrelatedError(level));
 			sky.levels.push_back(level);
 		}
 		ASSERTMSG_(

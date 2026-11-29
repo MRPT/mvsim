@@ -57,15 +57,13 @@ double mvsim::rt::openSkyFraction(
 	return static_cast<double>(open) / static_cast<double>(dirs.size());
 }
 
-bool mvsim::rt::isAboveSurface(
-	const RayScene& scene, const mrpt::math::TPoint3D& org, double maxRange)
+bool mvsim::rt::isAboveSurface(const RayScene& scene, const mrpt::math::TPoint3D& org)
 {
 	// Closer hits mean a point on a surface, or inside a solid:
 	constexpr double minClearance = 1e-3;  // [m]
 	Ray ray;
 	ray.org = org;
 	ray.dir = {0, 0, -1};
-	ray.tMax = maxRange;
 	const auto hit = scene.castRay(ray);
 	return hit.has_value() && hit->t >= minClearance;
 }

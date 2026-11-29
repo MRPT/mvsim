@@ -142,12 +142,11 @@ int main()
 		scene.addPrimitive(Primitive{horizontalPlane(0, 100), "ground"});
 		scene.addPrimitive(Primitive{box(5, 5, 7, 7, 0, 3), "box"});
 		scene.build();
-		EXPECT_TRUE(isAboveSurface(scene, antenna, maxRange));
-		EXPECT_TRUE(isAboveSurface(scene, TPoint3D(6, 6, 3.5), maxRange));	// on the roof
-		EXPECT_TRUE(!isAboveSurface(scene, TPoint3D(6, 6, 1), maxRange));  // inside
-		EXPECT_TRUE(!isAboveSurface(scene, TPoint3D(0, 0, 0), maxRange));  // on the ground
-		EXPECT_TRUE(!isAboveSurface(scene, TPoint3D(0, 0, -1), maxRange));	// below it
-		EXPECT_TRUE(!isAboveSurface(scene, antenna, 1.0));	// too far
+		EXPECT_TRUE(isAboveSurface(scene, antenna));
+		EXPECT_TRUE(isAboveSurface(scene, TPoint3D(6, 6, 3.5)));  // on the roof
+		EXPECT_TRUE(!isAboveSurface(scene, TPoint3D(6, 6, 1)));	 // inside
+		EXPECT_TRUE(!isAboveSurface(scene, TPoint3D(0, 0, 0)));	 // on the ground
+		EXPECT_TRUE(!isAboveSurface(scene, TPoint3D(0, 0, -1)));  // below it
 	}
 
 	if (g_failures)

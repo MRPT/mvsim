@@ -1276,8 +1276,15 @@ std::vector<GnssEpoch> loadGnssEpochs(const std::string& path)
 	std::vector<GnssEpoch> rows;
 	std::ifstream f(path);
 	std::string line;
+	int lineNumber = 0;
+	const auto fail = [&](const char* what)
+	{
+		std::fprintf(stderr, "FAIL %s:%d: %s\n", path.c_str(), lineNumber, what);
+		++g_failures;
+	};
 	while (std::getline(f, line))
 	{
+		lineNumber++;
 		if (line.empty() || line[0] == '#')
 		{
 			continue;
@@ -1291,9 +1298,19 @@ std::vector<GnssEpoch> loadGnssEpochs(const std::string& path)
 		}
 		if (tok.size() != 12)
 		{
+			fail("not 12 columns");
 			continue;
 		}
-		const auto v = [&](size_t i) { return std::strtod(tok[i].c_str(), nullptr); };
+		const auto v = [&](size_t i)
+		{
+			char* end = nullptr;
+			const double x = std::strtod(tok[i].c_str(), &end);
+			if (end == tok[i].c_str() || *end != '\0')
+			{
+				fail("not a number");
+			}
+			return x;
+		};
 		GnssEpoch e;
 		e.t = v(0);
 		e.skyFraction = v(1);

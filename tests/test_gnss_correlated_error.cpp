@@ -480,6 +480,11 @@ void testInvalidXml()
 		badTau +
 		"<sky_visibility><level min_fraction=\"0.2\" correlated_horizontal_std=\"1\" />"
 		"</sky_visibility>"));
+	// ...but not when the sky visibility is disabled:
+	EXPECT_TRUE(loads(
+		badTau +
+		"<sky_visibility enabled=\"false\"><level min_fraction=\"0.2\" "
+		"correlated_horizontal_std=\"1\" /></sky_visibility>"));
 }
 }  // namespace
 
