@@ -154,24 +154,29 @@ for perimeter walls, barriers, and indoor partitions.
 * **<x1>, <y1>** - Ending point coordinates
 * **<z>** - Base height of the wall
 * **<height>** - Wall height above the base
-* **<thickness>** - Wall thickness (default: 0.02). Walls thicker than 5 cm also get end caps,
-  top and bottom faces, and reveals (jambs, lintels and sills) around doors and windows.
+* **<thickness>** - Wall thickness (default: 0.02, at least 0.005). Walls thicker than 5 cm also
+  get end caps, top and bottom faces, and reveals (jambs, lintels and sills) around doors and
+  windows.
 * **<door>, <window>** - Optional openings, with the attributes ``position`` (of their center,
-  from 0 at ``(x0, y0)`` to 1 at ``(x1, y1)``), ``width``, ``z_min`` and ``z_max``. Windows keep
-  their collision shape.
-* **<cull_face>** - Face culling mode: NONE (default), FRONT, or BACK. Every face is a front face
-  seen from outside the wall, so BACK only skips the hidden faces (use it with zero thickness,
-  where both sides coincide), while FRONT shows each side through the other one, mirrored.
+  from 0 at ``(x0, y0)`` to 1 at ``(x1, y1)``; default: 0.5), ``width`` (default: 1.0), ``z_min``
+  and ``z_max`` (default: 0 and 2.1). ``z_min`` and ``z_max`` are heights in the same frame as
+  ``<z>``, not relative to it. Windows keep their collision shape.
+* **<cull_face>** - Face culling mode: BACK (default), NONE, or FRONT. Every face is a front face
+  seen from outside the wall, so BACK only skips hidden faces (and avoids flickering between the
+  two sides of very thin walls seen from far away), while FRONT shows each side through the other
+  one, mirrored (a warning is logged).
 * **<texture>** - Optional texture image path
 * **<normal_map>** - Optional normal map for the texture (OpenGL convention: green points to the image top)
 * **<texture_size_x>, <texture_size_y>** - Meters per texture repeat, horizontally and vertically.
   Every face, seen from outside (from the side it faces), shows the image upright (its top up)
-  and not mirrored, repeated from the bottom-left corner of the face as seen from there. On the
-  two sides of the wall, that corner is at height ``z`` and at ``(x1, y1)`` on the side to the
-  left of the segment from ``(x0, y0)`` to ``(x1, y1)``, or at ``(x0, y0)`` on its right side.
-  End caps and jambs are mapped likewise; on horizontal faces (top, bottom, sills and lintels),
-  the image width runs from ``(x0, y0)`` towards ``(x1, y1)``, and its top towards the left side
-  of the wall on upward faces, or towards its right side on downward faces.
+  and not mirrored. On the two sides of the wall, the texture repeats from their bottom-left
+  corner as seen from outside, at height ``z``: at ``(x1, y1)`` on the side to the left of the
+  segment from ``(x0, y0)`` to ``(x1, y1)``, and at ``(x0, y0)`` on its right side. The other
+  faces continue those textures: heights also count from ``z`` (end caps and jambs), and lengths
+  from ``(x0, y0)`` along the wall (top, bottom, sills and lintels), while across the thickness
+  each face starts at its own edge. On horizontal faces, the image width runs from ``(x0, y0)``
+  towards ``(x1, y1)``, and its top towards the left side of the wall on upward faces (top and
+  sills), or towards its right side on downward faces (bottom and lintels).
 
 -------
 
