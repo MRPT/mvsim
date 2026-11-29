@@ -640,34 +640,35 @@ void VerticalPlane::renderOpeningReveals(
 
 		const float z_bottom = opening.z_min;
 		const float z_top = opening.z_max;
-		const float opening_height = z_top - z_bottom;
 
 		// Corners as seen from inside the opening: bottom-left first,
 		// counterclockwise. The top and bottom reveals run along p0->p1.
+		// Textures continue those of the wall faces: heights from z_, and
+		// lengths along p0->p1 from p0.
 
 		// 1. LEFT REVEAL (vertical surface at left edge of opening)
 		addFaceQuad(
 			{withZ(opening_p0_outer, z_bottom), withZ(opening_p0_inner, z_bottom),
 			 withZ(opening_p0_inner, z_top), withZ(opening_p0_outer, z_top)},
-			0, thickness_, 0, opening_height, has_texture);
+			0, thickness_, z_bottom - z_, z_top - z_, has_texture);
 
 		// 2. RIGHT REVEAL (vertical surface at right edge of opening)
 		addFaceQuad(
 			{withZ(opening_p1_inner, z_bottom), withZ(opening_p1_outer, z_bottom),
 			 withZ(opening_p1_outer, z_top), withZ(opening_p1_inner, z_top)},
-			0, thickness_, 0, opening_height, has_texture);
+			0, thickness_, z_bottom - z_, z_top - z_, has_texture);
 
 		// 3. TOP REVEAL (horizontal surface at top of opening, facing down)
 		addFaceQuad(
 			{withZ(opening_p0_inner, z_top), withZ(opening_p1_inner, z_top),
 			 withZ(opening_p1_outer, z_top), withZ(opening_p0_outer, z_top)},
-			0, opening.width, 0, thickness_, has_texture);
+			opening_start, opening_end, 0, thickness_, has_texture);
 
 		// 4. BOTTOM REVEAL (horizontal surface at bottom of opening, facing up)
 		addFaceQuad(
 			{withZ(opening_p0_outer, z_bottom), withZ(opening_p1_outer, z_bottom),
 			 withZ(opening_p1_inner, z_bottom), withZ(opening_p0_inner, z_bottom)},
-			0, opening.width, 0, thickness_, has_texture);
+			opening_start, opening_end, 0, thickness_, has_texture);
 	}
 }
 
