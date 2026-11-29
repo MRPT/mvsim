@@ -90,7 +90,9 @@ void addBlock(
 		}
 		case GeometryType::Box:
 		{
-			const double lx = block.geometryLx(), ly = block.geometryLy(), lz = block.geometryLz();
+			const double lx = block.geometryLx();
+			const double ly = block.geometryLy();
+			const double lz = block.geometryLz();
 			mvsim::rt::Prism prism;
 			prism.contour = mrpt::math::TPolygon2D(
 				{toWorldXY(pose, 0, 0), toWorldXY(pose, lx, 0), toWorldXY(pose, lx, ly),
@@ -104,7 +106,9 @@ void addBlock(
 		{
 			// Exactly mirrors the 6 triangles built in
 			// Block::internal_parseGeometry() for GeometryType::Ramp.
-			const double lx = block.geometryLx(), ly = block.geometryLy(), lz = block.geometryLz();
+			const double lx = block.geometryLx();
+			const double ly = block.geometryLy();
+			const double lz = block.geometryLz();
 			const auto w = [&](double x, double y, double z)
 			{ return pose.composePoint(TPoint3D(x, y, z)); };
 			const TPoint3D p0 = w(0, -ly * 0.5, 0);
@@ -124,31 +128,31 @@ void addBlock(
 		}
 		case GeometryType::SemiCylinderBump:
 		{
-			// The visual model (and so the collision shape from
-			// <shape_from_visual/>): an elliptic cylinder along local X in
-			// [-lx/2, lx/2], with semi-axes ly/2 (Y) and lz (Z). Only its upper
-			// half is above the ground: its curved side, tessellated in angle
-			// as the visual model (same vertices for vertex_count=64), and its
-			// two half-elliptic ends.
-			const double lx = block.geometryLx(), ly = block.geometryLy(), lz = block.geometryLz();
-			constexpr int kSlices = 32;
-			const auto profile = [&](int i)
+			// The same N-sided elliptic prism as the visual model (a scaled
+			// mrpt::viz::CCylinder, whose collision shape <shape_from_visual/>
+			// uses), along local X in [-lx/2, lx/2], with semi-axes ly/2 (Y)
+			// and lz (Z), and both ends as fans from their centers. Also its
+			// part under the ground, as the visual model, in case the block is
+			// not on the ground.
+			const double lx = block.geometryLx();
+			const double ly = block.geometryLy();
+			const double lz = block.geometryLz();
+			const int n = std::max(3, block.geometryVertexCount());
+			const auto vertex = [&](double x, int i)
 			{
-				const double a = M_PI * i / kSlices;
-				return std::pair<double, double>{0.5 * ly * std::cos(a), lz * std::sin(a)};
+				const double a = 2 * M_PI * i / n;
+				return pose.composePoint(TPoint3D(x, 0.5 * ly * std::sin(a), -lz * std::cos(a)));
 			};
 			const double x0 = -0.5 * lx;
 			const double x1 = 0.5 * lx;
 			const TPoint3D c0 = pose.composePoint(TPoint3D(x0, 0, 0));
 			const TPoint3D c1 = pose.composePoint(TPoint3D(x1, 0, 0));
-			for (int i = 0; i < kSlices; i++)
+			for (int i = 0; i < n; i++)
 			{
-				const auto [y0, z0] = profile(i);
-				const auto [y1, z1] = profile(i + 1);
-				const TPoint3D a0 = pose.composePoint(TPoint3D(x0, y0, z0));
-				const TPoint3D a1 = pose.composePoint(TPoint3D(x0, y1, z1));
-				const TPoint3D b0 = pose.composePoint(TPoint3D(x1, y0, z0));
-				const TPoint3D b1 = pose.composePoint(TPoint3D(x1, y1, z1));
+				const TPoint3D a0 = vertex(x0, i);
+				const TPoint3D a1 = vertex(x0, i + 1);
+				const TPoint3D b0 = vertex(x1, i);
+				const TPoint3D b1 = vertex(x1, i + 1);
 				scene.addPrimitive(primitiveOf(mvsim::rt::Triangle{a0, b0, b1}, block));
 				scene.addPrimitive(primitiveOf(mvsim::rt::Triangle{a0, b1, a1}, block));
 				scene.addPrimitive(primitiveOf(mvsim::rt::Triangle{c0, a1, a0}, block));

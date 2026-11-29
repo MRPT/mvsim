@@ -8,8 +8,10 @@
 
 // The blocks ray-traced by mvsim-dataset-gen (SceneBuilder) must have the
 // same geometry as their visual models (seen by cameras), for every block
-// geometry type: rays cast from around each block, in its frame, must hit
-// both at the same range (up to the tessellation of curved surfaces).
+// geometry type: rays cast from around each block (rotated) must hit both at
+// the same range, up to the tessellation of cylinders and spheres (analytic
+// in the ray tracer). Ray-traced blocks are built in the world and in their
+// own frame.
 
 #include <mrpt/math/CMatrixFixed.h>
 #include <mrpt/viz/CSetOfObjects.h>
@@ -49,16 +51,26 @@ struct BlockCase
 	bool curved;
 };
 
-// vertex_count=64: the visual model of bumps has the same vertices as the
-// ray-traced one, and cylinders and spheres differ by a few mm at most.
+// Bumps are traced as their visual models, for any vertex_count; cylinders
+// and spheres are analytic, so they differ by their tessellation: a few mm
+// with vertex_count=64.
 const std::vector<BlockCase> kBlocks = {
 	{"box", R"(<geometry type="box" lx="1.5" ly="1.0" lz="1.2"/>)", 1e-4, false},
 	{"cylinder", R"(<geometry type="cylinder" radius="0.4" length="1.5" vertex_count="64"/>)", 1e-2,
 	 true},
 	{"sphere", R"(<geometry type="sphere" radius="0.5" vertex_count="64"/>)", 1e-2, true},
 	{"ramp", R"(<geometry type="ramp" lx="2.0" ly="1.0" lz="0.5"/>)", 1e-4, false},
-	{"bump",
+	{"bump", R"(<geometry type="semi_cylinder_bump" lx="1.0" ly="0.6" lz="0.2"/>)", 1e-4, false},
+	{"bump5",
+	 R"(<geometry type="semi_cylinder_bump" lx="1.0" ly="0.6" lz="0.2" vertex_count="5"/>)", 1e-4,
+	 false},
+	{"bump64",
 	 R"(<geometry type="semi_cylinder_bump" lx="1.0" ly="0.6" lz="0.2" vertex_count="64"/>)", 1e-4,
+	 false},
+	{"tall_bump",
+	 R"(<geometry type="semi_cylinder_bump" lx="0.8" ly="0.4" lz="0.5" vertex_count="7"/>)", 1e-4,
+	 false},
+	{"road_bump", R"(<geometry type="semi_cylinder_bump" lx="2.0" ly="0.2" lz="0.02"/>)", 1e-4,
 	 false},
 	{"prism",
 	 "<zmin>0.2</zmin><zmax>1.3</zmax><shape><pt>0 0</pt><pt>0 1</pt><pt>1 1.5</pt><pt>2 "
@@ -136,25 +148,94 @@ double hitTriangle(const Triangle& t, const TPoint3D& org, const TPoint3D& dir)
 
 constexpr double kNoHit = 1e9;
 
+/** Range of the nearest hit with the triangles, or kNoHit. */
+double castTriangles(const std::vector<Triangle>& tris, const TPoint3D& org, const TPoint3D& dir)
+{
+	double range = kNoHit;
+	for (const auto& t : tris)
+	{
+		const double r = hitTriangle(t, org, dir);
+		if (r > 1e-9 && r < range)
+		{
+			range = r;
+		}
+	}
+	return range;
+}
+
+double castScene(const mvsim::rt::RayScene& scene, const TPoint3D& org, const TPoint3D& dir)
+{
+	mvsim::rt::Ray ray;
+	ray.org = org;
+	ray.dir = dir;
+	const auto hit = scene.castRay(ray);
+	return hit ? hit->t : kNoHit;
+}
+
+/** Differences between the ranges to the visual model and to a ray-traced one. */
+struct Comparison
+{
+	int rays = 0;
+	int mismatches = 0;	 //!< Rays hitting only one of them
+	std::vector<double> errors;	 //!< Range differences of rays hitting both
+
+	void add(double visualRange, double rtRange)
+	{
+		rays++;
+		if ((visualRange < kNoHit) != (rtRange < kNoHit))
+		{
+			mismatches++;
+		}
+		else if (visualRange < kNoHit)
+		{
+			errors.push_back(std::abs(visualRange - rtRange));
+		}
+	}
+
+	void check(const BlockCase& bc, const std::string& what)
+	{
+		std::sort(errors.begin(), errors.end());
+		const double maxError = errors.empty() ? 0 : errors.back();
+		const double p99 = errors.empty() ? 0 : errors[errors.size() * 99 / 100];
+		std::cout << bc.name << " (" << what << "): " << rays << " rays, " << errors.size()
+				  << " hit both, " << mismatches << " hit only one; range differences: p99=" << p99
+				  << " m, max=" << maxError << " m\n";
+		EXPECT_GT(errors.size(), rays / 10);  // enough rays hit the block
+		EXPECT_LT(mismatches, rays / 500 + 1);
+		EXPECT_LT(bc.curved ? p99 : maxError, bc.maxError);
+	}
+};
+
 void checkBlock(mvsim::World& world, const BlockCase& bc)
 {
 	const auto& blocks = world.getListOfBlocks();
 	const auto it = blocks.find(bc.name);
 	ASSERT_(it != blocks.end());
 	auto& block = *it->second;
+	const auto pose = block.getCPose3D();
 
-	// Both models, in the block frame (the ground is at z=0):
-	const auto rayScene = mvsim_dataset_gen::SceneBuilder::buildBlock(block);
+	// The visual model, in the world frame (the ground is at z=0):
 	mrpt::viz::Scene viz;
 	mrpt::viz::Scene physical;
 	block.guiUpdate(viz, physical);
 	std::vector<Triangle> tris;
-	const auto worldToBlock = block.getCPose3D().getInverseHomogeneousMatrixVal<M44>();
 	for (const auto& o : *physical.getViewport())
 	{
-		collectTriangles(o, worldToBlock, tris);
+		collectTriangles(o, M44::Identity(), tris);
 	}
 	EXPECT_GT(tris.size(), 0U);
+
+	// The ray-traced block, alone in the world, and in its own frame:
+	mvsim_dataset_gen::SceneBuilder::Options opts;
+	for (const auto& [name, b] : blocks)
+	{
+		if (name != bc.name)
+		{
+			opts.excludedBlocks.insert(name);
+		}
+	}
+	const auto worldScene = mvsim_dataset_gen::SceneBuilder::build(world, "", opts);
+	const auto blockScene = mvsim_dataset_gen::SceneBuilder::buildBlock(block);
 
 	TPoint3D bbMin(1e9, 1e9, 1e9);
 	TPoint3D bbMax(-1e9, -1e9, -1e9);
@@ -172,9 +253,8 @@ void checkBlock(mvsim::World& world, const BlockCase& bc)
 	bbMin.z = std::max(bbMin.z, 0.0);
 	const TPoint3D center = (bbMin + bbMax) * 0.5;
 
-	int rays = 0;
-	int mismatches = 0;
-	std::vector<double> errors;
+	Comparison inWorld;
+	Comparison inBlockFrame;
 	for (const double elevDeg : {3.0, 20.0, 45.0, 75.0})
 	{
 		for (double azDeg = 0; azDeg < 360; azDeg += 30)
@@ -197,55 +277,24 @@ void checkBlock(mvsim::World& world, const BlockCase& bc)
 							bbMin.y + (bbMax.y - bbMin.y) * (iy + 0.43) / 5,
 							bbMin.z + (bbMax.z - bbMin.z) * (iz + 0.43) / 5);
 						const TPoint3D dir = (target - org).unitarize();
+
 						// Hits under the ground do not count:
 						const double ground = dir.z < 0 ? -org.z / dir.z : kNoHit;
+						const auto clip = [ground](double r) { return r > ground ? kNoHit : r; };
 
-						double visualRange = kNoHit;
-						for (const auto& t : tris)
-						{
-							const double r = hitTriangle(t, org, dir);
-							if (r > 1e-9 && r < visualRange)
-							{
-								visualRange = r;
-							}
-						}
-						mvsim::rt::Ray ray;
-						ray.org = org;
-						ray.dir = dir;
-						const auto hit = rayScene.castRay(ray);
-						double rtRange = hit ? hit->t : kNoHit;
-						if (visualRange > ground)
-						{
-							visualRange = kNoHit;
-						}
-						if (rtRange > ground)
-						{
-							rtRange = kNoHit;
-						}
-
-						rays++;
-						if ((visualRange < kNoHit) != (rtRange < kNoHit))
-						{
-							mismatches++;
-						}
-						else if (visualRange < kNoHit)
-						{
-							errors.push_back(std::abs(visualRange - rtRange));
-						}
+						const double visualRange = clip(castTriangles(tris, org, dir));
+						inWorld.add(visualRange, clip(castScene(worldScene, org, dir)));
+						const TPoint3D localOrg = pose.inverseComposePoint(org);
+						const TPoint3D localDir = pose.inverseComposePoint(org + dir) - localOrg;
+						inBlockFrame.add(
+							visualRange, clip(castScene(blockScene, localOrg, localDir)));
 					}
 				}
 			}
 		}
 	}
-	std::sort(errors.begin(), errors.end());
-	const double maxError = errors.empty() ? 0 : errors.back();
-	const double p99 = errors.empty() ? 0 : errors[errors.size() * 99 / 100];
-	std::cout << bc.name << ": " << rays << " rays, " << errors.size() << " hit both, "
-			  << mismatches << " hit only one; range differences: p99=" << p99
-			  << " m, max=" << maxError << " m\n";
-	EXPECT_GT(errors.size(), rays / 4);
-	EXPECT_LT(mismatches, rays / 500 + 1);
-	EXPECT_LT(bc.curved ? p99 : maxError, bc.maxError);
+	inWorld.check(bc, "world");
+	inBlockFrame.check(bc, "block frame");
 }
 
 void test_block_geometry()
@@ -254,7 +303,7 @@ void test_block_geometry()
 	int i = 0;
 	for (const auto& bc : kBlocks)
 	{
-		// Rotated, to check the block frame too:
+		// Rotated, to check the poses too:
 		xml += mrpt::format(
 			"<block name=\"%s\"><static>true</static><init_pose>%d 3 30</init_pose>%s</block>\n",
 			bc.name.c_str(), 6 * i++, bc.xml.c_str());

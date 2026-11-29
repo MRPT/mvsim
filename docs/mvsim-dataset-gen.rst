@@ -25,13 +25,19 @@ Only analytic geometry can be ray-traced:
 
 - ``<block>`` shapes: an explicit ``<shape>`` polygon, or
   ``<geometry type="cylinder|sphere|box">`` (exact primitives), or
-  ``<geometry type="ramp"|"semi_cylinder_bump">`` (tessellated to
-  triangles). A block with no ``<geometry>`` tag falls back to its 2D
+  ``<geometry type="ramp"|"semi_cylinder_bump">`` (the same triangles as
+  their visual models). Cameras see cylinders and spheres as polygons with
+  ``vertex_count`` sides (default 10), so their ranges in LiDAR and camera
+  data differ (with 10 sides, by several centimeters, more at grazing
+  angles): use a higher ``vertex_count``, e.g. 64, for datasets with
+  cameras. A block with no ``<geometry>`` tag falls back to its 2D
   collision footprint (``<shape>``, the default unit square, or
   ``<shape_from_visual/>``'s bounding box) extruded between ``zmin``/``zmax``
   — this is an approximation when the footprint came from
   ``<shape_from_visual/>``: the block's exact visual mesh is never
   ray-traced, only its footprint's bounding prism.
+- Intangible blocks (``<intangible>true</intangible>``) are not ray-traced,
+  although the 3D LiDARs of the simulator, rendered with OpenGL, see them.
 - ``<element class="horizontal_plane">`` and
   ``<element class="vertical_plane">`` (door/window openings are modeled as
   full through-gaps).
