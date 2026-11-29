@@ -15,11 +15,16 @@
 #include <mrpt/viz/CTexturedPlane.h>
 #include <mvsim/WorldElements/WorldElementBase.h>
 
+#include <array>
+
 namespace mvsim
 {
 /** A vertical plane (or wall with thickness) visible from one or both sides (see "cull_faces"),
  *  conveniently defined by starting and end points (x0,y0)-(x1,y1).
  *  Supports doors and windows with proper collision handling and rendering.
+ *  All faces are wound counterclockwise seen from outside (outward normals),
+ *  with textures upright and not mirrored from there, starting at the
+ *  bottom-left corner of each face.
  * \ingroup world_elements_module
  */
 class VerticalPlane : public WorldElementBase
@@ -77,24 +82,31 @@ class VerticalPlane : public WorldElementBase
 		const mrpt::optional_ref<mrpt::viz::Scene>& viz,
 		const mrpt::optional_ref<mrpt::viz::Scene>& physical);
 
-	/** Render a front/back face of the wall */
+	/** Adds a rectangle given its corners counterclockwise as seen from
+	 * outside (bottom-left first), and the distances in meters of its left and
+	 * right edges rightwards, and of its bottom and top edges upwards, from the
+	 * texture origin of its face. Seen from outside, the image is upright and
+	 * not mirrored. */
+	void addFaceQuad(
+		const std::array<mrpt::math::TPoint3Df, 4>& corners, float right0, float right1, float up0,
+		float up1, bool has_texture);
+
+	/** Render the face of the wall on the left or right of p0->p1 */
 	void renderWallFace(
 		const mrpt::math::TPoint2Df& p0, const mrpt::math::TPoint2Df& p1,
-		const mrpt::math::TPoint2Df& normal_offset, bool is_front_face,
-		const mrpt::img::CImage* texture = nullptr);
+		const mrpt::math::TPoint2Df& normal_offset, bool is_left_face, bool has_texture);
 
 	/** Render top/bottom/side edges of thick wall */
 	void renderWallEdges(
 		const mrpt::math::TPoint2Df& p0, const mrpt::math::TPoint2Df& p1,
 		const mrpt::math::TPoint2Df& w_inner, const mrpt::math::TPoint2Df& w_outer,
-		const mrpt::img::CImage* texture = nullptr);
+		bool has_texture);
 
 	/** Render the reveals (inner edges) around door and window openings */
 	void renderOpeningReveals(
-		const mrpt::math::TPoint2Df& p0, const mrpt::math::TPoint2Df& p1,
-		const mrpt::math::TPoint2Df& dir, const mrpt::math::TPoint2Df& w_inner,
-		const mrpt::math::TPoint2Df& w_outer, float wall_length,
-		const mrpt::img::CImage* texture = nullptr);
+		const mrpt::math::TPoint2Df& p0, const mrpt::math::TPoint2Df& dir,
+		const mrpt::math::TPoint2Df& w_inner, const mrpt::math::TPoint2Df& w_outer,
+		float wall_length, bool has_texture);
 
 	float x0_ = -10, x1_ = -10, y0_ = -10, y1_ = 10;
 	mrpt::img::TColor color_ = {0xa0, 0xa0, 0xa0, 0xff};
@@ -111,7 +123,8 @@ class VerticalPlane : public WorldElementBase
 	std::string normalMapFileName_;
 
 	float z_ = .0f, height_ = 3.0f;
-	std::string cull_faces_ = "NONE";
+	/** Default BACK: all faces point outwards, so only hidden ones are skipped */
+	std::string cull_faces_ = "BACK";
 
 	mrpt::viz::CTexturedPlane::Ptr gl_plane_;
 	mrpt::viz::CSetOfTexturedTriangles::Ptr gl_plane_text_;

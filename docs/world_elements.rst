@@ -97,12 +97,14 @@ ground floor or ceiling. Supports textures, collision detection, and shadow rend
 * **<x_min>, <x_max>** - Minimum and maximum X coordinates (world units)
 * **<y_min>, <y_max>** - Minimum and maximum Y coordinates (world units)
 * **<z>** - Height of the plane (world units)
-* **<cull_face>** - Face culling mode: NONE, FRONT, or BACK
+* **<cull_face>** - Face culling mode: NONE, FRONT, or BACK. The front face is the top one: BACK
+  hides the plane seen from below (e.g. a floor), FRONT seen from above (e.g. a ceiling).
 * **<texture>** - Optional texture image path (local or remote URL)
 * **<normal_map>** - Optional normal map for the texture (OpenGL convention: green points to the image top)
-* **<texture_size_x>, <texture_size_y>** - Texture tiling size in world units. The texture starts
-  at ``(x_min, y_min)``; seen from above, the image is flipped vertically (its top row towards -Y),
-  unless it is georeferenced (see below).
+* **<texture_size_x>, <texture_size_y>** - Meters per texture repeat along X and Y. Seen from above,
+  the image is upright and not mirrored: its width along +X and its top towards +Y, repeated from
+  ``(x_min, y_min)`` (the bottom-left corner of a repeat). Seen from below, the plane shows the
+  mirrored image.
 * **<geo_corner_sw>, <geo_corner_ne>** - Optional ``latitude longitude`` (degrees) of the
   south-west and north-east corners of a **north-up** texture image, such as an orthophoto. They
   replace ``x_min``... ``y_max``, the texture sizes and the plane horizontal position and
@@ -134,7 +136,7 @@ for perimeter walls, barriers, and indoor partitions.
 .. code-block:: xml
 
    <element class="vertical_plane">
-       <cull_face>FRONT</cull_face>
+       <cull_face>BACK</cull_face>
        <x0>-15</x0>
        <y0>13</y0>
        <x1>-15</x1>
@@ -152,13 +154,29 @@ for perimeter walls, barriers, and indoor partitions.
 * **<x1>, <y1>** - Ending point coordinates
 * **<z>** - Base height of the wall
 * **<height>** - Wall height above the base
-* **<cull_face>** - Face culling mode: NONE, FRONT, or BACK
+* **<thickness>** - Wall thickness (default: 0.02, at least 0.005, as the wall length). Walls
+  thicker than 5 cm also get end caps, top and bottom faces, and reveals (jambs, lintels and sills)
+  around doors and windows. Wall pieces shorter than 5 mm left by doors have no collision shape.
+* **<door>, <window>** - Optional openings, with the attributes ``position`` (of their center,
+  from 0 at ``(x0, y0)`` to 1 at ``(x1, y1)``; default: 0.5), ``width`` (default: 1.0), ``z_min``
+  and ``z_max`` (default: 0 and 2.1). ``z_min`` and ``z_max`` are heights in the same frame as
+  ``<z>``, not relative to it. Windows keep their collision shape.
+* **<cull_face>** - Face culling mode: BACK (default), NONE, or FRONT. Every face is a front face
+  seen from outside the wall, so BACK only skips hidden faces (and avoids flickering between the
+  two sides of very thin walls seen from far away), while FRONT shows each side through the other
+  one, mirrored (a warning is logged).
 * **<texture>** - Optional texture image path
 * **<normal_map>** - Optional normal map for the texture (OpenGL convention: green points to the image top)
-* **<texture_size_x>, <texture_size_y>** - Texture tiling size. Horizontally, the texture starts
-  at ``(x0, y0)`` and runs towards ``(x1, y1)``; vertically, the image top row is at the bottom.
-  Seen from the left of the segment from ``(x0, y0)`` to ``(x1, y1)``, the image is rotated 180
-  degrees; seen from its right, it is upside down.
+* **<texture_size_x>, <texture_size_y>** - Meters per texture repeat, horizontally and vertically.
+  Every face, seen from outside (from the side it faces), shows the image upright (its top up)
+  and not mirrored. On the two sides of the wall, the texture repeats from their bottom-left
+  corner as seen from outside, at height ``z``: at ``(x1, y1)`` on the side to the left of the
+  segment from ``(x0, y0)`` to ``(x1, y1)``, and at ``(x0, y0)`` on its right side. The other
+  faces continue those textures: heights also count from ``z`` (end caps and jambs), and lengths
+  from ``(x0, y0)`` along the wall (top, bottom, sills and lintels), while across the thickness
+  each face starts at its own edge. On horizontal faces, the image width runs from ``(x0, y0)``
+  towards ``(x1, y1)``, and its top towards the left side of the wall on upward faces (top and
+  sills), or towards its right side on downward faces (bottom and lintels).
 
 -------
 
@@ -228,6 +246,12 @@ lighter pixels represent higher elevations and darker pixels represent lower ele
        <detail_texture_size_y>0.5</detail_texture_size_y>
        <detail_normal_map>gravel_normal.png</detail_normal_map>
    </element>
+
+The main texture (``<texture_image>``) is mapped like the pixels of ``<elevation_image>``: its
+rows run along +X (the first one at ``corner_min_x``) and its columns along +Y (the first one at
+``corner_min_y``). Seen from above, the image is therefore rotated 90 degrees counterclockwise (its
+top towards -X), but not mirrored; ``<texture_image_rotate>90</texture_image_rotate>`` shows it
+upright (its top towards +Y), but no longer aligned with the pixels of ``<elevation_image>``.
 
 .. warning::
    Do not use both **<texture_image>** and **<mesh_color>** simultaneously. Choose one method
