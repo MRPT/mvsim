@@ -10,9 +10,10 @@
 // texture whose top-left quadrant is white and the rest black: the white
 // quadrants must be seen where predicted from the detail size in meters along
 // world X and Y (different, to catch swapped axes), with the image upright
-// seen from above, with and without a main texture; a mid-gray detail keeps
-// the terrain color. Requires MRPT detail maps and off-screen OpenGL rendering
-// (otherwise, only the warning is checked).
+// seen from above, with and without a main texture (also with negative
+// extensions); a detail of pixel value 128 keeps the terrain color. Requires
+// MRPT detail maps and off-screen OpenGL rendering (otherwise, only the
+// warning is checked).
 
 #include <mrpt/img/CImage.h>
 #include <mrpt/obs/CObservationImage.h>
@@ -290,7 +291,7 @@ int main()
 			std::cout << "[SKIPPED] No OpenGL rendering available.\n";
 			return 0;
 		}
-		// A mid-gray detail keeps the terrain color:
+		// A detail of pixel value 128 keeps the terrain color:
 		const auto gray =
 			getImage(worldXml("<mesh_color>#808080</mesh_color>" + detailTags(makeGrayImage())));
 		EXPECT_TRUE(gray != nullptr);
@@ -298,8 +299,8 @@ int main()
 		{
 			const double m0 = meanGray(plain->image);
 			const double m1 = meanGray(gray->image);
-			std::cout << "Mean gray level without detail: " << m0 << ", with a mid-gray one: " << m1
-					  << "\n";
+			std::cout << "Mean gray level without detail: " << m0
+					  << ", with a detail of value 128: " << m1 << "\n";
 			EXPECT_NEAR(m0, m1, 3.0);
 		}
 		// Detail over the mesh color, and over a main texture with an extension
@@ -311,11 +312,17 @@ int main()
 								"<texture_extension_y>5</texture_extension_y>"
 								"<texture_image_rotate>90</texture_image_rotate>" +
 								detailTags(detail));
+		checkRender(
+			"Negative texture extensions",
+			"<texture_image>" + makeGrayImage() +
+				"</texture_image><texture_extension_x>-3</texture_extension_x>"
+				"<texture_extension_y>-5</texture_extension_y>" +
+				detailTags(detail));
 #else
 		// Detail textures are ignored, with a warning:
+		int warnings = 0;
 		mvsim::World world;
 		world.headless(true);
-		int warnings = 0;
 		world.logRegisterCallback(
 			[&](std::string_view msg, const mrpt::system::VerbosityLevel level, std::string_view,
 				const mrpt::Clock::time_point)

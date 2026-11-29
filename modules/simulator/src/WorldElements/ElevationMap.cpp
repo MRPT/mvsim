@@ -83,15 +83,12 @@ mrpt::img::CImage rotateNormalMapRightAngle(const mrpt::img::CImage& src, int an
 		return src;
 	}
 	mrpt::img::CImage im = rotateImageRightAngle(src, angle_deg);
-	const bool isBGR = im.getChannelsOrder() == std::string("BGR");
-	const int8_t chR = isBGR ? 2 : 0;
-	const int8_t chG = 1;
 	for (int row = 0; row < static_cast<int>(im.getHeight()); row++)
 	{
 		for (int col = 0; col < static_cast<int>(im.getWidth()); col++)
 		{
-			uint8_t& r = im.at<uint8_t>(col, row, chR);
-			uint8_t& g = im.at<uint8_t>(col, row, chG);
+			uint8_t& r = im.at<uint8_t>(col, row, 0);
+			uint8_t& g = im.at<uint8_t>(col, row, 1);
 			const uint8_t r0 = r;
 			const uint8_t g0 = g;
 			if (angle_deg == 90)
@@ -115,6 +112,46 @@ mrpt::img::CImage rotateNormalMapRightAngle(const mrpt::img::CImage& src, int an
 }
 
 #if defined(MRPT_VIZ_HAS_DETAIL_MAPS)
+/** Orients a detail texture (or normal map) so it looks upright and
+ * unmirrored from above (+X right, +Y up): CMesh lays image columns along +Y
+ * and rows along +X, reversed if the texture extension along that axis is
+ * negative. */
+mrpt::img::CImage orientDetailImage(
+	const mrpt::img::CImage& src, bool flipRows, bool flipCols, bool isNormalMap)
+{
+	mrpt::img::CImage im =
+		isNormalMap ? rotateNormalMapRightAngle(src, 90) : rotateImageRightAngle(src, 90);
+	if (flipRows)
+	{
+		im.flipVertical();
+	}
+	if (flipCols)
+	{
+		im.flipHorizontal();
+	}
+	if (isNormalMap && (flipRows || flipCols))
+	{
+		// Mirror the normals too:
+		for (int row = 0; row < static_cast<int>(im.getHeight()); row++)
+		{
+			for (int col = 0; col < static_cast<int>(im.getWidth()); col++)
+			{
+				if (flipCols)
+				{
+					uint8_t& r = im.at<uint8_t>(col, row, 0);
+					r = 255 - r;
+				}
+				if (flipRows)
+				{
+					uint8_t& g = im.at<uint8_t>(col, row, 1);
+					g = 255 - g;
+				}
+			}
+		}
+	}
+	return im;
+}
+
 /** Encodes a linear color channel as sRGB. */
 uint8_t linearToSrgb(uint8_t c)
 {
@@ -489,14 +526,23 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 	if (!detail_.image.empty())
 	{
 #if defined(MRPT_VIZ_HAS_DETAIL_MAPS)
-		// CMesh lays image columns along +Y and rows along +X: rotate the detail
-		// images so they look upright and unmirrored from above (+X right, +Y up).
-		gl_mesh_->assignDetailMap(
-			rotateImageRightAngle(world_->getTextureImage(detail_.image), 90), detailUVScale());
+		// Oriented images, cached and shared by all the terrains using them:
+		const bool flipRows = textureExtensionX_ < 0;
+		const bool flipCols = textureExtensionY_ < 0;
+		const auto oriented = [&](const std::string& file, bool isNormalMap)
+		{
+			return world_->getTextureImage(
+				file,
+				mrpt::format(
+					"terrain_detail_%s_%d_%d", isNormalMap ? "normal" : "color", flipRows,
+					flipCols),
+				[&](const mrpt::img::CImage& im)
+				{ return orientDetailImage(im, flipRows, flipCols, isNormalMap); });
+		};
+		gl_mesh_->assignDetailMap(oriented(detail_.image, false), detailUVScale());
 		if (!detail_.normalMap.empty())
 		{
-			gl_mesh_->assignDetailNormalMap(
-				rotateNormalMapRightAngle(world_->getTextureImage(detail_.normalMap), 90));
+			gl_mesh_->assignDetailNormalMap(oriented(detail_.normalMap, true));
 		}
 #else
 		world_->logStr(
@@ -509,7 +555,8 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 
 mrpt::math::TPoint2Df ElevationMap::detailUVScale() const
 {
-	// Meters covered by the main texture coordinates from 0 to 1, as in CMesh:
+	// Meters covered by the main texture coordinates from 0 to 1, as in CMesh
+	// (negative extensions reverse them, compensated in orientDetailImage()):
 	const double mainX =
 		textureExtensionX_ != 0 ? std::abs(textureExtensionX_) : meshMaxX_ - meshMinX_;
 	const double mainY =

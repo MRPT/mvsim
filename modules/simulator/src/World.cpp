@@ -92,6 +92,7 @@ void World::clear_all()
 		// Image files may have changed before loading another world:
 		auto lckTex = mrpt::lockHelper(textureCacheMtx_);
 		textureCache_.clear();
+		transformedTextureCache_.clear();
 	}
 	nextVehicleIndex_ = 0;
 	nextBlockIndex_ = 0;
@@ -127,18 +128,28 @@ std::string World::xmlPathToActualPath(const std::string& modelURI) const
 	return local_to_abs_path(actualFileName);
 }
 
+namespace
+{
+/** Texture cache key: the file as resolved by the OS (symbolic links, "..",
+ * etc.) */
+std::string textureCacheKey(const std::string& fileName)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	fs::path key = fs::weakly_canonical(fileName, ec);
+	if (ec)
+	{
+		key = fs::path(fileName).lexically_normal();
+	}
+	return key.string();
+}
+}  // namespace
+
 mrpt::img::CImage World::getTextureImage(const std::string& xmlPath) const
 {
 	namespace fs = std::filesystem;
 	const std::string fileName = xmlPathToActualPath(xmlPath);
-
-	// Key: the file as resolved by the OS (symbolic links, "..", etc.):
-	std::error_code ecKey;
-	fs::path key = fs::weakly_canonical(fileName, ecKey);
-	if (ecKey)
-	{
-		key = fs::path(fileName).lexically_normal();
-	}
+	const std::string key = textureCacheKey(fileName);
 
 	// To read the file again if it changes (e.g. rewritten by a client):
 	std::error_code ecTime;
@@ -148,9 +159,9 @@ mrpt::img::CImage World::getTextureImage(const std::string& xmlPath) const
 	const bool statOk = !ecTime && !ecSize;
 
 	auto lck = mrpt::lockHelper(textureCacheMtx_);
-	if (auto it = textureCache_.find(key.string()); it != textureCache_.end() && statOk &&
-													it->second.modified == modified &&
-													it->second.size == size)
+	if (auto it = textureCache_.find(key); it != textureCache_.end() && statOk &&
+										   it->second.modified == modified &&
+										   it->second.size == size)
 	{
 		return it->second.image;  // shallow copy: shares the pixel data
 	}
@@ -162,8 +173,28 @@ mrpt::img::CImage World::getTextureImage(const std::string& xmlPath) const
 	}
 	e.modified = modified;
 	e.size = size;
-	textureCache_[key.string()] = e;
+	textureCache_[key] = e;
 	return e.image;
+}
+
+mrpt::img::CImage World::getTextureImage(
+	const std::string& xmlPath, const std::string& transformName,
+	const std::function<mrpt::img::CImage(const mrpt::img::CImage&)>& transform) const
+{
+	const mrpt::img::CImage source = getTextureImage(xmlPath);
+	const std::string key = textureCacheKey(xmlPathToActualPath(xmlPath)) + "|" + transformName;
+
+	auto lck = mrpt::lockHelper(textureCacheMtx_);
+	auto it = transformedTextureCache_.find(key);
+	// Computed again if the file was read again:
+	if (it == transformedTextureCache_.end() ||
+		it->second.first.ptrLine<uint8_t>(0) != source.ptrLine<uint8_t>(0))
+	{
+		it = transformedTextureCache_
+				 .insert_or_assign(key, std::make_pair(source, transform(source)))
+				 .first;
+	}
+	return it->second.second;  // shallow copy: shares the pixel data
 }
 
 /** Replace macros, prefix the base_path if input filename is relative, etc.

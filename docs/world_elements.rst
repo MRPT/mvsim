@@ -204,16 +204,19 @@ lighter pixels represent higher elevations and darker pixels represent lower ele
 * **<texture_image_rotate>** - Rotation angle for texture in degrees: 0, 90, -90 or 180 (clockwise for positive values)
 * **<detail_texture>** - Optional detail texture: a small, high resolution image tiled over the
   terrain, which modulates the main texture (or the ``mesh_color``, if there is no main texture)
-  to give sharp ground images close to cameras. Its color multiplies the main one by
-  ``2 * detail``, so a mid-gray detail keeps the brightness. Visual only (it changes neither the
-  physics nor the ray tracing of ``mvsim-dataset-gen``). Requires an MRPT version with detail
-  maps; otherwise it is ignored with a warning.
+  to give sharp ground images close to cameras. The main color is multiplied by
+  ``2 * value / 255`` for each detail pixel value (used as a linear factor), so a pixel value
+  of 128 keeps the brightness. Visual only (it changes neither the physics nor the ray tracing
+  of ``mvsim-dataset-gen``). Requires MRPT >= 3.8.0 (detail maps); with older versions it is
+  ignored with a warning (and the file is not read).
 * **<detail_texture_size_x>, <detail_texture_size_y>** - Meters per repeat of the detail texture
-  along world X and Y (default: 1). The repeats start at the terrain corner and do not depend on
-  the main texture mapping (``texture_extension_x/y``, ``texture_image_rotate``). Seen from
-  above with +X to the right and +Y up, the detail image is upright and unmirrored.
-* **<detail_normal_map>** - Optional normal map for the detail texture, tiled as it (OpenGL
-  convention: green points to the image top).
+  along world X and Y (default: 1; values <= 0 are a load error). The repeats start at the
+  terrain corner and do not depend on the main texture mapping (``texture_extension_x/y``,
+  also negative, and ``texture_image_rotate``). Seen from above with +X to the right and +Y
+  up, the detail image is upright and unmirrored.
+* **<detail_normal_map>** - Optional normal map for the detail texture, tiled like it (OpenGL
+  convention: green points to the image top). Giving it without ``<detail_texture>`` is a load
+  error.
 
 .. code-block:: xml
 
