@@ -279,8 +279,9 @@ LumaError lumaError(
 				n++;
 				// The luminance grows with each channel: its range over the
 				// irradiances that round to these levels (saturated channels
-				// may come from any larger one).
-				constexpr double h = 0.501;
+				// may come from any larger one), plus a margin for the
+				// interpolation error of the response table:
+				constexpr double h = 0.52;
 				const int lo = lumaLevel(px[0] - h, px[1] - h, px[2] - h, gamma);
 				const bool saturated = std::max({px[0], px[1], px[2]}) == 255;
 				const int hi = saturated ? 255 : lumaLevel(px[0] + h, px[1] + h, px[2] + h, gamma);
