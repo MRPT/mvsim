@@ -62,8 +62,8 @@ struct CameraDistortionOptions
 	 * renders over [t - exposure_time/2, t + exposure_time/2] around its time
 	 * t (motion blur). 0: instantaneous. Used by mvsim-dataset-gen only. */
 	double exposureTime = 0;
-	/** Most renders averaged per exposure (fewer when nothing in view moves
-	 * enough to need them). */
+	/** Most renders averaged per exposure: fewer when the camera barely moves,
+	 * all of them if any block moves. */
 	int exposureMaxSamples = 8;
 
 	/** Vignetting of the irradiance: gain 1 + v1 r^2 + v2 r^4 + v3 r^6, with r

@@ -997,24 +997,52 @@ void test_cpu_image_formation()
 		writeWorld("<exposure_time>0.01</exposure_time><image_noise_std>3</image_noise_std>", "");
 	EXPECT_TRUE(runDatasetGen(world, traj, outNoisyA, args) == 0);
 	EXPECT_TRUE(runDatasetGen(world, traj, outNoisyB, args) == 0);
+	// --noiseless turns the exposure off but keeps the frame times:
+	const std::string outIdeal = tempPath("still_ideal.rawlog");
+	EXPECT_TRUE(runDatasetGen(world, traj, outIdeal, args + " --noiseless") == 0);
 
 	const auto plain = loadImages(outPlain);
 	const auto exposed = loadImages(outExposed);
 	const auto noisyA = loadImages(outNoisyA);
 	const auto noisyB = loadImages(outNoisyB);
-	// Exposed frames start half an exposure later, so the last one may be
-	// missing; the camera does not move, so all frames are comparable.
-	EXPECT_GT(plain.size(), 2U);
-	EXPECT_GT(exposed.size(), 2U);
+	const auto ideal = loadImages(outIdeal);
+	bool sameTimes = ideal.size() == noisyA.size();
+	for (size_t i = 0; sameTimes && i < ideal.size(); i++)
+	{
+		sameTimes = ideal[i]->timestamp == noisyA[i]->timestamp;
+	}
+	EXPECT_TRUE(sameTimes);
+	// Frames keep their times; with an exposure the first and last ones
+	// (exposed before the start and after the end of the interval) are not
+	// generated. The camera does not move, so frames are compared in order.
+	EXPECT_GT(plain.size(), 3U);
+	EXPECT_TRUE(exposed.size() + 2 == plain.size());
 	EXPECT_TRUE(noisyA.size() == exposed.size() && noisyA.size() == noisyB.size());
+	EXPECT_TRUE(
+		!exposed.empty() && plain.size() > 1 && exposed[0]->timestamp == plain[1]->timestamp);
+	// The noise changes from frame to frame:
+	const auto sameImage = [](const mrpt::img::CImage& a, const mrpt::img::CImage& b)
+	{
+		const size_t rowBytes = a.getWidth() * a.channels();
+		for (int r = 0; r < static_cast<int>(a.getHeight()); r++)
+		{
+			if (!std::equal(
+					a.ptrLine<uint8_t>(r), a.ptrLine<uint8_t>(r) + rowBytes, b.ptrLine<uint8_t>(r)))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	EXPECT_TRUE(noisyA.size() > 1 && !sameImage(noisyA[0]->image, noisyA[1]->image));
 	bool same = true;
 	bool repeatable = true;
 	double sum2 = 0;
 	size_t n = 0;
-	for (size_t i = 0; i < std::min({plain.size(), exposed.size(), noisyA.size(), noisyB.size()});
-		 i++)
+	for (size_t i = 0;
+		 i < std::min({plain.size() - 1, exposed.size(), noisyA.size(), noisyB.size()}); i++)
 	{
-		const auto& p = plain[i]->image;
+		const auto& p = plain[i + 1]->image;
 		const auto& e = exposed[i]->image;
 		const auto& a = noisyA[i]->image;
 		const auto& b = noisyB[i]->image;
@@ -1047,7 +1075,7 @@ void test_cpu_image_formation()
 	std::cout << "CPU image formation: still camera identical " << same << ", noise std "
 			  << noiseStd << ", repeatable " << repeatable << "\n";
 
-	for (const auto& out : {outPlain, outExposed, outNoisyA, outNoisyB})
+	for (const auto& out : {outPlain, outExposed, outNoisyA, outNoisyB, outIdeal})
 	{
 		removeOutputs(out);
 	}

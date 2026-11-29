@@ -204,11 +204,15 @@ and the depth errors.
   steps of about half a pixel of the camera motion (its rotation, larger
   off-axis, and its translation seen at 1 m, over both halves of the
   exposure), at most ``exposure_max_samples``, and all of them if any block
-  moves. The frame time is the middle of the exposure; frames are scheduled
-  from half an exposure after the trajectory start, and a frame whose
-  exposure (its last row, with a rolling shutter) would end after the
-  trajectory end is not generated. The largest motion between renders is
-  printed per camera. Then ``vignetting_v1..v3`` scales the irradiance,
+  moves. The frame time is the middle of the exposure. Frames stay at the
+  times they would have without an exposure (also with ``--noiseless``, so
+  runs pair frame by frame), and a frame whose exposure (its last row, with a
+  rolling shutter) starts before the first pose or ends after the end of the
+  generated interval (``--duration``) is not generated. The largest camera
+  motion between renders is printed per camera (moving blocks are not
+  counted). Fisheye images formed this way are resampled from the cube faces
+  in linear light, so at edges they differ slightly from the default ones
+  (resampled in sRGB). Then ``vignetting_v1..v3`` scales the irradiance,
   ``response_gamma`` (0: sRGB) encodes it, and the pixel noise is added
   last, from a hash of the seed, frame, pixel and channel. With all of them
   off, images are the same as without these options.

@@ -862,16 +862,18 @@ int main(int argc, char** argv)
 				camGt.rgb = im;
 				groundTruth.cameras.push_back(camGt);
 
-				// With an exposure, images are exposed within the trajectory: the
-				// first one half an exposure after its start, the last one (its
-				// last row, with a rolling shutter) ending by its end.
-				const double halfExposure = 0.5 * sm.exposureTime;
+				// Frames are at t0 + k T whatever the noise options, so that runs with
+				// and without an exposure (or --noiseless) pair frame by frame. With an
+				// exposure (as configured), a frame whose exposure (its last row, with
+				// a rolling shutter) is not within [t0, t1] is not generated.
+				const double halfExposure = 0.5 * io.exposureTime;
 				const double lastRowDelay = sm.rollingShutterLineTime * (sm.camera.nrows - 1);
 				gens.push_back(
-					{label, t0 + halfExposure, cam->sensor_period(),
+					{label, t0, cam->sensor_period(),
 					 [&, sim, halfExposure, lastRowDelay](double t) -> mrpt::obs::CObservation::Ptr
 					 {
-						 if (halfExposure > 0 && t + lastRowDelay + halfExposure > t1 + 1e-9)
+						 if (halfExposure > 0 && (t - halfExposure < t0 - 1e-9 ||
+												  t + lastRowDelay + halfExposure > t1 + 1e-9))
 						 {
 							 return nullptr;
 						 }
@@ -1068,8 +1070,8 @@ int main(int argc, char** argv)
 			if (tm.maxExposureStep > 0)
 			{
 				std::cout << mrpt::format(
-					"[mvsim-dataset-gen] Camera '%s': motion between exposure renders up to %.2f "
-					"px%s\n",
+					"[mvsim-dataset-gen] Camera '%s': camera motion between exposure renders up to "
+					"%.2f px%s\n",
 					label.c_str(), tm.maxExposureStep,
 					tm.maxExposureStep > 1.0 ? " (gaps in the blur: raise <exposure_max_samples>)"
 											 : ".");

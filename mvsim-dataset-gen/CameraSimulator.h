@@ -152,7 +152,7 @@ class CubeFisheyeRenderer
 		CameraScene& scene, const TrajectorySource& traj, double tEpochSeconds,
 		mrpt::img::CImage& out);
 
-	/** Largest apparent motion between exposure renders [px]. */
+	/** Largest camera motion between exposure renders [px]. */
 	double maxExposureStep() const { return maxExposureStep_; }
 
 	/** Faces rendered per image, and their total pixel count. */
@@ -217,7 +217,7 @@ struct CameraTiming
 	size_t frames = 0;
 	double render = 0;	//!< Rendering, and depth conversion
 	double write = 0;  //!< Image files
-	double maxExposureStep = 0;	 //!< Largest motion between exposure renders [px]
+	double maxExposureStep = 0;	 //!< Largest camera motion between exposure renders [px]
 };
 
 /** Encodes and writes image files in worker threads (PNG encoding takes

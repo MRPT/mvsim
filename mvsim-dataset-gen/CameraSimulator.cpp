@@ -161,8 +161,8 @@ void renderRgb(
 	}
 }
 
-/** How a frame is exposed: the renders averaged, and the apparent motion
- * between consecutive ones [px]. */
+/** How a frame is exposed: the renders averaged, and the apparent motion of
+ * the camera between consecutive ones [px]. */
 struct ExposurePlan
 {
 	int renders = 1;
@@ -170,8 +170,9 @@ struct ExposurePlan
 };
 
 /** Apparent motion [px] of a camera moving by `d` (relative pose): its
- * rotation, faster off-axis and about the optical axis (up to 1 + r^2, r the
- * half diagonal over the focal length), and its translation seen at 1 m. */
+ * rotation, faster off-axis and about the optical axis (r: half diagonal over
+ * the focal length; up to 1 + r^2 for a pinhole, r for a fisheye), and its
+ * translation seen at 1 m. */
 double apparentMotion(const CameraImageModel& m, const mrpt::poses::CPose3D& d)
 {
 	const auto R = d.getRotationMatrix();
@@ -180,7 +181,8 @@ double apparentMotion(const CameraImageModel& m, const mrpt::poses::CPose3D& d)
 	constexpr double kNearDepth = 1.0;	// [m]
 	const double f = std::max(m.camera.fx(), m.camera.fy());
 	const double r = 0.5 * std::hypot(m.camera.ncols, m.camera.nrows) / f;
-	const double offAxis = std::min(1.0 + r * r, 4.0);
+	const bool fisheye = m.camera.distortion == mrpt::img::DistortionModel::kannala_brandt;
+	const double offAxis = fisheye ? std::max(1.0, r) : std::min(1.0 + r * r, 4.0);
 	return f * (angle * offAxis + d.norm() / kNearDepth);
 }
 
