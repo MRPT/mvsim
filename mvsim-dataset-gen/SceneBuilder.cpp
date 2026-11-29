@@ -90,7 +90,9 @@ void addBlock(
 		}
 		case GeometryType::Box:
 		{
-			const double lx = block.geometryLx(), ly = block.geometryLy(), lz = block.geometryLz();
+			const double lx = block.geometryLx();
+			const double ly = block.geometryLy();
+			const double lz = block.geometryLz();
 			mvsim::rt::Prism prism;
 			prism.contour = mrpt::math::TPolygon2D(
 				{toWorldXY(pose, 0, 0), toWorldXY(pose, lx, 0), toWorldXY(pose, lx, ly),
@@ -104,7 +106,9 @@ void addBlock(
 		{
 			// Exactly mirrors the 6 triangles built in
 			// Block::internal_parseGeometry() for GeometryType::Ramp.
-			const double lx = block.geometryLx(), ly = block.geometryLy(), lz = block.geometryLz();
+			const double lx = block.geometryLx();
+			const double ly = block.geometryLy();
+			const double lz = block.geometryLz();
 			const auto w = [&](double x, double y, double z)
 			{ return pose.composePoint(TPoint3D(x, y, z)); };
 			const TPoint3D p0 = w(0, -ly * 0.5, 0);
@@ -124,33 +128,35 @@ void addBlock(
 		}
 		case GeometryType::SemiCylinderBump:
 		{
-			// A half-ellipse cross section (width ly, height lz) extruded
-			// along local X in [0,lx], matching the same
-			// z(y) = lz*sqrt(max(0,1-(2y/ly)^2)) profile used by
-			// Block::getElevationAt() for this geometry type. mvsim's own
-			// visual model reaches this shape via a scaled+rotated
-			// CCylinder tied to <shape_from_visual/>'s bounding box, whose
-			// exact local-X placement is not otherwise pinned down; this
-			// is a faithful, self-consistent reconstruction of the same
-			// profile rather than a byte-exact replay of that pipeline.
-			const double lx = block.geometryLx(), ly = block.geometryLy(), lz = block.geometryLz();
-			constexpr int kSlices = 16;
-			const auto profile = [&](int i)
+			// The same N-sided elliptic prism as the visual model (a scaled
+			// mrpt::viz::CCylinder, whose collision shape <shape_from_visual/>
+			// uses), along local X in [-lx/2, lx/2], with semi-axes ly/2 (Y)
+			// and lz (Z), and both ends as fans from their centers. Also its
+			// part under the ground, as the visual model, in case the block is
+			// not on the ground.
+			const double lx = block.geometryLx();
+			const double ly = block.geometryLy();
+			const double lz = block.geometryLz();
+			const int n = block.geometryVertexCount();
+			const auto vertex = [&](double x, int i)
 			{
-				const double y = -ly * 0.5 + ly * i / kSlices;
-				const double f = std::sqrt(std::max(0.0, 1.0 - std::pow(2 * y / ly, 2)));
-				return std::pair<double, double>{y, lz * f};
+				const double a = 2 * M_PI * i / n;
+				return pose.composePoint(TPoint3D(x, 0.5 * ly * std::sin(a), -lz * std::cos(a)));
 			};
-			for (int i = 0; i < kSlices; i++)
+			const double x0 = -0.5 * lx;
+			const double x1 = 0.5 * lx;
+			const TPoint3D c0 = pose.composePoint(TPoint3D(x0, 0, 0));
+			const TPoint3D c1 = pose.composePoint(TPoint3D(x1, 0, 0));
+			for (int i = 0; i < n; i++)
 			{
-				const auto [y0, z0] = profile(i);
-				const auto [y1, z1] = profile(i + 1);
-				const TPoint3D a0 = pose.composePoint(TPoint3D(0, y0, z0));
-				const TPoint3D a1 = pose.composePoint(TPoint3D(0, y1, z1));
-				const TPoint3D b0 = pose.composePoint(TPoint3D(lx, y0, z0));
-				const TPoint3D b1 = pose.composePoint(TPoint3D(lx, y1, z1));
+				const TPoint3D a0 = vertex(x0, i);
+				const TPoint3D a1 = vertex(x0, i + 1);
+				const TPoint3D b0 = vertex(x1, i);
+				const TPoint3D b1 = vertex(x1, i + 1);
 				scene.addPrimitive(primitiveOf(mvsim::rt::Triangle{a0, b0, b1}, block));
 				scene.addPrimitive(primitiveOf(mvsim::rt::Triangle{a0, b1, a1}, block));
+				scene.addPrimitive(primitiveOf(mvsim::rt::Triangle{c0, a1, a0}, block));
+				scene.addPrimitive(primitiveOf(mvsim::rt::Triangle{c1, b0, b1}, block));
 			}
 			return;
 		}
@@ -204,8 +210,10 @@ void addVerticalPlane(mvsim::rt::RayScene& scene, const mvsim::VerticalPlane& vp
 	{
 		return;
 	}
-	const double dirX = dx / length, dirY = dy / length;
-	const double nX = -dirY, nY = dirX;
+	const double dirX = dx / length;
+	const double dirY = dy / length;
+	const double nX = -dirY;
+	const double nY = dirX;
 	const double halfT = vp.thickness() * 0.5;
 
 	// Breakpoints along the wall's length axis, from every opening's span:
@@ -231,7 +239,8 @@ void addVerticalPlane(mvsim::rt::RayScene& scene, const mvsim::VerticalPlane& vp
 
 	for (size_t i = 0; i + 1 < breaks.size(); i++)
 	{
-		const double a = breaks[i], b = breaks[i + 1];
+		const double a = breaks[i];
+		const double b = breaks[i + 1];
 		if (b - a < 1e-6)
 		{
 			continue;

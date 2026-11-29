@@ -780,7 +780,11 @@ void Block::internal_parseGeometry(const rapidxml::xml_node<char>& xml_geom_node
 			ASSERTMSG_(_.radius > 0, "Missing 'radius' attribute for cylinder geometry");
 			ASSERTMSG_(_.length > 0, "Missing 'length' attribute for cylinder geometry");
 
-			if (_.vertex_count == 0) _.vertex_count = 10;  // default
+			if (_.vertex_count == 0)
+			{
+				_.vertex_count = 10;  // default
+			}
+			ASSERTMSG_(_.vertex_count >= 3, "'vertex_count' must be at least 3");
 
 			auto glCyl = mrpt::viz::CCylinder::Create();
 			glCyl->setHeight(_.length);
@@ -795,7 +799,11 @@ void Block::internal_parseGeometry(const rapidxml::xml_node<char>& xml_geom_node
 		{
 			ASSERTMSG_(_.radius > 0, "Missing 'radius' attribute for cylinder geometry");
 
-			if (_.vertex_count == 0) _.vertex_count = 10;  // default
+			if (_.vertex_count == 0)
+			{
+				_.vertex_count = 10;  // default
+			}
+			ASSERTMSG_(_.vertex_count >= 3, "'vertex_count' must be at least 3");
 
 			auto glSph = mrpt::viz::CSphere::Create(_.radius, _.vertex_count);
 			glSph->setColor_u8(block_color_);
@@ -822,7 +830,11 @@ void Block::internal_parseGeometry(const rapidxml::xml_node<char>& xml_geom_node
 			ASSERTMSG_(_.ly > 0, "Missing 'ly' attribute for semi_cylinder_bump geometry");
 			ASSERTMSG_(_.lz > 0, "Missing 'lz' attribute for semi_cylinder_bump geometry");
 
-			if (_.vertex_count == 0) _.vertex_count = 10;  // default
+			if (_.vertex_count == 0)
+			{
+				_.vertex_count = 10;  // default
+			}
+			ASSERTMSG_(_.vertex_count >= 3, "'vertex_count' must be at least 3");
 
 			auto glCyl = mrpt::viz::CCylinder::Create();
 			glCyl->setHeight(_.lx);
