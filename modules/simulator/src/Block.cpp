@@ -11,6 +11,7 @@
 #include <mrpt/core/format.h>
 #include <mrpt/core/lock_helper.h>
 #include <mrpt/math/TPose2D.h>
+#include <mrpt/math/geometry.h>
 #include <mrpt/poses/CPose2D.h>
 #include <mrpt/version.h>
 #include <mrpt/viz/CBox.h>
@@ -21,9 +22,14 @@
 #include <mvsim/Block.h>
 #include <mvsim/World.h>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <map>
+#include <optional>
 #include <rapidxml.hpp>
 #include <string>
+#include <vector>
 
 #include "JointXMLnode.h"
 #include "XMLClassesRegistry.h"
@@ -33,6 +39,220 @@ using namespace mvsim;
 using namespace std;
 
 static XmlClassesRegistry block_classes_registry("block:class");
+
+namespace
+{
+using mrpt::math::TPoint2Df;
+using mrpt::math::TPoint3Df;
+using mrpt::math::TVector3Df;
+using TexturedTriangles = mrpt::viz::CSetOfTexturedTriangles;
+
+constexpr float kPi = static_cast<float>(M_PI);
+
+/** Texture coordinates from distances in meters along a face, rightwards
+ * and upwards as seen from outside, divided by the meters per texture repeat;
+ * and the vertex color, which multiplies the texture. */
+struct TextureMapping
+{
+	float sizeX = 1.0f;
+	float sizeY = 1.0f;
+	mrpt::img::TColor color;
+
+	TPoint2Df uv(float right, float up) const
+	{
+		// The first image row (v=0) is its top:
+		return {right / sizeX, -up / sizeY};
+	}
+};
+
+struct Vertex
+{
+	TPoint3Df p;
+	TPoint2Df uv;
+	std::optional<TVector3Df> normal;  //!< Default: flat shading
+};
+
+/** Adds a triangle, counterclockwise as seen from outside. Zero-area
+ * triangles are skipped. */
+void addTriangle(
+	TexturedTriangles& o, const TextureMapping& m, const Vertex& a, const Vertex& b,
+	const Vertex& c)
+{
+	if ((b.p - a.p).cross(c.p - a.p).norm() < 1e-12f)
+	{
+		return;
+	}
+	const std::array<const Vertex*, 3> vs = {&a, &b, &c};
+	TexturedTriangles::TTriangle t;
+	for (size_t i = 0; i < vs.size(); i++)
+	{
+		t.vertices[i].xyzrgba.pt = vs[i]->p;
+		t.vertices[i].uv = vs[i]->uv;
+	}
+	t.setColor(m.color);
+	t.computeNormals();
+	for (size_t i = 0; i < vs.size(); i++)
+	{
+		if (vs[i]->normal)
+		{
+			t.vertices[i].normal = *vs[i]->normal;
+		}
+	}
+	o.insertTriangle(t);
+}
+
+void addQuad(
+	TexturedTriangles& o, const TextureMapping& m, const Vertex& a, const Vertex& b,
+	const Vertex& c, const Vertex& d)
+{
+	addTriangle(o, m, a, b, c);
+	addTriangle(o, m, a, c, d);
+}
+
+/** Adds the polygon `poly` (counterclockwise) extruded along +Z from z0 to
+ * z1. Sides mapped by the length along the perimeter (restarting at each side
+ * unless `continuousU`) and z; caps by x and y, fan triangulated as untextured
+ * prisms. `smooth`: averaged normals at the vertices of the sides (curved
+ * surfaces). */
+void addExtrusion(
+	TexturedTriangles& o, const TextureMapping& m, const std::vector<TPoint2Df>& poly, float z0,
+	float z1, bool smooth, bool continuousU)
+{
+	const size_t n = poly.size();
+
+	// Outward normal of each side, from vertex i to i+1:
+	std::vector<TVector3Df> sideNormals(n);
+	for (size_t i = 0; i < n; i++)
+	{
+		const auto d = poly[(i + 1) % n] - poly[i];
+		const float len = d.norm();
+		sideNormals[i] = len > 0 ? TVector3Df(d.y / len, -d.x / len, 0) : TVector3Df(0, 0, 0);
+	}
+	const auto vertexNormal = [&](size_t i) -> std::optional<TVector3Df>
+	{
+		if (!smooth)
+		{
+			return {};
+		}
+		return (sideNormals[(i + n - 1) % n] + sideNormals[i]).unitarize();
+	};
+
+	float perimeter = 0;
+	for (size_t i = 0; i < n; i++)
+	{
+		const size_t i1 = (i + 1) % n;
+		const auto& a = poly[i];
+		const auto& b = poly[i1];
+		const float u0 = continuousU ? perimeter : 0.0f;
+		const float u1 = u0 + (b - a).norm();
+		perimeter += (b - a).norm();
+
+		addQuad(
+			o, m, {{a.x, a.y, z0}, m.uv(u0, z0), vertexNormal(i)},
+			{{b.x, b.y, z0}, m.uv(u1, z0), vertexNormal(i1)},
+			{{b.x, b.y, z1}, m.uv(u1, z1), vertexNormal(i1)},
+			{{a.x, a.y, z1}, m.uv(u0, z1), vertexNormal(i)});
+	}
+
+	const auto capVertex = [&](const TPoint2Df& p, float z) -> Vertex {
+		return {{p.x, p.y, z}, m.uv(p.x, p.y), {}};
+	};
+	for (size_t i = 1; i + 1 < n; i++)
+	{
+		addTriangle(
+			o, m, capVertex(poly[0], z1), capVertex(poly[i], z1), capVertex(poly[i + 1], z1));
+		addTriangle(
+			o, m, capVertex(poly[0], z0), capVertex(poly[i + 1], z0), capVertex(poly[i], z0));
+	}
+}
+
+/** Counterclockwise polygon with `n` vertices on an ellipse centered at the
+ * origin, starting on +X, as the vertices of mrpt::viz::CCylinder. */
+std::vector<TPoint2Df> ellipsePolygon(float rx, float ry, int n)
+{
+	std::vector<TPoint2Df> poly;
+	for (int i = 0; i < n; i++)
+	{
+		const float a = 2 * kPi * static_cast<float>(i) / static_cast<float>(n);
+		poly.emplace_back(rx * std::cos(a), ry * std::sin(a));
+	}
+	return poly;
+}
+
+/** Adds a sphere centered at the origin, as a latitude-longitude grid with
+ * poles along Z, mapped by the arc lengths along the equator and the
+ * meridians: the texture shrinks along the parallels towards the poles. */
+void addSphere(TexturedTriangles& o, const TextureMapping& m, float r, int nDivs)
+{
+	const int nLat = std::max(nDivs - 1, 2);
+	const int nLon = std::max(nDivs, 3);
+
+	const auto vertex = [&](int iLat, float lon) -> Vertex
+	{
+		const float lat = kPi * (static_cast<float>(iLat) / static_cast<float>(nLat) - 0.5f);
+		const TVector3Df n(
+			std::cos(lat) * std::cos(lon), std::cos(lat) * std::sin(lon), std::sin(lat));
+		return {n * r, m.uv(r * lon, r * (lat + 0.5f * kPi)), n};
+	};
+
+	for (int i = 0; i < nLat; i++)
+	{
+		for (int j = 0; j < nLon; j++)
+		{
+			const float lon0 = 2 * kPi * static_cast<float>(j) / static_cast<float>(nLon);
+			const float lon1 = 2 * kPi * static_cast<float>(j + 1) / static_cast<float>(nLon);
+			const float lonMid = 0.5f * (lon0 + lon1);
+			if (i == 0)
+			{
+				addTriangle(o, m, vertex(0, lonMid), vertex(1, lon1), vertex(1, lon0));
+			}
+			else if (i == nLat - 1)
+			{
+				addTriangle(o, m, vertex(i, lon0), vertex(i, lon1), vertex(nLat, lonMid));
+			}
+			else
+			{
+				addQuad(
+					o, m, vertex(i, lon0), vertex(i, lon1), vertex(i + 1, lon1),
+					vertex(i + 1, lon0));
+			}
+		}
+	}
+}
+
+/** Adds a ramp (same faces as untextured ones: no bottom). Each face is
+ * mapped by its own two directions: the slope by its width and its length up
+ * the incline, vertical faces by their width and z. */
+void addRamp(TexturedTriangles& o, const TextureMapping& m, float lx, float ly, float lz)
+{
+	const TPoint3Df p0(0, -ly * 0.5f, 0);
+	const TPoint3Df p1(lx, -ly * 0.5f, lz);
+	const TPoint3Df p2(0, ly * 0.5f, 0);
+	const TPoint3Df p3(lx, ly * 0.5f, lz);
+	const TPoint3Df p4(lx, -ly * 0.5f, 0);
+	const TPoint3Df p5(lx, ly * 0.5f, 0);
+
+	const auto planar = [&](const TPoint3Df& p, const TVector3Df& uDir, const TVector3Df& vDir) {
+		return Vertex{p, m.uv(p.dot(uDir), p.dot(vDir)), {}};
+	};
+
+	const TVector3Df up(0, 0, 1);
+	const TVector3Df upSlope = TVector3Df(lx, 0, lz).unitarize();
+	const TVector3Df slopeU(0, -1, 0);
+	addQuad(
+		o, m, planar(p0, slopeU, upSlope), planar(p1, slopeU, upSlope), planar(p3, slopeU, upSlope),
+		planar(p2, slopeU, upSlope));
+
+	const TVector3Df sideU(1, 0, 0);
+	addTriangle(o, m, planar(p0, sideU, up), planar(p4, sideU, up), planar(p1, sideU, up));
+	addTriangle(o, m, planar(p5, -sideU, up), planar(p2, -sideU, up), planar(p3, -sideU, up));
+
+	const TVector3Df backU(0, 1, 0);
+	addQuad(
+		o, m, planar(p4, backU, up), planar(p5, backU, up), planar(p3, backU, up),
+		planar(p1, backU, up));
+}
+}  // namespace
 
 // Protected ctor:
 Block::Block(World* parent) : CVisualObject(parent), Simulable(parent)
@@ -128,9 +348,24 @@ Block::Ptr Block::factory(World* parent, const rapidxml::xml_node<char>* rootIn)
 	parse_xmlnode_children_as_param(
 		*root, block->params_, parent->user_defined_variables(), "[Block::factory]");
 
+	// Optional texture (visual only):
+	if (!block->textureFileName_.empty())
+	{
+		ASSERTMSG_(
+			block->textureSizeX_ > 0 && block->textureSizeY_ > 0,
+			"texture_size_x and texture_size_y must be positive");
+		block->texture_ = parent->getTextureImage(block->textureFileName_);
+
+		// Untinted texture, unless a color is given:
+		if (!nodes.first_node("color"))
+		{
+			block->block_color_ = mrpt::img::TColor(0xff, 0xff, 0xff);
+		}
+	}
+
 	// Custom visualization 3D model:
 	// -----------------------------------------------------------
-	block->parseVisual(nodes);
+	const bool hasVisualModel = block->parseVisual(nodes);
 
 	// Shape node (optional, fallback to default shape if none found)
 	if (const auto* xml_shape = nodes.first_node("shape"); xml_shape)
@@ -141,6 +376,15 @@ Block::Ptr Block::factory(World* parent, const rapidxml::xml_node<char>* rootIn)
 	else if (const auto* xml_geom = nodes.first_node("geometry"); xml_geom)
 	{
 		block->internal_parseGeometry(*xml_geom);
+	}
+
+	if (!block->texture_.isEmpty() && hasVisualModel &&
+		block->geometryType() == GeometryType::Invalid)
+	{
+		parent->logFmt(
+			mrpt::system::LVL_WARN,
+			"Block '%s': <texture> is ignored, since it has a <visual> model and no <geometry>",
+			block->name_.c_str());
 	}
 
 	// Auto shape node from visual?
@@ -255,15 +499,22 @@ void Block::internalGuiUpdate(
 			gl_block_->setName(name_);
 
 			// Block shape:
-			auto gl_poly =
-				mrpt::viz::CPolyhedron::CreateCustomPrism(block_poly_, block_z_max_ - block_z_min_);
-			gl_poly->setLocation(0, 0, block_z_min_);
-			gl_poly->setColor_u8(block_color_);
+			if (auto glTextured = createTexturedVisual(); glTextured)
+			{
+				gl_block_->insert(glTextured);
+			}
+			else
+			{
+				auto gl_poly = mrpt::viz::CPolyhedron::CreateCustomPrism(
+					block_poly_, block_z_max_ - block_z_min_);
+				gl_poly->setLocation(0, 0, block_z_min_);
+				gl_poly->setColor_u8(block_color_);
 
-			// Hide back faces:
-			// gl_poly->cullFaces(mrpt::viz::TCullFace::FRONT);
+				// Hide back faces:
+				// gl_poly->cullFaces(mrpt::viz::TCullFace::FRONT);
 
-			gl_block_->insert(gl_poly);
+				gl_block_->insert(gl_poly);
+			}
 
 			insertIntoScene(viz->get(), gl_block_);
 			insertIntoScene(physical->get(), gl_block_);
@@ -506,7 +757,7 @@ void Block::internal_parseGeometry(const rapidxml::xml_node<char>& xml_geom_node
 			glCyl->setRadius(_.radius);
 			glCyl->setSlicesCount(_.vertex_count);
 			glCyl->setColor_u8(block_color_);
-			addCustomVisualization(glCyl);
+			addGeometryVisual(glCyl);
 		}
 		break;
 
@@ -518,7 +769,7 @@ void Block::internal_parseGeometry(const rapidxml::xml_node<char>& xml_geom_node
 
 			auto glSph = mrpt::viz::CSphere::Create(_.radius, _.vertex_count);
 			glSph->setColor_u8(block_color_);
-			addCustomVisualization(glSph);
+			addGeometryVisual(glSph);
 		}
 		break;
 
@@ -531,7 +782,7 @@ void Block::internal_parseGeometry(const rapidxml::xml_node<char>& xml_geom_node
 			auto glBox = mrpt::viz::CBox::Create();
 			glBox->setBoxCorners({0, 0, 0}, {_.lx, _.ly, _.lz});
 			glBox->setColor_u8(block_color_);
-			addCustomVisualization(glBox);
+			addGeometryVisual(glBox);
 		}
 		break;
 
@@ -551,7 +802,7 @@ void Block::internal_parseGeometry(const rapidxml::xml_node<char>& xml_geom_node
 			glCyl->setSlicesCount(_.vertex_count);
 			glCyl->setColor_u8(block_color_);
 
-			addCustomVisualization(
+			addGeometryVisual(
 				glCyl, mrpt::poses::CPose3D::FromXYZYawPitchRoll(
 						   -0.5 * _.lx, .0, .0, .0_deg, 90.0_deg, .0_deg));
 		}
@@ -612,13 +863,85 @@ void Block::internal_parseGeometry(const rapidxml::xml_node<char>& xml_geom_node
 			glRamp->insertTriangle(t);
 
 			// done:
-			addCustomVisualization(glRamp);
+			addGeometryVisual(glRamp);
 		}
 		break;
 
 		default:
 			THROW_EXCEPTION_FMT("Unknown type in <geometry type='%s'...>", _.typeStr.c_str());
 	};
+}
+
+void Block::addGeometryVisual(
+	const mrpt::viz::CVisualObject::Ptr& glModel, const mrpt::poses::CPose3D& modelPose)
+{
+	auto glGroup = addCustomVisualization(glModel, modelPose);
+	if (auto glTextured = createTexturedVisual(); glTextured)
+	{
+		glGroup->clear();
+		glGroup->insert(glTextured);
+	}
+}
+
+mrpt::viz::CSetOfTexturedTriangles::Ptr Block::createTexturedVisual() const
+{
+	if (texture_.isEmpty())
+	{
+		return {};
+	}
+
+	auto o = TexturedTriangles::Create();
+	// Same options as textured planes, so they can share the GPU texture:
+	o->enableTextureLinearInterpolation(true);
+	o->assignImage(texture_);
+
+	TextureMapping m;
+	m.sizeX = static_cast<float>(textureSizeX_);
+	m.sizeY = static_cast<float>(textureSizeY_);
+	m.color = block_color_;
+
+	// Same vertices and frames as the untextured models:
+	const auto& g = geomParams_;
+	switch (g.type)
+	{
+		case GeometryType::Box:
+			addExtrusion(
+				*o, m, {{0, 0}, {g.lx, 0}, {g.lx, g.ly}, {0, g.ly}}, 0, g.lz, false, false);
+			break;
+		case GeometryType::Cylinder:
+			addExtrusion(
+				*o, m, ellipsePolygon(g.radius, g.radius, g.vertex_count), 0, g.length, true, true);
+			break;
+		case GeometryType::SemiCylinderBump:
+			// In the frame of the untextured model: a scaled cylinder along +Z
+			addExtrusion(
+				*o, m, ellipsePolygon(g.lz, 0.5f * g.ly, g.vertex_count), 0, g.lx, true, true);
+			break;
+		case GeometryType::Sphere:
+			addSphere(*o, m, g.radius, g.vertex_count);
+			break;
+		case GeometryType::Ramp:
+			addRamp(*o, m, g.lx, g.ly, g.lz);
+			break;
+		default:
+		{
+			// Prism from the block shape:
+			std::vector<TPoint2Df> poly;
+			for (const auto& p : block_poly_)
+			{
+				poly.emplace_back(static_cast<float>(p.x), static_cast<float>(p.y));
+			}
+			if (mrpt::math::signedArea(block_poly_) < 0)
+			{
+				std::reverse(poly.begin(), poly.end());
+			}
+			addExtrusion(
+				*o, m, poly, static_cast<float>(block_z_min_), static_cast<float>(block_z_max_),
+				false, true);
+		}
+		break;
+	};
+	return o;
 }
 
 bool Block::default_block_z_min_max() const

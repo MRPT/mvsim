@@ -64,7 +64,11 @@ Geometry properties
 
 - **zmin**: Distance from bottom of the block to ground [meters]
 - **zmax**: Distance from top of the block to ground [meters]
-- **color**: Block color (see :ref:`color formatting <world_value_parsing>`)
+- **color**: Block color (see :ref:`color formatting <world_value_parsing>`). With a texture, it
+  multiplies the texture colors (Default: blue; white for textured blocks)
+- **texture**: Optional texture image file (see :ref:`below <world_blocks_textures>`)
+- **texture_size_x**, **texture_size_y**: Meters per texture repeat, horizontally and vertically
+  on each face (Default: 1.0)
 
 Visual properties
 ^^^^^^^^^^^^^^^^^^^^^
@@ -160,6 +164,57 @@ Supported geometry types:
 - **semi_cylinder_bump**: Requires ``lx``, ``ly``, ``lz``, optional ``vertex_count``
 
 
+.. _world_blocks_textures:
+
+Textures
+=======================
+
+Blocks with a ``<geometry>`` tag, or none (a prism from their ``<shape>``, ``zmin`` and ``zmax``),
+can be textured. Like other block parameters, these tags can be given in the block class and
+overridden in each block:
+
+.. code-block:: xml
+
+    <block:class name="brick_pillar">
+        <geometry type="cylinder" radius="0.3" length="2.5" vertex_count="24"/>
+        <texture>textures/bricks.png</texture>  <!-- relative to the world XML file -->
+        <texture_size_x>0.5</texture_size_x>    <!-- meters per texture repeat -->
+        <texture_size_y>0.5</texture_size_y>
+    </block:class>
+
+    <block name="pillar1" class="brick_pillar"> <init_pose>2 0 0</init_pose> </block>
+    <block name="pillar2" class="brick_pillar"> <init_pose>4 0 0</init_pose>
+        <color>#ffc0c0</color>  <!-- reddish tint -->
+    </block>
+
+Texture coordinates are in meters, so a texture keeps its physical size on blocks of any size.
+Seen from outside, images on vertical faces are upright and not mirrored; on top faces, the image
+top points towards +Y (block frame):
+
+- **box**: each face by its own two dimensions, starting at its corner.
+- prisms (no ``<geometry>``): sides by the length along the perimeter (continuous around corners)
+  and the height.
+- **cylinder**: side by the arc length and the height (the seam may not match if the perimeter is
+  not a multiple of ``texture_size_x``).
+- Top and bottom of boxes, prisms and cylinders: X and Y.
+- **semi_cylinder_bump**: curved side by the length along its cross section and along its axis
+  (the image top along the axis); ends by their height and width.
+- **ramp**: the slope by its width and its length up the incline; sides and back by their width
+  and height.
+- **sphere**: by the arc lengths along the equator and the meridians (so the texture shrinks
+  horizontally towards the poles).
+
+Textures are visual only: the collision shapes, the physics and the ray-traced sensors of
+``mvsim-dataset-gen`` are the same as without them, while cameras (both in
+the simulator and in ``mvsim-dataset-gen``) see them. Untextured blocks are rendered as before.
+Textures are ignored on blocks drawn by a ``<visual>`` 3D model (without ``<geometry>``), which
+have their own materials. As in untextured blocks, the top and bottom faces of prisms are
+triangulated as convex polygons.
+
+Each texture file is loaded once, and shared by all the blocks, planes and elevation maps using it,
+so it takes GPU memory only once.
+
+
 Block instances
 =======================
 
@@ -182,7 +237,8 @@ Parameters in block instances
 - **name**: Unique identifier for the block (required if not auto-generated)
 - **class**: Reference to a ``<block:class>`` definition
 - **init_pose**: Initial position in global coordinates: ``x y yaw_deg``
-- Any parameter from the class definition can be overridden in the instance
+- Any parameter from the class definition can be overridden in the instance (instance values
+  take precedence)
 
 
 Blocks without classes

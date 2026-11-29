@@ -77,6 +77,18 @@ mvsim_add_test(
 	)
 
 mvsim_add_test(
+	TARGET test_block_textures
+	SOURCES test_block_textures.cpp
+	LINK_LIBRARIES mvsim::simulator
+	)
+
+mvsim_add_test(
+	TARGET test_block_texture_render
+	SOURCES test_block_texture_render.cpp
+	LINK_LIBRARIES mvsim::simulator
+	)
+
+mvsim_add_test(
 	TARGET test_camera_distortion
 	SOURCES test_camera_distortion.cpp
 	LINK_LIBRARIES mvsim::simulator
