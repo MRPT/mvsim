@@ -250,6 +250,14 @@ reads it). ``camera`` sensors give ``CObservationImage``, depth cameras
 ``CObservation3DRangeScan``. PNG files are encoded by ``--image-threads``
 worker threads.
 
+Rendering is deterministic: two runs with the same inputs give
+byte-identical images on the same renderer (GPU driver or Mesa), also
+with many runs in parallel, so re-rendering some frames in another run
+checks them. The OpenGL context is robust if the driver supports it: if
+the GPU resets it (e.g. a GPU fault under heavy load from several
+processes, which may leave wrong images from then on), the run stops with
+an error, and its output must be discarded.
+
 Clock offsets
 -------------
 

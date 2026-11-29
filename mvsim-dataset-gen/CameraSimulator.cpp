@@ -8,6 +8,8 @@
 
 #include "CameraSimulator.h"
 
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <mrpt/core/exceptions.h>
 #include <mrpt/system/CTicTac.h>
 #include <mrpt/system/os.h>
@@ -66,14 +68,14 @@ mrpt::img::TCamera renderCamera(const mrpt::img::TCamera& cam)
 	return c;
 }
 
-/** Renderers return raw window depths in [0,1] (see linearizeDepth()). */
-std::shared_ptr<mrpt::opengl::CFBORender> makeRenderer(
-	const mrpt::img::TCamera& cam, bool createEglContext)
+/** Renderers use the current context (a RenderContext), and return raw
+ * window depths in [0,1] (see linearizeDepth()). */
+std::shared_ptr<mrpt::opengl::CFBORender> makeRenderer(const mrpt::img::TCamera& cam)
 {
 	mrpt::opengl::CFBORender::Parameters p;
 	p.width = cam.ncols;
 	p.height = cam.nrows;
-	p.create_EGL_context = createEglContext;
+	p.create_EGL_context = false;
 	p.raw_depth = true;
 	auto r = std::make_shared<mrpt::opengl::CFBORender>(p);
 	r->setCamera(mrpt::viz::CCamera());
@@ -545,6 +547,167 @@ void ImageFormation::form(
 }
 
 // ---------------------------------------------------------------------------
+RenderContext::RenderContext()
+{
+	// Under heavy GPU load from several processes, a GPU fault may lose a new
+	// context with its first commands: it is then created again.
+	constexpr int kAttempts = 3;
+	for (int attempt = 1;; attempt++)
+	{
+		create();
+		if (!lostAfterProbe())
+		{
+			return;
+		}
+		release();
+		ASSERTMSG_(
+			attempt < kAttempts, "The OpenGL context is lost (GPU reset) as soon as it is created");
+		std::cerr << "[mvsim-dataset-gen] Warning: the new OpenGL context was lost (GPU reset), "
+					 "creating it again.\n";
+	}
+}
+
+void RenderContext::create()
+{
+	try
+	{
+		const auto queryDevices =
+			reinterpret_cast<PFNEGLQUERYDEVICESEXTPROC>(eglGetProcAddress("eglQueryDevicesEXT"));
+		const auto getPlatformDisplay = reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(
+			eglGetProcAddress("eglGetPlatformDisplayEXT"));
+		ASSERTMSG_(queryDevices && getPlatformDisplay, "EGL devices cannot be enumerated");
+		EGLDeviceEXT device = nullptr;
+		EGLint nDevices = 0;
+		ASSERTMSG_(
+			queryDevices(1, &device, &nDevices) == EGL_TRUE && nDevices > 0, "No EGL device found");
+		display_ = getPlatformDisplay(EGL_PLATFORM_DEVICE_EXT, device, nullptr);
+		EGLint major = 0;
+		EGLint minor = 0;
+		ASSERTMSG_(
+			display_ != EGL_NO_DISPLAY && eglInitialize(display_, &major, &minor) == EGL_TRUE,
+			"Cannot initialize the EGL display");
+
+		// clang-format off
+		const EGLint configAttribs[] = {
+			EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+			EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_DEPTH_SIZE, 24,
+			EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+			EGL_NONE};
+		// clang-format on
+		EGLConfig config = nullptr;
+		EGLint nConfigs = 0;
+		ASSERTMSG_(
+			eglChooseConfig(display_, configAttribs, &config, 1, &nConfigs) == EGL_TRUE &&
+				nConfigs == 1,
+			"No suitable EGL configuration");
+		const EGLint pbufferAttribs[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+		surface_ = eglCreatePbufferSurface(display_, config, pbufferAttribs);
+		ASSERTMSG_(surface_ != EGL_NO_SURFACE, "Cannot create the EGL surface");
+		ASSERTMSG_(eglBindAPI(EGL_OPENGL_API) == EGL_TRUE, "OpenGL is not available through EGL");
+
+		// Core profile (as MRPT renderers), robust if possible:
+		// clang-format off
+		const EGLint robustAttribs[] = {
+			EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
+			EGL_CONTEXT_OPENGL_ROBUST_ACCESS, EGL_TRUE,
+			EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY, EGL_LOSE_CONTEXT_ON_RESET,
+			EGL_NONE};
+		// clang-format on
+		const EGLint plainAttribs[] = {
+			EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT, EGL_NONE};
+		context_ = eglCreateContext(display_, config, EGL_NO_CONTEXT, robustAttribs);
+		const bool robust = context_ != EGL_NO_CONTEXT;
+		if (!robust)
+		{
+			context_ = eglCreateContext(display_, config, EGL_NO_CONTEXT, plainAttribs);
+		}
+		ASSERTMSG_(context_ != EGL_NO_CONTEXT, "Cannot create the OpenGL context");
+		ASSERTMSG_(
+			eglMakeCurrent(display_, surface_, surface_, context_) == EGL_TRUE,
+			"Cannot make the OpenGL context current");
+		if (robust)
+		{
+			for (const char* name :
+				 {"glGetGraphicsResetStatus", "glGetGraphicsResetStatusKHR",
+				  "glGetGraphicsResetStatusARB"})
+			{
+				resetStatus_ = reinterpret_cast<unsigned int (*)()>(eglGetProcAddress(name));
+				if (resetStatus_)
+				{
+					break;
+				}
+			}
+		}
+	}
+	catch (...)
+	{
+		release();
+		throw;
+	}
+}
+
+bool RenderContext::lostAfterProbe() const
+{
+	if (!robust())
+	{
+		return false;
+	}
+	try
+	{
+		mrpt::opengl::CFBORender::Parameters p(16, 16);
+		p.create_EGL_context = false;
+		mrpt::opengl::CFBORender renderer(p);
+		mrpt::img::CImage img;
+		renderer.render_RGB(mrpt::viz::Scene(), img);
+	}
+	catch (const std::exception&)
+	{
+		// A lost context is reported below; other errors, by the renderers.
+	}
+	eglWaitClient();
+	return resetStatus_() != 0;
+}
+
+RenderContext::~RenderContext() { release(); }
+
+void RenderContext::release()
+{
+	if (display_ == EGL_NO_DISPLAY)
+	{
+		return;
+	}
+	eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+	if (context_ != EGL_NO_CONTEXT)
+	{
+		eglDestroyContext(display_, context_);
+	}
+	if (surface_ != EGL_NO_SURFACE)
+	{
+		eglDestroySurface(display_, surface_);
+	}
+	eglTerminate(display_);
+	display_ = EGL_NO_DISPLAY;
+	surface_ = EGL_NO_SURFACE;
+	context_ = EGL_NO_CONTEXT;
+	resetStatus_ = nullptr;
+}
+
+void RenderContext::checkNotLost() const
+{
+	if (!resetStatus_)
+	{
+		return;
+	}
+	if (const unsigned int status = resetStatus_(); status != 0)
+	{
+		THROW_EXCEPTION_FMT(
+			"The OpenGL context was lost (GPU reset, status 0x%x): camera images since the start "
+			"of the run cannot be trusted",
+			status);
+	}
+}
+
+// ---------------------------------------------------------------------------
 CameraScene::CameraScene(mvsim::World& world, std::vector<MovingBlock> movingBlocks)
 	: world_(world), movingBlocks_(std::move(movingBlocks))
 {
@@ -703,8 +866,7 @@ bool CubeFisheyeRenderer::pixelRay(
 	return true;
 }
 
-CubeFisheyeRenderer::CubeFisheyeRenderer(
-	const CameraImageModel& model, bool createEglContext, uint32_t noiseSeed)
+CubeFisheyeRenderer::CubeFisheyeRenderer(const CameraImageModel& model, uint32_t noiseSeed)
 	: model_(model), rng_(noiseSeed)
 {
 	const auto& cam = model_.camera;
@@ -774,7 +936,6 @@ CubeFisheyeRenderer::CubeFisheyeRenderer(
 	faceIndex.fill(-1);
 	std::array<int, 6> i0s{};
 	std::array<int, 6> j0s{};
-	bool createContext = createEglContext;
 	for (int k = 0; k < 6; k++)
 	{
 		const auto& b = boxes[k];
@@ -795,8 +956,7 @@ CubeFisheyeRenderer::CubeFisheyeRenderer(
 		f.camera.cx(-i0);
 		f.camera.cy(-j0);
 		f.camera.distortion = mrpt::img::DistortionModel::none;
-		f.renderer = makeRenderer(f.camera, createContext);
-		createContext = false;
+		f.renderer = makeRenderer(f.camera);
 		faceIndex[k] = static_cast<int8_t>(faces_.size());
 		i0s[k] = i0;
 		j0s[k] = j0;
@@ -954,7 +1114,7 @@ void CubeFisheyeRenderer::render(
 // ---------------------------------------------------------------------------
 RgbCameraSim::RgbCameraSim(
 	const CameraImageModel& model, const std::string& label, const std::string& imagesDir,
-	std::shared_ptr<ImageWriter> writer, uint32_t noiseSeed, bool createEglContext)
+	std::shared_ptr<ImageWriter> writer, uint32_t noiseSeed)
 	: model_(model), files_{imagesDir, label, std::move(writer), 0}
 {
 	checkLabelIsFileName(label);
@@ -965,10 +1125,10 @@ RgbCameraSim::RgbCameraSim(
 			model_.rollingShutterLineTime <= 0,
 			"Camera '" + label +
 				"': the rolling shutter is not supported with the kannala_brandt lens model");
-		fisheye_ = std::make_unique<CubeFisheyeRenderer>(model_, createEglContext, noiseSeed);
+		fisheye_ = std::make_unique<CubeFisheyeRenderer>(model_, noiseSeed);
 		return;
 	}
-	renderer_ = makeRenderer(model_.camera, createEglContext);
+	renderer_ = makeRenderer(model_.camera);
 	setImageFormation(*renderer_, model_, noiseSeed);
 	if (model_.needsCpuImageFormation())
 	{
@@ -1012,8 +1172,7 @@ mrpt::obs::CObservationImage::Ptr RgbCameraSim::simulate(
 // ---------------------------------------------------------------------------
 DepthCameraSim::DepthCameraSim(
 	const mvsim::DepthCameraSensor& sensor, const std::string& imagesDir,
-	std::shared_ptr<ImageWriter> writer, uint32_t noiseSeed, double noiseScale,
-	bool createEglContext)
+	std::shared_ptr<ImageWriter> writer, uint32_t noiseSeed, double noiseScale)
 	: pattern_(sensor.sensorParams()),
 	  files_{imagesDir, sensor.getName(), std::move(writer), 0},
 	  rng_(noiseSeed)
@@ -1071,16 +1230,14 @@ DepthCameraSim::DepthCameraSim(
 				  rgb_.rollingShutterLineTime <= 0 && rgb_.clipMin == depth_.clipMin &&
 				  rgb_.clipMax >= depth_.clipMax;
 
-	bool createContext = createEglContext;
 	if (sensor.senseRgb())
 	{
-		rgbRenderer_ = makeRenderer(rgb_.camera, createContext);
+		rgbRenderer_ = makeRenderer(rgb_.camera);
 		setImageFormation(*rgbRenderer_, rgb_, noiseSeed);
-		createContext = false;
 	}
 	if (sensor.senseDepth() && !singlePass_)
 	{
-		depthRenderer_ = makeRenderer(depth_.camera, createContext);
+		depthRenderer_ = makeRenderer(depth_.camera);
 	}
 }
 

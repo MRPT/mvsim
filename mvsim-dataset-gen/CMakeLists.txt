@@ -1,6 +1,8 @@
 project(mvsim-dataset-gen)
 
 find_package(CLI11 REQUIRED)
+# The OpenGL context of the camera renderers:
+find_package(OpenGL REQUIRED COMPONENTS EGL)
 
 add_executable(${PROJECT_NAME}
 	main.cpp
@@ -24,6 +26,7 @@ target_link_libraries(
 	mvsim::simulator
 	mvsim::raytracer
 	CLI11::CLI11
+	OpenGL::EGL
 	${CMAKE_THREAD_LIBS_INIT}
 )
 
