@@ -119,9 +119,9 @@ using CapMapping = std::function<TPoint2Df(const TPoint2Df& p, bool top)>;
  * and bottom caps of an extrusion. Null: those of its sides. */
 struct CapTextures
 {
-	TexturedTriangles* top = nullptr;
+	TexturedTriangles::Ptr top;
 	TextureMapping topMapping;
-	TexturedTriangles* bottom = nullptr;
+	TexturedTriangles::Ptr bottom;
 	TextureMapping bottomMapping;
 };
 
@@ -376,9 +376,12 @@ Block::Ptr Block::factory(World* parent, const rapidxml::xml_node<char>* rootIn)
 	// Optional texture (visual only, read when first rendered):
 	if (!block->textureFileName_.empty())
 	{
-		ASSERTMSG_(
-			block->textureSizeX_ > 0 && block->textureSizeY_ > 0,
-			"texture_size_x and texture_size_y must be positive");
+		if (block->textureSizeX_ <= 0 || block->textureSizeY_ <= 0)
+		{
+			THROW_EXCEPTION_FMT(
+				"Block '%s': texture_size_x and texture_size_y must be positive",
+				block->name_.c_str());
+		}
 
 		// Untinted texture, unless a color is given:
 		if (!nodes.first_node("color"))
@@ -388,13 +391,19 @@ Block::Ptr Block::factory(World* parent, const rapidxml::xml_node<char>* rootIn)
 	}
 	const bool hasCapTextures =
 		!block->textureTopFileName_.empty() || !block->textureBottomFileName_.empty();
-	ASSERTMSG_(
-		!hasCapTextures || !block->textureFileName_.empty(),
-		"<texture_top> and <texture_bottom> require a <texture>");
-	ASSERTMSG_(
-		block->textureTopSizeX_ >= 0 && block->textureTopSizeY_ >= 0 &&
-			block->textureBottomSizeX_ >= 0 && block->textureBottomSizeY_ >= 0,
-		"texture_top_size_x/y and texture_bottom_size_x/y must not be negative");
+	if (hasCapTextures && block->textureFileName_.empty())
+	{
+		THROW_EXCEPTION_FMT(
+			"Block '%s': <texture_top> and <texture_bottom> require a <texture>",
+			block->name_.c_str());
+	}
+	if (block->textureTopSizeX_ < 0 || block->textureTopSizeY_ < 0 ||
+		block->textureBottomSizeX_ < 0 || block->textureBottomSizeY_ < 0)
+	{
+		THROW_EXCEPTION_FMT(
+			"Block '%s': texture_top_size_x/y and texture_bottom_size_x/y must not be negative",
+			block->name_.c_str());
+	}
 
 	// Custom visualization 3D model:
 	// -----------------------------------------------------------
@@ -421,7 +430,20 @@ Block::Ptr Block::factory(World* parent, const rapidxml::xml_node<char>* rootIn)
 	}
 	else if (!block->textureFileName_.empty())
 	{
-		// Fail now, not when rendered (the image is only decoded then):
+		const auto type = block->geometryType();
+		if (hasCapTextures && (type == GeometryType::Sphere || type == GeometryType::Ramp ||
+							   type == GeometryType::SemiCylinderBump))
+		{
+			parent->logFmt(
+				mrpt::system::LVL_WARN,
+				"Block '%s': <texture_top> and <texture_bottom> are ignored in '%s' geometries "
+				"(only boxes, cylinders and prisms have them)",
+				block->name_.c_str(), block->geomParams_.typeStr.c_str());
+			block->textureTopFileName_.clear();
+			block->textureBottomFileName_.clear();
+		}
+
+		// Fail now, not when rendered (the images are only decoded then):
 		for (const auto* file :
 			 {&block->textureFileName_, &block->textureTopFileName_,
 			  &block->textureBottomFileName_})
@@ -437,16 +459,6 @@ Block::Ptr Block::factory(World* parent, const rapidxml::xml_node<char>* rootIn)
 					"Block '%s': texture file '%s' not found", block->name_.c_str(),
 					textureFile.c_str());
 			}
-		}
-		const auto type = block->geometryType();
-		if (hasCapTextures && (type == GeometryType::Sphere || type == GeometryType::Ramp ||
-							   type == GeometryType::SemiCylinderBump))
-		{
-			parent->logFmt(
-				mrpt::system::LVL_WARN,
-				"Block '%s': <texture_top> and <texture_bottom> are ignored in '%s' geometries "
-				"(only boxes, cylinders and prisms have them)",
-				block->name_.c_str(), block->geomParams_.typeStr.c_str());
 		}
 	}
 
@@ -1020,18 +1032,14 @@ std::vector<mrpt::viz::CVisualObject::Ptr> Block::createTexturedVisual() const
 
 	// Caps with their own textures (if they cannot be used, the main one):
 	CapTextures caps;
-	TexturedTriangles::Ptr oTop;
-	TexturedTriangles::Ptr oBottom;
 	if (!textureTopFileName_.empty())
 	{
-		oTop = texturedObject(textureTopFileName_);
-		caps.top = oTop.get();
+		caps.top = texturedObject(textureTopFileName_);
 		caps.topMapping = mapping(textureTopSizeX_, textureTopSizeY_);
 	}
 	if (!textureBottomFileName_.empty())
 	{
-		oBottom = texturedObject(textureBottomFileName_);
-		caps.bottom = oBottom.get();
+		caps.bottom = texturedObject(textureBottomFileName_);
 		caps.bottomMapping = mapping(textureBottomSizeX_, textureBottomSizeY_);
 	}
 
@@ -1085,9 +1093,9 @@ std::vector<mrpt::viz::CVisualObject::Ptr> Block::createTexturedVisual() const
 	};
 
 	std::vector<mrpt::viz::CVisualObject::Ptr> objects = {o};
-	for (const auto& cap : {oTop, oBottom})
+	for (const auto& cap : {caps.top, caps.bottom})
 	{
-		if (cap && cap->getTrianglesCount() > 0)
+		if (cap)
 		{
 			objects.push_back(cap);
 		}

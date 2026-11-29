@@ -217,8 +217,8 @@ class Block : public CVisualObject, public Simulable
 	double textureSizeY_ = 1.0;	 //!< Meters per texture repeat along V
 
 	/** Optional textures of the top and bottom faces of boxes, cylinders and
-	 * prisms, instead of `textureFileName_` (which they require). Sizes of 0:
-	 * those of the main texture. */
+	 * prisms, instead of `textureFileName_` (which they require); cleared at
+	 * load time for other geometries. Sizes of 0: those of the main texture. */
 	std::string textureTopFileName_;
 	double textureTopSizeX_ = 0;
 	double textureTopSizeY_ = 0;
