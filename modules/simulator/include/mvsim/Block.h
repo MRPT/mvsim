@@ -19,6 +19,7 @@
 #include <mrpt/typemeta/TEnumType.h>
 #include <mrpt/viz/CSetOfLines.h>
 #include <mrpt/viz/CSetOfObjects.h>
+#include <mrpt/viz/CSetOfTexturedTriangles.h>
 #include <mvsim/ClassFactory.h>
 #include <mvsim/Sensors/SensorBase.h>
 #include <mvsim/Simulable.h>
@@ -206,6 +207,12 @@ class Block : public CVisualObject, public Simulable
 	mrpt::img::TColor block_color_{0x00, 0x00, 0xff};
 	mrpt::math::TPoint2D block_com_{.0, .0};  //!< In local coordinates
 
+	/** Optional texture image file. Visual only: neither the physics nor the
+	 * ray tracer of mvsim-dataset-gen use it. */
+	std::string textureFileName_;
+	double textureSizeX_ = 1.0;	 //!< Meters per texture repeat along U
+	double textureSizeY_ = 1.0;	 //!< Meters per texture repeat along V
+
 	double lateral_friction_ = 0.5;	 //!< Default: 0.5
 	double groundFriction_ = 0.5;  //!< Default: 0.5
 	double restitution_ = 0.01;	 //!< Default: 0.01
@@ -239,7 +246,10 @@ class Block : public CVisualObject, public Simulable
 		{"static", {"%bool", &isStatic_}},
 		{"visual_scale", {"%scale3d", &visual_scale_}},
 		{"linear_damping", {"%f", &linear_damping_}},
-		{"angular_damping", {"%f", &angular_damping_}}
+		{"angular_damping", {"%f", &angular_damping_}},
+		{"texture", {"%s", &textureFileName_}},
+		{"texture_size_x", {"%lf", &textureSizeX_}},
+		{"texture_size_y", {"%lf", &textureSizeY_}}
 		//
 	};
 
@@ -252,6 +262,22 @@ class Block : public CVisualObject, public Simulable
 	void internal_internalGuiUpdate_forces(mrpt::viz::Scene& scene);
 
 	void internal_parseGeometry(const rapidxml::xml_node<char>& xml_geom_node);
+
+	/** Adds the visual model of a <geometry> tag. With a texture, it is
+	 * replaced by its textured version when first rendered, but the
+	 * collision shape still comes from the untextured one, so textures never
+	 * change the physics. */
+	void addGeometryVisual(
+		const mrpt::viz::CVisualObject::Ptr& glModel, const mrpt::poses::CPose3D& modelPose = {});
+
+	/** The textured triangles of this block geometry (or prism, if it has
+	 * no <geometry>), or nullptr if it has no texture. */
+	mrpt::viz::CSetOfTexturedTriangles::Ptr createTexturedVisual() const;
+
+	/** With a texture: the group with the untextured <geometry> model, until
+	 * it is replaced by the textured one (only if it is ever rendered, so the
+	 * texture file is not read otherwise). */
+	mrpt::viz::CSetOfObjects::Ptr glGeometryGroup_;
 
 	/// Params for the <geometry> XML tag:
 	struct GeometryParams

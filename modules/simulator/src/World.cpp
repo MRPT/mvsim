@@ -17,6 +17,7 @@
 #include <mrpt/version.h>
 #include <mvsim/World.h>
 
+#include <filesystem>
 #include <map>
 
 using namespace mvsim;
@@ -87,6 +88,11 @@ void World::clear_all()
 	}
 
 	obstacles_for_each_obj_.clear();  // their bodies belonged to the old b2World
+	{
+		// Image files may have changed before loading another world:
+		auto lckTex = mrpt::lockHelper(textureCacheMtx_);
+		textureCache_.clear();
+	}
 	nextVehicleIndex_ = 0;
 	nextBlockIndex_ = 0;
 	nextRuntimeElementId_ = 0;
@@ -119,6 +125,45 @@ std::string World::xmlPathToActualPath(const std::string& modelURI) const
 {
 	std::string actualFileName = remoteResources_.resolve_path(modelURI);
 	return local_to_abs_path(actualFileName);
+}
+
+mrpt::img::CImage World::getTextureImage(const std::string& xmlPath) const
+{
+	namespace fs = std::filesystem;
+	const std::string fileName = xmlPathToActualPath(xmlPath);
+
+	// Key: the file as resolved by the OS (symbolic links, "..", etc.):
+	std::error_code ecKey;
+	fs::path key = fs::weakly_canonical(fileName, ecKey);
+	if (ecKey)
+	{
+		key = fs::path(fileName).lexically_normal();
+	}
+
+	// To read the file again if it changes (e.g. rewritten by a client):
+	std::error_code ecTime;
+	std::error_code ecSize;
+	const auto modified = fs::last_write_time(fileName, ecTime);
+	const auto size = fs::file_size(fileName, ecSize);
+	const bool statOk = !ecTime && !ecSize;
+
+	auto lck = mrpt::lockHelper(textureCacheMtx_);
+	if (auto it = textureCache_.find(key.string()); it != textureCache_.end() && statOk &&
+													it->second.modified == modified &&
+													it->second.size == size)
+	{
+		return it->second.image;  // shallow copy: shares the pixel data
+	}
+
+	TextureCacheEntry e;
+	if (!statOk || !e.image.loadFromFile(fileName))
+	{
+		THROW_EXCEPTION_FMT("Cannot read image file '%s'", fileName.c_str());
+	}
+	e.modified = modified;
+	e.size = size;
+	textureCache_[key.string()] = e;
+	return e.image;
 }
 
 /** Replace macros, prefix the base_path if input filename is relative, etc.

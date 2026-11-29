@@ -302,12 +302,7 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 	// Load texture (if not defined already above):
 	if (!mesh_image && !sTextureImgFile.empty())
 	{
-		sTextureImgFile = world_->xmlPathToActualPath(sTextureImgFile);
-		mesh_image.emplace();
-
-		if (!mesh_image->loadFromFile(sTextureImgFile))
-			throw std::runtime_error(mrpt::format(
-				"[ElevationMap] ERROR: Cannot read texture image '%s'", sTextureImgFile.c_str()));
+		mesh_image = world_->getTextureImage(sTextureImgFile);
 
 		// Apply rotation:
 		switch (texture_rotate)
@@ -328,12 +323,7 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 	// Optional normal map for the texture image:
 	if (mesh_image && !sTextureImgFile.empty() && !sNormalMapImgFile.empty())
 	{
-		sNormalMapImgFile = world_->xmlPathToActualPath(sNormalMapImgFile);
-		normal_map_image.emplace();
-		if (!normal_map_image->loadFromFile(sNormalMapImgFile))
-			throw std::runtime_error(mrpt::format(
-				"[ElevationMap] ERROR: Cannot read normal map image '%s'",
-				sNormalMapImgFile.c_str()));
+		normal_map_image = world_->getTextureImage(sNormalMapImgFile);
 		if (normal_map_image->isColor() == false)
 			throw std::runtime_error("[ElevationMap] ERROR: normal map image must be RGB");
 

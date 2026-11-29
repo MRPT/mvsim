@@ -54,6 +54,7 @@
 
 #include <any>
 #include <atomic>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <list>
@@ -625,6 +626,16 @@ class World : public mrpt::system::COutputLogger
 	 *  \sa local_to_abs_path
 	 */
 	std::string xmlPathToActualPath(const std::string& modelURI) const;
+
+	/** Returns the image (e.g. a texture) in a file given as in XML files
+	 * (resolved with xmlPathToActualPath()). Each file is read once, and read
+	 * again only if its modification time or size change. The returned images
+	 * share their pixel data with each other (so MRPT can upload a single GPU
+	 * texture for all their users): never modify them in place, make a deep
+	 * copy first. Images stay cached until another world is loaded. Thread
+	 * safe. Throws if the file cannot be read.
+	 */
+	mrpt::img::CImage getTextureImage(const std::string& xmlPath) const;
 
 	/** @} */
 
@@ -1538,6 +1549,16 @@ class World : public mrpt::system::COutputLogger
 	// ======== end of XML parser tags ========
 
 	mutable RemoteResourcesManager remoteResources_;
+
+	struct TextureCacheEntry
+	{
+		mrpt::img::CImage image;
+		std::filesystem::file_time_type modified;
+		std::uintmax_t size = 0;
+	};
+	/** Images loaded by getTextureImage(), by their canonical file path */
+	mutable std::map<std::string, TextureCacheEntry> textureCache_;
+	mutable std::mutex textureCacheMtx_;
 
 	void internalOnObservation(const Simulable& veh, const mrpt::obs::CObservation::Ptr& obs);
 

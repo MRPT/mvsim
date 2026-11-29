@@ -352,14 +352,11 @@ void VerticalPlane::createVisualRepresentation(
 
 	// Load texture if specified
 	mrpt::img::CImage texture;
-	bool has_texture = false;
+	const bool has_texture = !textureFileName_.empty();
 
-	if (!textureFileName_.empty())
+	if (has_texture)
 	{
-		const std::string localFileName = world_->xmlPathToActualPath(textureFileName_);
-		ASSERT_FILE_EXISTS_(localFileName);
-		has_texture = texture.loadFromFile(localFileName);
-		ASSERT_(has_texture);
+		texture = world_->getTextureImage(textureFileName_);
 	}
 
 	gl_plane_text_ = mrpt::viz::CSetOfTexturedTriangles::Create();
@@ -388,9 +385,7 @@ void VerticalPlane::createVisualRepresentation(
 
 		if (!normalMapFileName_.empty())
 		{
-			const std::string localNormalFile = world_->xmlPathToActualPath(normalMapFileName_);
-			ASSERT_FILE_EXISTS_(localNormalFile);
-			gl_plane_text_->assignNormalMap(mrpt::img::CImage::LoadFromFile(localNormalFile));
+			gl_plane_text_->assignNormalMap(world_->getTextureImage(normalMapFileName_));
 		}
 	}
 
