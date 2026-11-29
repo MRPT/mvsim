@@ -14,6 +14,7 @@
 // checks the documented orientation of elevation map textures. Requires
 // off-screen OpenGL rendering (skipped if not available).
 
+#include <mrpt/core/bits_math.h>
 #include <mrpt/img/CImage.h>
 #include <mrpt/img/TColor.h>
 #include <mrpt/math/TPoint3D.h>
@@ -368,17 +369,21 @@ int main()
 		checkCorners(kWallFromMinusX, front, true);
 		checkCorners(kWallFromPlusX, front, true);
 
-		// Normal map relief, lit by a light along the wall plane (from +Y,+Z)
-		// without shadows:
+		// Normal map relief, without shadows, lit from azimuth 60 deg and
+		// elevation 45 deg, so tilts along both image axes change the lighting
+		// of the floor:
 		const auto [white, normals] = makeNormalMapTextures();
 		const std::string normalMapTag = "<normal_map>" + normals + "</normal_map>";
 		const auto relief = getImages(worldXml(
 			white,
-			"<lights><enable_shadows>false</enable_shadows><light_azimuth_deg>90</"
+			"<lights><enable_shadows>false</enable_shadows><light_azimuth_deg>60</"
 			"light_azimuth_deg><light_elevation_deg>45</light_elevation_deg></lights>",
 			normalMapTag, normalMapTag));
 		EXPECT_TRUE(relief.size() == 4);
-		const TVector3D toLight = TVector3D(0, 1, 1).unitarize();
+		const double az = mrpt::DEG2RAD(60.0);
+		const double el = mrpt::DEG2RAD(45.0);
+		const TVector3D toLight(
+			std::cos(az) * std::cos(el), std::sin(az) * std::cos(el), std::sin(el));
 		for (const auto& view : {kWallFromMinusX, kWallFromPlusX, kFloor})
 		{
 			checkRelief(view, relief, toLight);

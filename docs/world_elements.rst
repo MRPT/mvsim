@@ -154,9 +154,9 @@ for perimeter walls, barriers, and indoor partitions.
 * **<x1>, <y1>** - Ending point coordinates
 * **<z>** - Base height of the wall
 * **<height>** - Wall height above the base
-* **<thickness>** - Wall thickness (default: 0.02, at least 0.005). Walls thicker than 5 cm also
-  get end caps, top and bottom faces, and reveals (jambs, lintels and sills) around doors and
-  windows.
+* **<thickness>** - Wall thickness (default: 0.02, at least 0.005, as the wall length). Walls
+  thicker than 5 cm also get end caps, top and bottom faces, and reveals (jambs, lintels and sills)
+  around doors and windows. Wall pieces shorter than 5 mm left by doors have no collision shape.
 * **<door>, <window>** - Optional openings, with the attributes ``position`` (of their center,
   from 0 at ``(x0, y0)`` to 1 at ``(x1, y1)``; default: 0.5), ``width`` (default: 1.0), ``z_min``
   and ``z_max`` (default: 0 and 2.1). ``z_min`` and ``z_max`` are heights in the same frame as

@@ -14,6 +14,9 @@
 // not mirrored seen from outside and starting at the documented corner of
 // each face.
 
+#include <box2d/b2_body.h>
+#include <box2d/b2_fixture.h>
+#include <box2d/b2_world.h>
 #include <mrpt/img/CImage.h>
 #include <mrpt/system/filesystem.h>
 #include <mrpt/viz/CSetOfTexturedTriangles.h>
@@ -334,22 +337,59 @@ void test_planes()
 	}
 	std::cout << "\n";
 }
-void test_too_thin_wall()
+
+/** The error message of loading a world, if any */
+std::string loadError(const std::string& xml)
 {
-	mvsim::World world;
-	std::string error;
 	try
 	{
-		world.load_from_XML(R"(<mvsim_world version="1.0">
-  <element class="vertical_plane"><x0>0</x0><y0>0</y0><x1>2</x1><y1>0</y1>
-    <thickness>0.001</thickness></element>
-</mvsim_world>)");
+		mvsim::World world;
+		world.load_from_XML(xml);
 	}
 	catch (const std::exception& e)
 	{
-		error = e.what();
+		return e.what();
 	}
-	EXPECT_TRUE(error.find("<thickness> must be at least") != std::string::npos);
+	return {};
+}
+
+void test_too_thin_or_short_wall()
+{
+	const std::string thin = loadError(R"(<mvsim_world version="1.0">
+  <element class="vertical_plane"><x0>0</x0><y0>0</y0><x1>2</x1><y1>0</y1>
+    <thickness>0.001</thickness></element>
+</mvsim_world>)");
+	EXPECT_TRUE(thin.find("<thickness> must be at least") != std::string::npos);
+
+	const std::string shortWall = loadError(R"(<mvsim_world version="1.0">
+  <element class="vertical_plane"><x0>0</x0><y0>0</y0><x1>0.001</x1><y1>0.0015</y1>
+  </element>
+</mvsim_world>)");
+	EXPECT_TRUE(shortWall.find("length must be at least") != std::string::npos);
+}
+
+/** Doors leaving wall pieces too short for Box2D (1 mm) do not abort: those
+ * pieces get no collision shape. */
+void test_door_slivers()
+{
+	mvsim::World world;
+	world.load_from_XML(R"(<mvsim_world version="1.0">
+  <element class="vertical_plane"><x0>0</x0><y0>0</y0><x1>2</x1><y1>0</y1>
+    <door position="0.5" width="1.998"/></element>
+  <element class="vertical_plane"><x0>0</x0><y0>5</y0><x1>4</x1><y1>5</y1>
+    <door position="0.25" width="1.0"/><door position="0.50025" width="1.0"/></element>
+</mvsim_world>)");
+	// Only the pieces [0,0.5] and [2.501,4] of the second wall:
+	int fixtures = 0;
+	for (const b2Body* b = world.getBox2DWorld()->GetBodyList(); b; b = b->GetNext())
+	{
+		for (const b2Fixture* f = b->GetFixtureList(); f; f = f->GetNext())
+		{
+			fixtures++;
+		}
+	}
+	EXPECT_TRUE(fixtures == 2);
+	std::cout << "Collision pieces of walls with door slivers: " << fixtures << "\n";
 }
 }  // namespace
 
@@ -358,7 +398,8 @@ int main()
 	try
 	{
 		test_planes();
-		test_too_thin_wall();
+		test_too_thin_or_short_wall();
+		test_door_slivers();
 	}
 	catch (const std::exception& e)
 	{

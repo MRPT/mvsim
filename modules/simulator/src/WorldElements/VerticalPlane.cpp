@@ -15,6 +15,7 @@
 #include <mvsim/WorldElements/VerticalPlane.h>
 
 #include <array>
+#include <cmath>
 #include <iostream>
 #include <mutex>
 #include <rapidxml.hpp>
@@ -30,7 +31,9 @@ namespace
 {
 mrpt::math::TPoint3Df withZ(const mrpt::math::TPoint2Df& p, float z) { return {p.x, p.y, z}; }
 
-// Box2D merges the vertices of thinner collision polygons:
+// Box2D merges polygon vertices closer than half b2_linearSlop (2.5 mm), and
+// aborts on the resulting degenerate polygons: minimum length and thickness of
+// wall collision pieces, with a 2x margin.
 constexpr float kMinThickness = b2_linearSlop;
 
 std::once_flag frontCullWarning;
@@ -87,6 +90,12 @@ void VerticalPlane::loadConfigFrom(const rapidxml::xml_node<char>* root)
 
 	parse_xmlnode_children_as_param(*root, params, world_->user_defined_variables());
 
+	if (std::hypot(x1_ - x0_, y1_ - y0_) < kMinThickness)
+	{
+		THROW_EXCEPTION_FMT(
+			"vertical_plane from (%g,%g) to (%g,%g): its length must be at least %g m", x0_, y0_,
+			x1_, y1_, kMinThickness);
+	}
 	if (thickness_ < kMinThickness)
 	{
 		THROW_EXCEPTION_FMT(
@@ -257,12 +266,12 @@ void VerticalPlane::createPhysicsBodies()
 		}
 	}
 
-	// Create wall segments between doors
+	// Create wall segments between doors (skipping slivers too short for Box2D)
 	float current_pos = 0.0f;
 
 	for (const auto& door : merged_doors)
 	{
-		if (current_pos < door.first)
+		if (door.first - current_pos >= kMinThickness)
 		{
 			// Create segment before this door
 			const float seg_start = current_pos;
@@ -297,7 +306,7 @@ void VerticalPlane::createPhysicsBodies()
 	}
 
 	// Create final segment after last door
-	if (current_pos < wall_length)
+	if (wall_length - current_pos >= kMinThickness)
 	{
 		const float seg_start = current_pos;
 		const float seg_end = wall_length;
