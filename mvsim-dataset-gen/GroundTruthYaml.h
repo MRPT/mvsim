@@ -62,7 +62,8 @@ struct GnssGroundTruth
 	std::string label;
 	const mvsim::GNSS* sensor = nullptr;
 	double clockOffset = 0;	 //!< [s]
-	double noiseScale = 1;	//!< Of the position noise and of the event offsets
+	double noiseScale = 1;	//!< Of the position errors and of the event offsets
+	std::string epochsFile;	 //!< The per-epoch quality and errors
 };
 
 struct OdometryGroundTruth

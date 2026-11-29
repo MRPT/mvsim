@@ -12,6 +12,7 @@
 // loading, SceneBuilder, TrajectorySource, ray casting, rawlog I/O).
 
 #include <mrpt/containers/yaml.h>
+#include <mrpt/core/bits_math.h>
 #include <mrpt/io/CFileGZInputStream.h>
 #include <mrpt/maps/CGenericPointsMap.h>
 #include <mrpt/math/CQuaternion.h>
@@ -36,6 +37,7 @@
 #include <limits>
 #include <map>
 #include <sstream>
+#include <string>
 #include <vector>
 
 #include "test_utils.h"
@@ -381,6 +383,7 @@ void removeOutputs(const std::string& rawlog)
 	std::remove(gtPath(rawlog, "gt.tum").c_str());
 	std::remove(gtPath(rawlog, "lidar1.gt.tum").c_str());
 	std::remove(gtPath(rawlog, "gt.yaml").c_str());
+	std::remove(gtPath(rawlog, "gps1.gnss.txt").c_str());
 }
 
 void test_realistic_error_model()
@@ -1256,6 +1259,51 @@ std::vector<mrpt::obs::CObservation::Ptr> loadObservations(const std::string& ra
 	return out;
 }
 
+/** One row of a GNSS epochs file. */
+struct GnssEpoch
+{
+	double t = 0;
+	double skyFraction = 0;
+	std::string quality;
+	mrpt::math::TPoint3D error, correlated, offset;
+};
+
+/** The rows of a GNSS epochs file ("nan" values included). */
+std::vector<GnssEpoch> loadGnssEpochs(const std::string& path)
+{
+	std::vector<GnssEpoch> rows;
+	std::ifstream f(path);
+	std::string line;
+	while (std::getline(f, line))
+	{
+		if (line.empty() || line[0] == '#')
+		{
+			continue;
+		}
+		std::istringstream ss(line);
+		std::vector<std::string> tok;
+		std::string w;
+		while (ss >> w)
+		{
+			tok.push_back(w);
+		}
+		if (tok.size() != 12)
+		{
+			continue;
+		}
+		const auto v = [&](size_t i) { return std::strtod(tok[i].c_str(), nullptr); };
+		GnssEpoch e;
+		e.t = v(0);
+		e.skyFraction = v(1);
+		e.quality = tok[2];
+		e.error = {v(3), v(4), v(5)};
+		e.correlated = {v(6), v(7), v(8)};
+		e.offset = {v(9), v(10), v(11)};
+		rows.push_back(e);
+	}
+	return rows;
+}
+
 void test_ground_truth_beam_errors()
 {
 	// Per-beam errors only, no range noise, so that ground returns follow
@@ -1607,6 +1655,7 @@ void test_gnss_generator()
 		int nGnss = 0;
 		int nFloat = 0;
 		int nFalse = 0;
+		std::vector<mrpt::math::TPoint3D> errors;
 		for (const auto& obs : loadObservations(rawlog))
 		{
 			auto gps = std::dynamic_pointer_cast<mrpt::obs::CObservationGPS>(obs);
@@ -1625,6 +1674,7 @@ void test_gnss_generator()
 				enu, ref);
 			// The vehicle moves along +X at 1 m/s from the origin:
 			const mrpt::math::TPoint3D antenna(tRel + 0.2, 0.1, 1.5);
+			errors.push_back(enu - antenna);
 			if (tRel > 0.25 && tRel < 0.55)
 			{
 				nFloat++;
@@ -1649,6 +1699,33 @@ void test_gnss_generator()
 		EXPECT_TRUE(nGnss == 11);
 		EXPECT_TRUE(nFloat == 3);
 		EXPECT_TRUE(nFalse == (falseFix ? 2 : 0));
+
+		// The epochs file: every epoch, with the errors of the readings
+		const auto epochs = loadGnssEpochs(gtPath(rawlog, "gps1.gnss.txt"));
+		EXPECT_TRUE(epochs.size() == 13);
+		size_t iReading = 0;
+		int nOutage = 0;
+		for (const auto& e : epochs)
+		{
+			EXPECT_TRUE(std::isnan(e.skyFraction));
+			if (e.quality == "outage")
+			{
+				nOutage++;
+				EXPECT_TRUE(std::isnan(e.error.x));
+				continue;
+			}
+			const double tRel = e.t - kTrajT0;
+			EXPECT_TRUE(e.quality == (tRel > 0.25 && tRel < 0.55 ? "rtk_float" : "rtk_fixed"));
+			if (iReading < errors.size())
+			{
+				EXPECT_LT((e.error - errors[iReading]).norm(), 1e-6);
+			}
+			iReading++;
+			EXPECT_TRUE(e.correlated == mrpt::math::TPoint3D(0, 0, 0));
+			const bool jump = falseFix && tRel > 0.55 && tRel < 0.75;
+			EXPECT_NEAR(e.offset.x, jump ? 2.0 : 0.0, 1e-12);
+		}
+		EXPECT_TRUE(nOutage == 2);
 	};
 	check(out, true);
 	check(outIdeal, false);
@@ -1674,12 +1751,264 @@ void test_gnss_generator()
 	EXPECT_NEAR(episodes(3)["t_start"].as<double>(), kTrajT0 + 0.55, 1e-6);
 	EXPECT_NEAR(episodes(3)["horizontal_std"].as<double>(), 0.0, 1e-12);
 	EXPECT_NEAR(episodes(3)["injected_error_m"](0).as<double>(), 2.0, 1e-12);
+	const auto& intr = gnss["intrinsics"];
+	EXPECT_NEAR(intr["correlated_error"]["horizontal_std"].as<double>(), 0.0, 0);
+	EXPECT_TRUE(!intr["sky_visibility"]["enabled"].as<bool>());
+	// Relative to the dataset directory:
+	EXPECT_TRUE(mrpt::system::fileExists(
+		mrpt::system::extractFileDirectory(out) + "/" + intr["epochs_file"].as<std::string>()));
 
 	for (const auto& f : {out, outIdeal})
 	{
 		removeOutputs(f);
 	}
 	std::remove(world.c_str());
+}
+
+/** A world for the GNSS tests: ground, a small lidar, the GNSS sensor with
+ * `gnssTags` at (0, 0, 1.5) on the vehicle, and `extraElements`. */
+std::string writeGnssWorld(
+	const std::string& name, const std::string& gnssTags, const std::string& extraElements)
+{
+	const std::string world = tempPath(name + ".world.xml");
+	std::ofstream f(world);
+	f << R"(<mvsim_world version="1.0">
+  <georeference> <latitude>36.0</latitude> <longitude>-2.0</longitude> <height>100.0</height> </georeference>
+  <element class="horizontal_plane">
+    <x_min>-20</x_min> <y_min>-20</y_min> <x_max>20</x_max> <y_max>20</y_max> <z>0</z>
+  </element>
+  )" << extraElements
+	  << R"(
+  <vehicle name="r1">
+    <dynamics class="differential">
+      <l_wheel pos="0  0.3" mass="1.0" width="0.05" diameter="0.20" />
+      <r_wheel pos="0 -0.3" mass="1.0" width="0.05" diameter="0.20" />
+      <chassis mass="10.0" zmin="0.05" zmax="0.25" />
+    </dynamics>
+    <init_pose>0 0 0</init_pose>
+    <sensor class="lidar3d" name="lidar1">
+      <pose_3d>0 0 0.75 0 0 0</pose_3d>
+      <vert_nrays>8</vert_nrays> <vert_fov_degrees>30</vert_fov_degrees> <horz_nrays>360</horz_nrays>
+      <sensor_period>0.1</sensor_period> <range_std_noise>0</range_std_noise>
+    </sensor>
+    <sensor class="gnss" name="gps1">
+      <pose_3d>0 0 1.5 0 0 0</pose_3d>
+      <sensor_period>0.1</sensor_period>
+      )"
+	  << gnssTags << R"(
+    </sensor>
+  </vehicle>
+</mvsim_world>
+)";
+	return world;
+}
+
+void test_gnss_correlated_error()
+{
+	const std::string world = writeGnssWorld(
+		"gnsscorr",
+		"<horizontal_std_noise>0</horizontal_std_noise> <vertical_std_noise>0</vertical_std_noise>"
+		"<correlated_horizontal_std>0.5</correlated_horizontal_std>"
+		"<correlated_vertical_std>1.0</correlated_vertical_std>"
+		"<correlated_time_constant>20</correlated_time_constant>",
+		"");
+	const std::string out = tempPath("gnsscorr.rawlog");
+	const std::string outB = tempPath("gnsscorr_b.rawlog");
+	const std::string out2 = tempPath("gnsscorr2.rawlog");
+	const std::string outIdeal = tempPath("gnsscorrideal.rawlog");
+	EXPECT_TRUE(runDatasetGen(world, kTraj, out, "--duration 4 --seed 3") == 0);
+	EXPECT_TRUE(runDatasetGen(world, kTraj, outB, "--duration 4 --seed 3") == 0);
+	EXPECT_TRUE(runDatasetGen(world, kTraj, out2, "--duration 4 --seed 3 --noise-scale 2") == 0);
+	EXPECT_TRUE(runDatasetGen(world, kTraj, outIdeal, "--duration 4 --seed 3 --noiseless") == 0);
+	EXPECT_TRUE(filesEqual(out, outB));
+	EXPECT_TRUE(filesEqual(gtPath(out, "gps1.gnss.txt"), gtPath(outB, "gps1.gnss.txt")));
+
+	// The readings are off by the correlated error only, which changes
+	// slowly (0.1 s apart with tau = 20 s: ~4 cm horizontally):
+	const mrpt::topography::TGeodeticCoords ref(36.0, -2.0, 100.0);
+	std::vector<mrpt::math::TPoint3D> errors;
+	for (const auto& obs : loadObservations(out))
+	{
+		auto gps = std::dynamic_pointer_cast<mrpt::obs::CObservationGPS>(obs);
+		if (!gps)
+		{
+			continue;
+		}
+		const double tRel = mrpt::Clock::toDouble(gps->timestamp) - kTrajT0;
+		const auto& gga = gps->getMsgByClass<mrpt::obs::gnss::Message_NMEA_GGA>().fields;
+		mrpt::math::TPoint3D enu;
+		mrpt::topography::geodeticToENU_WGS84(
+			mrpt::topography::TGeodeticCoords(
+				gga.latitude_degrees, gga.longitude_degrees, gga.altitude_meters),
+			enu, ref);
+		errors.push_back(enu - mrpt::math::TPoint3D(tRel, 0, 1.5));
+		// Reported: the stationary sigmas of the error
+		const auto cov = gps->covariance_enu.value_or(mrpt::math::CMatrixDouble33());
+		EXPECT_NEAR(cov(0, 0), 0.25, 1e-12);
+		EXPECT_NEAR(cov(2, 2), 1.0, 1e-12);
+	}
+	const auto epochs = loadGnssEpochs(gtPath(out, "gps1.gnss.txt"));
+	const auto epochs2 = loadGnssEpochs(gtPath(out2, "gps1.gnss.txt"));
+	const auto epochsIdeal = loadGnssEpochs(gtPath(outIdeal, "gps1.gnss.txt"));
+	EXPECT_TRUE(errors.size() == 41);
+	EXPECT_TRUE(epochs.size() == errors.size());
+	EXPECT_TRUE(epochs2.size() == errors.size());
+	EXPECT_TRUE(epochsIdeal.size() == errors.size());
+	double maxNorm = 0;
+	double maxStep = 0;
+	for (size_t i = 0; i < std::min(epochs.size(), errors.size()); i++)
+	{
+		EXPECT_LT((epochs[i].error - errors[i]).norm(), 1e-6);
+		EXPECT_LT((epochs[i].correlated - errors[i]).norm(), 1e-6);
+		maxNorm = std::max(maxNorm, errors[i].norm());
+		if (i > 0)
+		{
+			maxStep = std::max(maxStep, (errors[i] - errors[i - 1]).norm());
+		}
+		if (i < epochs2.size())
+		{
+			EXPECT_LT((epochs2[i].correlated - epochs[i].correlated * 2.0).norm(), 1e-8);
+		}
+		if (i < epochsIdeal.size())
+		{
+			EXPECT_TRUE(epochsIdeal[i].error == mrpt::math::TPoint3D(0, 0, 0));
+		}
+	}
+	EXPECT_GT(maxNorm, 0.05);
+	EXPECT_LT(maxStep, 0.3);
+
+	const auto gt = loadGroundTruth(out);
+	const auto& ce = gt["sensors"]["gps1"]["intrinsics"]["correlated_error"];
+	EXPECT_NEAR(ce["horizontal_std"].as<double>(), 0.5, 0);
+	EXPECT_NEAR(ce["vertical_std"].as<double>(), 1.0, 0);
+	EXPECT_NEAR(ce["time_constant_s"].as<double>(), 20.0, 0);
+
+	for (const auto& f : {out, outB, out2, outIdeal})
+	{
+		removeOutputs(f);
+	}
+	std::remove(world.c_str());
+}
+
+/** The open fraction of the sky above `maskDeg` next to an infinite vertical
+ * wall at a horizontal distance `d`, rising `h` above the antenna. */
+double wallOpenSkyFraction(double d, double h, double maskDeg)
+{
+	const double zMin = std::sin(mrpt::DEG2RAD(maskDeg));
+	const int n = 100000;
+	double hidden = 0;
+	for (int i = 0; i < n; i++)
+	{
+		const double phi = -M_PI / 2 + M_PI * (i + 0.5) / n;
+		const double x = h * std::cos(phi) / d;
+		hidden += std::max(0.0, x / std::sqrt(1 + x * x) - zMin) * M_PI / n;
+	}
+	return 1.0 - hidden / (2 * M_PI * (1 - zMin));
+}
+
+void test_gnss_sky_visibility()
+{
+	// A static antenna at (0, 0, 1.5):
+	const std::string traj = tempPath("gnsssky.tum");
+	{
+		std::ofstream f(traj);
+		f << std::fixed << std::setprecision(6) << kTrajT0 << " 0 0 0 0 0 0 1\n"
+		  << kTrajT0 + 2.0 << " 0 0 0 0 0 0 1\n";
+	}
+	// Exact readings with a clear sky; an event raises the vertical noise:
+	const std::string gnssTags = R"(
+      <horizontal_std_noise>0</horizontal_std_noise> <vertical_std_noise>0</vertical_std_noise>
+      <fix_type>rtk_fixed</fix_type>
+      <sky_visibility elevation_mask_deg="15" rays="400">
+        <level min_fraction="0.95" />
+        <level min_fraction="0.5" fix_type="rtk_float" horizontal_std_noise="0.3" vertical_std_noise="0.5" />
+        <level min_fraction="0.1" fix_type="single" horizontal_std_noise="2" vertical_std_noise="4" />
+      </sky_visibility>
+      <event start="0.45" end="0.65" fix_type="dgps" vertical_std_noise="0.7" />)";
+
+	struct Case
+	{
+		std::string name;
+		std::string elements;
+		double fraction;  //!< expected
+		double tol;
+		std::string quality;
+	};
+	const std::vector<Case> cases = {
+		{"open", "", 1.0, 0, "rtk_fixed"},
+		{"roof",
+		 R"(<element class="horizontal_plane"> <x_min>-50</x_min> <y_min>-50</y_min> <x_max>50</x_max> <y_max>50</y_max> <z>4</z> </element>)",
+		 0.0, 0, "outage"},
+		{"wall",
+		 R"(<block name="wall"> <geometry type="box" lx="0.3" ly="4000" lz="11.5" /> <init_pose>3 -2000 0</init_pose> </block>)",
+		 wallOpenSkyFraction(3.0, 10.0, 15.0), 0.01, "rtk_float"},
+	};
+	for (const auto& c : cases)
+	{
+		const std::string world = writeGnssWorld("gnsssky_" + c.name, gnssTags, c.elements);
+		const std::string out = tempPath("gnsssky_" + c.name + ".rawlog");
+		EXPECT_TRUE(runDatasetGen(world, traj, out, "--duration 1 --seed 3") == 0);
+
+		int nReadings = 0;
+		for (const auto& obs : loadObservations(out))
+		{
+			auto gps = std::dynamic_pointer_cast<mrpt::obs::CObservationGPS>(obs);
+			if (!gps)
+			{
+				continue;
+			}
+			nReadings++;
+			const double tRel = mrpt::Clock::toDouble(gps->timestamp) - kTrajT0;
+			const bool inEvent = tRel > 0.45 && tRel < 0.65;
+			if (c.name == "wall")
+			{
+				// The level, with the fields the event sets:
+				EXPECT_NEAR((*gps->covariance_enu)(0, 0), 0.09, 1e-12);
+				EXPECT_NEAR((*gps->covariance_enu)(2, 2), inEvent ? 0.49 : 0.25, 1e-12);
+			}
+			auto expectedFix = mrpt::obs::GnssFixType::RTK_FLOAT;
+			if (inEvent)
+			{
+				expectedFix = mrpt::obs::GnssFixType::DGPS;
+			}
+			else if (c.name == "open")
+			{
+				expectedFix = mrpt::obs::GnssFixType::RTK_FIXED;
+			}
+			EXPECT_TRUE(gps->fix_type == expectedFix);
+		}
+		EXPECT_TRUE(nReadings == (c.name == "roof" ? 0 : 11));
+
+		const auto epochs = loadGnssEpochs(gtPath(out, "gps1.gnss.txt"));
+		EXPECT_TRUE(epochs.size() == 11);
+		for (const auto& e : epochs)
+		{
+			const double tRel = e.t - kTrajT0;
+			const bool inEvent = tRel > 0.45 && tRel < 0.65;
+			EXPECT_NEAR(e.skyFraction, c.fraction, c.tol);
+			EXPECT_TRUE(e.quality == (inEvent && c.name != "roof" ? "dgps" : c.quality));
+		}
+		if (c.name == "wall" && !epochs.empty())
+		{
+			std::printf(
+				"Sky fraction next to the wall: %.4f (analytic: %.4f)\n", epochs[0].skyFraction,
+				c.fraction);
+		}
+
+		const auto gt = loadGroundTruth(out);
+		const auto& sky = gt["sensors"]["gps1"]["intrinsics"]["sky_visibility"];
+		EXPECT_TRUE(sky["enabled"].as<bool>());
+		EXPECT_NEAR(sky["elevation_mask_deg"].as<double>(), 15, 0);
+		EXPECT_TRUE(sky["rays"].as<int>() == 400);
+		EXPECT_TRUE(sky["levels"].size() == 3);
+		EXPECT_TRUE(sky["levels"](0)["quality"].as<std::string>() == "rtk_fixed");
+		EXPECT_NEAR(sky["levels"](1)["vertical_std"].as<double>(), 0.5, 0);
+		EXPECT_NEAR(sky["levels"](2)["min_fraction"].as<double>(), 0.1, 0);
+
+		removeOutputs(out);
+		std::remove(world.c_str());
+	}
+	std::remove(traj.c_str());
 }
 }  // namespace
 
@@ -1705,6 +2034,8 @@ int main()
 	test_ground_truth_imu_errors();
 	test_clock_offsets();
 	test_gnss_generator();
+	test_gnss_correlated_error();
+	test_gnss_sky_visibility();
 
 	if (g_failures == 0)
 	{
