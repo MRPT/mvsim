@@ -793,12 +793,12 @@ int main(int argc, char** argv)
 						 if (!*skyWarned && !mvsim::rt::isAboveSurface(scene, antenna, skyMaxRange))
 						 {
 							 *skyWarned = true;
-							 std::cerr << "[mvsim-dataset-gen] Warning: at t=" << std::fixed
-									   << std::setprecision(3) << t << std::defaultfloat
-									   << ", the antenna of '" << gnss->getName()
-									   << "' is not above a surface (it is on or inside some "
-										  "geometry, or below the ground): its sky visibility "
-										  "may be wrong.\n";
+							 std::cerr
+								 << "[mvsim-dataset-gen] Warning: at t=" << mrpt::format("%.3f", t)
+								 << ", the antenna of '" << gnss->getName()
+								 << "' is not above a surface (it is on or inside some "
+									"geometry, or below the ground): its sky visibility "
+									"may be wrong.\n";
 						 }
 					 }
 					 // The degradation events are timed from the trajectory start:
