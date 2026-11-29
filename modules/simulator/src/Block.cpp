@@ -118,13 +118,15 @@ Block::Ptr Block::factory(World* parent, const rapidxml::xml_node<char>* rootIn)
 		}
 	}
 
-	// Params:
+	// Params: those of the class, then those of the instance, which override them:
 	// -----------------------------------------------------------
-	parse_xmlnode_children_as_param(
-		*root, block->params_, parent->user_defined_variables(), "[Block::factory]");
 	if (class_root)
+	{
 		parse_xmlnode_children_as_param(
 			*class_root, block->params_, parent->user_defined_variables(), "[Block::factory]");
+	}
+	parse_xmlnode_children_as_param(
+		*root, block->params_, parent->user_defined_variables(), "[Block::factory]");
 
 	// Custom visualization 3D model:
 	// -----------------------------------------------------------
