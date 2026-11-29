@@ -815,6 +815,15 @@ int main(int argc, char** argv)
 				m.rollingShutterLineTime = cam->imageOptions().rollingShutterLineTime;
 				m.rollingShutterBands = cam->imageOptions().rollingShutterBands;
 				m.imageCircleFovDeg = cam->imageOptions().imageCircleFovDeg;
+				// Deterministic image formation, also off in ideal (noiseless) data:
+				if (!noiseless)
+				{
+					const auto& io = cam->imageOptions();
+					m.exposureTime = io.exposureTime;
+					m.exposureSamples = io.exposureSamples;
+					m.vignetting = {io.vignettingV1, io.vignettingV2, io.vignettingV3};
+					m.responseGamma = io.responseGamma;
+				}
 				auto sim = std::make_shared<RgbCameraSim>(
 					m, label, imagesDir, imageWriter, cameraNoiseSeed(seed, label), firstRenderer);
 				firstRenderer = false;
@@ -841,6 +850,10 @@ int main(int argc, char** argv)
 				im.rollingShutterLineTime = sm.rollingShutterLineTime;
 				im.rollingShutterBands = sm.rollingShutterBands;
 				im.imageCircleFovDeg = sm.imageCircleFovDeg;
+				im.exposureTime = sm.exposureTime;
+				im.exposureSamples = sm.exposureSamples;
+				im.vignetting = sm.vignetting;
+				im.responseGamma = sm.responseGamma;
 				im.files = imagesDirName + "/" + label + "_%06d.png";
 				camGt.rgb = im;
 				groundTruth.cameras.push_back(camGt);

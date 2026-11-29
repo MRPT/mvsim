@@ -195,6 +195,16 @@ and the depth errors.
   the fisheye image, and the pixel noise is added after resampling.
   ``image_circle_fov_deg`` sets the field of view of the lens image circle
   (black beyond it). No rolling shutter with this model.
+- **Exposure, vignetting and camera response** (``camera`` sensors, see
+  :doc:`sensors`): ``exposure_time`` blurs the motion during the exposure
+  (each image, or each rolling-shutter band, is the mean of renders evenly
+  spread over ``[t - exposure_time/2, t + exposure_time/2]``: as many as
+  needed for steps of about half a pixel of the apparent motion, estimated
+  from the rotation and the translation seen at 1 m, at most
+  ``exposure_samples``), then ``vignetting_v1..v3`` and ``response_gamma``
+  shape the intensities, and the pixel noise is added last, on the CPU. The
+  frame time is the middle of the exposure. ``--noiseless`` turns all of them
+  off; with all of them off, images are the same as without these options.
 
 Images are written next to the rawlog, in ``<output name>_Images/`` (the
 images directory MRPT looks for), and referenced from the observations by
@@ -409,8 +419,10 @@ format, ``mvsim/dataset_gt/1``:
   p2, k3]`` or ``[k1, k2, k3, k4]``), ``clip_m``,
   ``rolling_shutter_line_time_s`` (0: global shutter; with
   ``rolling_shutter_bands`` otherwise), ``image_noise_std``,
-  ``image_circle_fov_deg`` (fisheye lenses with an image circle only) and
-  ``files`` (the path pattern of the images, relative to the dataset).
+  ``image_circle_fov_deg`` (fisheye lenses with an image circle only),
+  ``exposure_time_s`` and ``exposure_samples``, ``vignetting`` (``[v1, v2,
+  v3]``) and ``response_gamma`` (each only if simulated) and ``files`` (the
+  path pattern of the images, relative to the dataset).
 - ``depth_camera`` (an ``rgbd_camera`` without RGB): the same keys, but
   ``depth_unit_m``, ``depth_noise_std_m`` and ``depth_errors: {scale,
   offset_m, radial: [k1, k2]}`` instead of the rolling shutter and pixel

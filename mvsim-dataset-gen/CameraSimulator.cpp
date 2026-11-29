@@ -71,7 +71,8 @@ void setImageFormation(
 	{
 		r.setLensDistortion(renderCamera(m.camera));
 	}
-	r.setRGBNoise(static_cast<float>(m.noiseStd), noiseSeed);
+	// With a photometric model, noise is added afterwards (finishImage()):
+	r.setRGBNoise(m.hasPhotometricModel() ? 0.0f : static_cast<float>(m.noiseStd), noiseSeed);
 #else
 	ASSERTMSG_(
 		m.camera.distortion == mrpt::img::DistortionModel::none && m.noiseStd == 0,
@@ -157,6 +158,91 @@ void renderRgb(
 		{
 			std::memcpy(out.ptrLine<uint8_t>(i), band.ptrLine<uint8_t>(i), rowBytes);
 		}
+	}
+}
+
+/** Renders averaged over the exposure of a frame at `t`: enough for steps of
+ * about half a pixel of apparent motion (the rotation, plus the translation
+ * seen at 1 m), at most `exposureSamples`. */
+int exposureRenderCount(const CameraImageModel& m, const TrajectorySource& traj, double t)
+{
+	if (m.exposureTime <= 0)
+	{
+		return 1;
+	}
+	const auto a = traj.poseAt(t - 0.5 * m.exposureTime) + m.poseOnVehicle;
+	const auto b = traj.poseAt(t + 0.5 * m.exposureTime) + m.poseOnVehicle;
+	const auto d = b - a;
+	const auto R = d.getRotationMatrix();
+	const double cosAngle = std::clamp(0.5 * (R(0, 0) + R(1, 1) + R(2, 2) - 1.0), -1.0, 1.0);
+	constexpr double kNearDepth = 1.0;	// [m]
+	constexpr double kStepPixels = 0.5;
+	const double f = std::max(m.camera.fx(), m.camera.fy());
+	const double blurPixels = f * (std::acos(cosAngle) + d.norm() / kNearDepth);
+	const int n = static_cast<int>(std::ceil(blurPixels / kStepPixels));
+	return std::clamp(n, 1, m.exposureSamples);
+}
+
+/** The time of render `k` of `n` over the exposure of a frame at `t`. */
+double exposureSampleTime(const CameraImageModel& m, double t, int k, int n)
+{
+	return t + m.exposureTime * ((k + 0.5) / n - 0.5);
+}
+
+/** Renders the mean RGB image (row-major, 0-255) over the exposure, band by
+ * band with a rolling shutter (each band exposed around its own time). */
+void renderRgbExposed(
+	mrpt::opengl::CFBORender& r, CameraScene& scene, const TrajectorySource& traj,
+	const CameraImageModel& m, double t, std::vector<float>& mean)
+{
+	auto viewport = scene.scene().getViewport();
+	viewport->setViewportClipDistances(m.clipMin, m.clipMax);
+	const mvsim::ViewportShadowSettingsGuard shadowGuard(*viewport);
+	viewport->lightParameters().shadow_cascades =
+		static_cast<uint8_t>(scene.world().sensor_shadow_cascades());
+
+	const int W = static_cast<int>(m.camera.ncols);
+	const int H = static_cast<int>(m.camera.nrows);
+	mean.assign(static_cast<size_t>(W) * static_cast<size_t>(H) * 3, 0.0f);
+	mrpt::img::CImage img;
+
+	// Rows [row0, row1), exposed around time tc:
+	const auto exposeRows = [&](double tc, int row0, int row1)
+	{
+		const int n = exposureRenderCount(m, traj, tc);
+		const float w = 1.0f / static_cast<float>(n);
+		for (int k = 0; k < n; k++)
+		{
+			const double tk = exposureSampleTime(m, tc, k, n);
+			scene.setTime(tk);
+			placeCamera(r, scene, traj, m.camera, m.poseOnVehicle, tk);
+			r.render_RGB(scene.scene(), img);
+			ASSERT_(
+				static_cast<int>(img.getWidth()) == W && static_cast<int>(img.getHeight()) == H &&
+				img.channels() == 3);
+			for (int i = row0; i < row1; i++)
+			{
+				const uint8_t* src = img.ptrLine<uint8_t>(i);
+				float* dst = &mean[static_cast<size_t>(i) * W * 3];
+				for (int j = 0; j < 3 * W; j++)
+				{
+					dst[j] += w * static_cast<float>(src[j]);
+				}
+			}
+		}
+	};
+
+	if (m.rollingShutterLineTime <= 0)
+	{
+		exposeRows(t, 0, H);
+		return;
+	}
+	const int bands = m.rollingShutterBands;
+	for (int k = 0; k < bands; k++)
+	{
+		const int row0 = k * H / bands;
+		const int row1 = (k + 1) * H / bands;
+		exposeRows(t + 0.5 * (row0 + row1 - 1) * m.rollingShutterLineTime, row0, row1);
 	}
 }
 
@@ -250,6 +336,65 @@ std::array<mrpt::math::CMatrixDouble33, 6> cubeFaceRotations()
 	};
 }
 }  // namespace
+
+// ---------------------------------------------------------------------------
+std::vector<float> mvsim_dataset_gen::vignettingGains(const CameraImageModel& m)
+{
+	const int W = static_cast<int>(m.camera.ncols);
+	const int H = static_cast<int>(m.camera.nrows);
+	const double halfDiagonal2 = 0.25 * (static_cast<double>(W) * W + static_cast<double>(H) * H);
+	const auto& k = m.vignetting;
+	std::vector<float> gains(static_cast<size_t>(W) * static_cast<size_t>(H));
+	for (int v = 0; v < H; v++)
+	{
+		for (int u = 0; u < W; u++)
+		{
+			const double du = u - m.camera.cx();
+			const double dv = v - m.camera.cy();
+			const double r2 = (du * du + dv * dv) / halfDiagonal2;
+			const double gain = 1.0 + r2 * (k[0] + r2 * (k[1] + r2 * k[2]));
+			gains[static_cast<size_t>(v) * W + u] = static_cast<float>(std::max(0.0, gain));
+		}
+	}
+	return gains;
+}
+
+void mvsim_dataset_gen::finishImage(
+	const CameraImageModel& m, const std::vector<float>& gains, const std::vector<float>& mean,
+	std::mt19937& rng, mrpt::img::CImage& out)
+{
+	const int W = static_cast<int>(m.camera.ncols);
+	const int H = static_cast<int>(m.camera.nrows);
+	ASSERT_EQUAL_(mean.size(), static_cast<size_t>(W) * static_cast<size_t>(H) * 3);
+	out = mrpt::img::CImage(W, H, mrpt::img::CH_RGB);
+	std::normal_distribution<double> noise(0.0, 1.0);
+	const bool linear = m.responseGamma == 1;
+	const double invGamma = 1.0 / m.responseGamma;
+	for (int v = 0; v < H; v++)
+	{
+		uint8_t* row = out.ptrLine<uint8_t>(v);
+		for (int u = 0; u < W; u++)
+		{
+			const size_t i = static_cast<size_t>(v) * W + u;
+			const double gain = gains.empty() ? 1.0 : gains[i];
+			for (int c = 0; c < 3; c++)
+			{
+				double x = gain * mean[3 * i + c];
+				if (!linear)
+				{
+					x = 255.0 * std::pow(std::clamp(x / 255.0, 0.0, 1.0), invGamma);
+				}
+				// One draw per pixel and channel, so the noise stream does
+				// not depend on the image contents:
+				if (m.noiseStd > 0)
+				{
+					x += m.noiseStd * noise(rng);
+				}
+				row[3 * u + c] = static_cast<uint8_t>(std::clamp(std::round(x), 0.0, 255.0));
+			}
+		}
+	}
+}
 
 // ---------------------------------------------------------------------------
 CameraScene::CameraScene(mvsim::World& world, std::vector<MovingBlock> movingBlocks)
@@ -523,6 +668,10 @@ CubeFisheyeRenderer::CubeFisheyeRenderer(
 	ASSERTMSG_(
 		!faces_.empty(),
 		"Fisheye camera: no pixel sees anything (is the image circle too small for the image?)");
+	if (model_.hasPhotometricModel())
+	{
+		gains_ = vignettingGains(model_);
+	}
 }
 
 size_t CubeFisheyeRenderer::facePixels() const
@@ -535,6 +684,19 @@ size_t CubeFisheyeRenderer::facePixels() const
 	return n;
 }
 
+double CubeFisheyeRenderer::sampleFace(const Sample& s, int c) const
+{
+	const auto& img = faces_[s.face].image;
+	const int x0 = static_cast<int>(s.x);
+	const int y0 = static_cast<int>(s.y);
+	const double ax = s.x - x0;
+	const double ay = s.y - y0;
+	const uint8_t* r0 = img.ptrLine<uint8_t>(y0) + 3 * x0;
+	const uint8_t* r1 = img.ptrLine<uint8_t>(y0 + 1) + 3 * x0;
+	return (1 - ay) * ((1 - ax) * r0[c] + ax * r0[c + 3]) +
+		   ay * ((1 - ax) * r1[c] + ax * r1[c + 3]);
+}
+
 void CubeFisheyeRenderer::render(
 	CameraScene& scene, const TrajectorySource& traj, double tEpochSeconds, mrpt::img::CImage& out)
 {
@@ -543,22 +705,62 @@ void CubeFisheyeRenderer::render(
 	const mvsim::ViewportShadowSettingsGuard shadowGuard(*viewport);
 	viewport->lightParameters().shadow_cascades =
 		static_cast<uint8_t>(scene.world().sensor_shadow_cascades());
-	scene.setTime(tEpochSeconds);
-	for (auto& f : faces_)
+
+	const auto renderFaces = [&](double t)
 	{
-		placeCamera(
-			*f.renderer, scene, traj, f.camera, model_.poseOnVehicle + f.rotation, tEpochSeconds);
-		f.renderer->render_RGB(scene.scene(), f.image);
-		ASSERT_(
-			f.image.getWidth() == f.camera.ncols && f.image.getHeight() == f.camera.nrows &&
-			f.image.channels() == 3);
+		scene.setTime(t);
+		for (auto& f : faces_)
+		{
+			placeCamera(*f.renderer, scene, traj, f.camera, model_.poseOnVehicle + f.rotation, t);
+			f.renderer->render_RGB(scene.scene(), f.image);
+			ASSERT_(
+				f.image.getWidth() == f.camera.ncols && f.image.getHeight() == f.camera.nrows &&
+				f.image.channels() == 3);
+		}
+	};
+
+	const int W = static_cast<int>(model_.camera.ncols);
+	const int H = static_cast<int>(model_.camera.nrows);
+
+	if (model_.hasPhotometricModel())
+	{
+		// Mean of the resampled renders over the exposure, then vignetting,
+		// response and noise; black outside the image circle.
+		mean_.assign(lut_.size() * 3, 0.0f);
+		const int n = exposureRenderCount(model_, traj, tEpochSeconds);
+		const float w = 1.0f / static_cast<float>(n);
+		for (int k = 0; k < n; k++)
+		{
+			renderFaces(exposureSampleTime(model_, tEpochSeconds, k, n));
+			for (size_t i = 0; i < lut_.size(); i++)
+			{
+				if (lut_[i].face < 0)
+				{
+					continue;
+				}
+				for (int c = 0; c < 3; c++)
+				{
+					mean_[3 * i + c] += w * static_cast<float>(sampleFace(lut_[i], c));
+				}
+			}
+		}
+		finishImage(model_, gains_, mean_, rng_, out);
+		for (size_t i = 0; i < lut_.size(); i++)
+		{
+			if (lut_[i].face < 0)
+			{
+				uint8_t* px = out.ptrLine<uint8_t>(static_cast<int>(i / W)) + 3 * (i % W);
+				px[0] = px[1] = px[2] = 0;
+			}
+		}
+		return;
 	}
+
+	renderFaces(tEpochSeconds);
 
 	// Bilinear resampling, then noise (one draw per pixel and channel, also
 	// outside the image circle, so the noise stream does not depend on the
 	// image contents):
-	const int W = static_cast<int>(model_.camera.ncols);
-	const int H = static_cast<int>(model_.camera.nrows);
 	out = mrpt::img::CImage(W, H, mrpt::img::CH_RGB);
 	std::normal_distribution<double> noise(0.0, 1.0);
 	const double noiseStd = model_.noiseStd;
@@ -568,30 +770,14 @@ void CubeFisheyeRenderer::render(
 		for (int u = 0; u < W; u++)
 		{
 			const auto& s = lut_[static_cast<size_t>(v) * W + u];
-			std::array<double, 3> rgb = {0, 0, 0};
-			if (s.face >= 0)
-			{
-				const auto& img = faces_[s.face].image;
-				const int x0 = static_cast<int>(s.x);
-				const int y0 = static_cast<int>(s.y);
-				const double ax = s.x - x0;
-				const double ay = s.y - y0;
-				const uint8_t* r0 = img.ptrLine<uint8_t>(y0) + 3 * x0;
-				const uint8_t* r1 = img.ptrLine<uint8_t>(y0 + 1) + 3 * x0;
-				for (int c = 0; c < 3; c++)
-				{
-					rgb[c] = (1 - ay) * ((1 - ax) * r0[c] + ax * r0[c + 3]) +
-							 ay * ((1 - ax) * r1[c] + ax * r1[c + 3]);
-				}
-			}
 			for (int c = 0; c < 3; c++)
 			{
+				const double rgb = s.face >= 0 ? sampleFace(s, c) : 0.0;
 				const double n = noiseStd > 0 ? noiseStd * noise(rng_) : 0.0;
 				// Outside the image circle: black, without noise.
 				row[3 * u + c] =
-					s.face < 0
-						? 0
-						: static_cast<uint8_t>(std::clamp(std::round(rgb[c] + n), 0.0, 255.0));
+					s.face < 0 ? 0
+							   : static_cast<uint8_t>(std::clamp(std::round(rgb + n), 0.0, 255.0));
 			}
 		}
 	}
@@ -601,7 +787,7 @@ void CubeFisheyeRenderer::render(
 RgbCameraSim::RgbCameraSim(
 	const CameraImageModel& model, const std::string& label, const std::string& imagesDir,
 	std::shared_ptr<ImageWriter> writer, uint32_t noiseSeed, bool createEglContext)
-	: model_(model), files_{imagesDir, label, std::move(writer), 0}
+	: model_(model), files_{imagesDir, label, std::move(writer), 0}, rng_(noiseSeed)
 {
 	checkLabelIsFileName(label);
 	limitRollingShutterBands(model_);
@@ -616,6 +802,10 @@ RgbCameraSim::RgbCameraSim(
 	}
 	renderer_ = makeRenderer(model_.camera, createEglContext);
 	setImageFormation(*renderer_, model_, noiseSeed);
+	if (model_.hasPhotometricModel())
+	{
+		gains_ = vignettingGains(model_);
+	}
 }
 
 mrpt::obs::CObservationImage::Ptr RgbCameraSim::simulate(
@@ -630,6 +820,11 @@ mrpt::obs::CObservationImage::Ptr RgbCameraSim::simulate(
 	if (fisheye_)
 	{
 		fisheye_->render(scene, traj, tEpochSeconds, obs->image);
+	}
+	else if (model_.hasPhotometricModel())
+	{
+		renderRgbExposed(*renderer_, scene, traj, model_, tEpochSeconds, mean_);
+		finishImage(model_, gains_, mean_, rng_, obs->image);
 	}
 	else
 	{
@@ -668,6 +863,11 @@ DepthCameraSim::DepthCameraSim(
 	ASSERTMSG_(
 		opts.imageCircleFovDeg == 0,
 		"'" + sensor.getName() + "': image circles are only simulated for camera sensors");
+	ASSERTMSG_(
+		opts.exposureTime == 0 && opts.vignettingV1 == 0 && opts.vignettingV2 == 0 &&
+			opts.vignettingV3 == 0 && opts.responseGamma == 1,
+		"'" + sensor.getName() +
+			"': exposure, vignetting and camera response are only simulated for camera sensors");
 
 	depth_.camera = pattern_.cameraParams;
 	depth_.poseOnVehicle = pattern_.sensorPose + depthOpticalRot();

@@ -18,6 +18,7 @@
 #include <mrpt/viz/Scene.h>
 #include <mvsim/Sensors/DepthCameraSensor.h>
 
+#include <array>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -84,7 +85,34 @@ struct CameraImageModel
 	/** Fisheye (kannala_brandt) cameras: field of view of the image circle
 	 * [deg], black beyond it; 0: none. */
 	double imageCircleFovDeg = 0;
+	/** Exposure time [s] (motion blur): the image is the mean of up to
+	 * `exposureSamples` renders over [t - exposureTime/2, t + exposureTime/2],
+	 * fewer when the camera barely moves. 0: instantaneous. */
+	double exposureTime = 0;
+	int exposureSamples = 8;
+	/** Vignetting gain 1 + v1 r^2 + v2 r^4 + v3 r^6, r: distance to the
+	 * principal point over half the image diagonal. */
+	std::array<double, 3> vignetting = {0, 0, 0};
+	/** Camera response: I -> 255 (I / 255)^(1 / responseGamma). */
+	double responseGamma = 1;
+
+	/** Whether any of exposure, vignetting or response is simulated: then
+	 * the pixel noise is added on the CPU, after them. */
+	bool hasPhotometricModel() const
+	{
+		return exposureTime > 0 || vignetting[0] != 0 || vignetting[1] != 0 || vignetting[2] != 0 ||
+			   responseGamma != 1;
+	}
 };
+
+/** The vignetting gain of every pixel (row-major), for `m`. */
+std::vector<float> vignettingGains(const CameraImageModel& m);
+
+/** Vignetting, camera response and pixel noise of an image of mean
+ * intensities (row-major, RGB, 0-255) into an 8-bit RGB image. */
+void finishImage(
+	const CameraImageModel& m, const std::vector<float>& gains, const std::vector<float>& mean,
+	std::mt19937& rng, mrpt::img::CImage& out);
 
 /** Renders fisheye (kannala_brandt) images of any field of view, also 180
  * degrees and wider: the scene is rendered as up to six 90-degree pinhole
@@ -130,9 +158,14 @@ class CubeFisheyeRenderer
 		double y = 0;
 	};
 
+	/** Bilinear sample of channel `c` of a face image at `s`. */
+	double sampleFace(const Sample& s, int c) const;
+
 	CameraImageModel model_;
 	std::vector<Face> faces_;
 	std::vector<Sample> lut_;
+	std::vector<float> gains_;	//!< Vignetting, if simulated
+	std::vector<float> mean_;  //!< Mean image over the exposure
 	std::mt19937 rng_;
 };
 
@@ -224,6 +257,9 @@ class RgbCameraSim
 	ImageFiles files_;
 	std::shared_ptr<mrpt::opengl::CFBORender> renderer_;
 	std::unique_ptr<CubeFisheyeRenderer> fisheye_;	//!< kannala_brandt cameras
+	std::vector<float> gains_;	//!< Vignetting, if simulated
+	std::vector<float> mean_;  //!< Mean image over the exposure
+	std::mt19937 rng_;	//!< Pixel noise, with a photometric model
 };
 
 /** Renders the images of a depth camera ("rgbd_camera" sensor): RGB and/or

@@ -741,6 +741,186 @@ void test_determinism()
 	std::remove(traj.c_str());
 }
 
+/** Mass, mean and variance of the column of the "redness" (R - G, minus
+ * its mean on the window border, so that it is linear in the landmark
+ * coverage of each pixel) within `half` pixels of (u0, v0). */
+struct RedStats
+{
+	double mass = 0;
+	double mean = 0;
+	double var = 0;
+};
+
+RedStats redStats(const mrpt::img::CImage& img, double u0, double v0, int half)
+{
+	const size_t nCh = img.channels();
+	const int uc = static_cast<int>(u0);
+	const int vc = static_cast<int>(v0);
+	const auto redness = [&](int u, int v)
+	{
+		const uint8_t* px = img.ptrLine<uint8_t>(v) + u * nCh;
+		return static_cast<double>(px[0]) - static_cast<double>(px[1]);
+	};
+	double border = 0;
+	int nBorder = 0;
+	for (int k = -half; k <= half; k++)
+	{
+		border += redness(uc + k, vc - half) + redness(uc + k, vc + half) +
+				  redness(uc - half, vc + k) + redness(uc + half, vc + k);
+		nBorder += 4;
+	}
+	border /= nBorder;
+
+	double sw = 0;
+	double su = 0;
+	double suu = 0;
+	for (int v = vc - half; v <= vc + half; v++)
+	{
+		for (int u = uc - half; u <= uc + half; u++)
+		{
+			const double w = redness(u, v) - border;
+			sw += w;
+			su += w * u;
+			suu += w * u * u;
+		}
+	}
+	RedStats st;
+	st.mass = sw;
+	if (sw > 0)
+	{
+		st.mean = su / sw;
+		st.var = suu / sw - st.mean * st.mean;
+	}
+	return st;
+}
+
+std::vector<mrpt::obs::CObservationImage::Ptr> loadImages(const std::string& out)
+{
+	mrpt::img::CImage::setImagesPathBase(imagesDirOf(out));
+	std::vector<mrpt::obs::CObservationImage::Ptr> images;
+	for (const auto& o : loadObservations(out))
+	{
+		if (auto im = std::dynamic_pointer_cast<mrpt::obs::CObservationImage>(o); im)
+		{
+			im->load();
+			images.push_back(im);
+		}
+	}
+	return images;
+}
+
+void test_motion_blur()
+{
+	// Lateral motion at 3 m/s: the landmark moves L = f v T / depth pixels
+	// during the exposure, which adds L^2 / 12 to the variance of its
+	// columns, and leaves its center and its total redness unchanged.
+	constexpr double speed = 3.0;
+	constexpr double exposure = 0.04;
+	const std::string traj = writeTrajectory(speed);
+	const std::string outSharp = tempPath("sharp.rawlog");
+	const std::string outBlur = tempPath("blur.rawlog");
+	std::string world = writeWorld("", "");
+	EXPECT_TRUE(runDatasetGen(world, traj, outSharp, "--duration 0.5 --seed 3") == 0);
+	world = writeWorld(
+		"<exposure_time>" + std::to_string(exposure) +
+			"</exposure_time><exposure_samples>32</exposure_samples>",
+		"");
+	EXPECT_TRUE(runDatasetGen(world, traj, outBlur, "--duration 0.5 --seed 3") == 0);
+
+	const auto sharp = loadImages(outSharp);
+	const auto blur = loadImages(outBlur);
+	EXPECT_TRUE(!sharp.empty() && sharp.size() == blur.size());
+	const double depth = kLandmark.x - kCamX;
+	const double L = 500 * speed * exposure / depth;
+	double worstVarRatio = 1;
+	double worstShift = 0;
+	double worstMass = 0;
+	for (size_t i = 0; i < std::min(sharp.size(), blur.size()); i++)
+	{
+		const double t = mrpt::Clock::toDouble(sharp[i]->timestamp);
+		if (t - 0.5 * exposure < kT0)
+		{
+			continue;  // exposure before the trajectory start
+		}
+		const auto p = project(t, kLandmark.z, 500, 320, 240, speed);
+		const auto a = redStats(sharp[i]->image, p.x, p.y, 40);
+		const auto b = redStats(blur[i]->image, p.x, p.y, 40);
+		const double ratio = (b.var - a.var) / (L * L / 12);
+		if (std::abs(ratio - 1) > std::abs(worstVarRatio - 1))
+		{
+			worstVarRatio = ratio;
+		}
+		worstShift = std::max(worstShift, std::abs(b.mean - a.mean));
+		worstMass = std::max(worstMass, std::abs(b.mass / a.mass - 1));
+	}
+	EXPECT_GT(worstVarRatio, 0.6);
+	EXPECT_LT(worstVarRatio, 1.4);
+	EXPECT_LT(worstShift, 0.3);
+	EXPECT_LT(worstMass, 0.1);
+	std::cout << "Motion blur of " << L << " px: added variance " << worstVarRatio
+			  << " times L^2/12, center shift " << worstShift << " px, redness change " << worstMass
+			  << "\n";
+
+	removeOutputs(outSharp);
+	removeOutputs(outBlur);
+	std::remove(world.c_str());
+	std::remove(traj.c_str());
+}
+
+void test_vignetting_and_response()
+{
+	// Without noise, each pixel is round(255 (gain I / 255)^(1 / gamma)) of
+	// the plain image I:
+	constexpr double v1 = -0.3;
+	constexpr double v2 = 0.05;
+	constexpr double gamma = 1.8;
+	const std::string traj = writeTrajectory();
+	const std::string outPlain = tempPath("plain.rawlog");
+	const std::string outPhoto = tempPath("photo.rawlog");
+	std::string world = writeWorld("", "");
+	EXPECT_TRUE(runDatasetGen(world, traj, outPlain, "--duration 0.2 --seed 3") == 0);
+	world = writeWorld(
+		"<vignetting_v1>" + std::to_string(v1) + "</vignetting_v1><vignetting_v2>" +
+			std::to_string(v2) + "</vignetting_v2><response_gamma>" + std::to_string(gamma) +
+			"</response_gamma>",
+		"");
+	EXPECT_TRUE(runDatasetGen(world, traj, outPhoto, "--duration 0.2 --seed 3") == 0);
+
+	const auto plain = loadImages(outPlain);
+	const auto photo = loadImages(outPhoto);
+	EXPECT_TRUE(!plain.empty() && plain.size() == photo.size());
+	int maxErr = 0;
+	for (size_t i = 0; i < std::min(plain.size(), photo.size()); i++)
+	{
+		const auto& a = plain[i]->image;
+		const auto& b = photo[i]->image;
+		for (int v = 0; v < static_cast<int>(a.getHeight()); v++)
+		{
+			const uint8_t* ra = a.ptrLine<uint8_t>(v);
+			const uint8_t* rb = b.ptrLine<uint8_t>(v);
+			for (int u = 0; u < static_cast<int>(a.getWidth()); u++)
+			{
+				const double r2 = ((u - 320.0) * (u - 320.0) + (v - 240.0) * (v - 240.0)) /
+								  (0.25 * (640.0 * 640.0 + 480.0 * 480.0));
+				const double gain = 1 + r2 * (v1 + r2 * v2);
+				for (int c = 0; c < 3; c++)
+				{
+					const double x = std::clamp(gain * ra[3 * u + c] / 255.0, 0.0, 1.0);
+					const int expected = static_cast<int>(std::round(255 * std::pow(x, 1 / gamma)));
+					maxErr = std::max(maxErr, std::abs(expected - rb[3 * u + c]));
+				}
+			}
+		}
+	}
+	EXPECT_TRUE(maxErr <= 1);
+	std::cout << "Vignetting and response: max error " << maxErr << " levels\n";
+
+	removeOutputs(outPlain);
+	removeOutputs(outPhoto);
+	std::remove(world.c_str());
+	std::remove(traj.c_str());
+}
+
 void test_depth_error_model()
 {
 	// Depths beyond the range stay out of it, those that become non-positive
@@ -859,6 +1039,8 @@ int main()
 		test_fisheye();
 		test_determinism();
 		test_depth_errors();
+		test_motion_blur();
+		test_vignetting_and_response();
 	}
 	catch (const std::exception& e)
 	{

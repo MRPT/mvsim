@@ -660,6 +660,24 @@ from the faces of a cube, so they can see 180 deg and more. There,
 ``image_circle_fov_deg`` (0 by default: none) sets the field of view of the
 lens image circle: pixels beyond it are black.
 
+Exposure, vignetting and camera response (offline datasets)
+###########################################################
+
+Only simulated by :doc:`mvsim-dataset-gen`, for ``camera`` sensors (all off
+by default):
+
+- ``exposure_time`` [s]: motion blur. Each image is the mean of renders over
+  ``[t - exposure_time/2, t + exposure_time/2]`` around its time ``t`` (of
+  each row band, with a rolling shutter), at most ``exposure_samples``
+  (default 8) of them, fewer when the camera barely moves.
+- ``vignetting_v1``, ``vignetting_v2``, ``vignetting_v3``: the image is
+  multiplied by ``1 + v1 r^2 + v2 r^4 + v3 r^6``, with ``r`` the distance to
+  the principal point divided by half the image diagonal.
+- ``response_gamma``: an intensity ``I`` (0-255) becomes
+  ``255 (I / 255)^(1 / response_gamma)`` (1: linear).
+
+The pixel noise is added after them.
+
 
 ----
 

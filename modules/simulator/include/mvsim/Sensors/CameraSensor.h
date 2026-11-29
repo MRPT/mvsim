@@ -25,9 +25,11 @@ namespace mvsim
 /** Lens distortion and pixel noise options of an RGB camera image, read from
  * the XML tags `distortion_model`, `k1`, `k2`, `p1`, `p2`, `k3`, `k4` and
  * `image_noise_std`, optionally with a prefix (e.g. `rgb_k1`). Also the
- * rolling shutter (`rolling_shutter_line_time`, `rolling_shutter_bands`) and
- * the image circle of fisheye lenses (`image_circle_fov_deg`), only
- * simulated by mvsim-dataset-gen.
+ * rolling shutter (`rolling_shutter_line_time`, `rolling_shutter_bands`),
+ * the image circle of fisheye lenses (`image_circle_fov_deg`), the exposure
+ * time (`exposure_time`, `exposure_samples`), vignetting (`vignetting_v1`,
+ * `vignetting_v2`, `vignetting_v3`) and the camera response
+ * (`response_gamma`), only simulated by mvsim-dataset-gen.
  * \ingroup sensors_module
  */
 struct CameraDistortionOptions
@@ -55,6 +57,25 @@ struct CameraDistortionOptions
 	/** Rolling shutter: number of image bands rendered, each from the camera
 	 * pose at its middle row's time. */
 	int rollingShutterBands = 8;
+
+	/** Exposure time [s]: each image is the mean of renders over
+	 * [t - exposure_time/2, t + exposure_time/2] around its time t (motion
+	 * blur). 0: instantaneous. Used by mvsim-dataset-gen only. */
+	double exposureTime = 0;
+	/** Most renders averaged per exposure (fewer when the camera barely
+	 * moves). */
+	int exposureSamples = 8;
+
+	/** Vignetting: the image is multiplied by 1 + v1 r^2 + v2 r^4 + v3 r^6,
+	 * with r the distance to the principal point divided by half the image
+	 * diagonal. Used by mvsim-dataset-gen only. */
+	double vignettingV1 = 0;
+	double vignettingV2 = 0;
+	double vignettingV3 = 0;
+
+	/** Camera response: an intensity I (0-255) becomes 255 (I / 255)^(1 /
+	 * gamma). 1: linear. Used by mvsim-dataset-gen only. */
+	double responseGamma = 1;
 
 	/** Adds the XML parameters, with tag names starting with `prefix` */
 	void declareParams(TParameterDefinitions& params, const std::string& prefix = "");
