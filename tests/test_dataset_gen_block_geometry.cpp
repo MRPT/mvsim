@@ -49,6 +49,8 @@ struct BlockCase
 	std::string xml;
 	double maxError;  //!< Max range difference [m] (all rays, or 99% if curved)
 	bool curved;
+	double yawDeg = 30;
+	double z = 0;  //!< Over the ground (0: on it, hits under it do not count)
 };
 
 // Bumps are traced as their visual models, for any vertex_count; cylinders
@@ -72,6 +74,22 @@ const std::vector<BlockCase> kBlocks = {
 	 false},
 	{"road_bump", R"(<geometry type="semi_cylinder_bump" lx="2.0" ly="0.2" lz="0.02"/>)", 1e-4,
 	 false},
+	// Raised (all of it is checked, also the part of the bump under its base):
+	{"raised_bump", R"(<geometry type="semi_cylinder_bump" lx="1.0" ly="0.6" lz="0.2"/>)", 1e-4,
+	 false, 30, 0.5},
+	{"raised_sphere", R"(<geometry type="sphere" radius="0.5" vertex_count="64"/>)", 1e-2, true, 30,
+	 1.0},
+	// Axis-aligned:
+	{"box_yaw0", R"(<geometry type="box" lx="1.5" ly="1.0" lz="1.2"/>)", 1e-4, false, 0},
+	{"ramp_yaw90", R"(<geometry type="ramp" lx="2.0" ly="1.0" lz="0.5"/>)", 1e-4, false, 90},
+	{"bump_yaw0", R"(<geometry type="semi_cylinder_bump" lx="1.0" ly="0.6" lz="0.2"/>)", 1e-4,
+	 false, 0},
+	{"bump_yaw90", R"(<geometry type="semi_cylinder_bump" lx="1.0" ly="0.6" lz="0.2"/>)", 1e-4,
+	 false, 90},
+	{"prism_yaw90",
+	 "<zmin>0.2</zmin><zmax>1.3</zmax><shape><pt>0 0</pt><pt>0 1</pt><pt>1 1.5</pt><pt>2 "
+	 "1</pt><pt>2 0</pt></shape>",
+	 1e-4, false, 90},
 	{"prism",
 	 "<zmin>0.2</zmin><zmax>1.3</zmax><shape><pt>0 0</pt><pt>0 1</pt><pt>1 1.5</pt><pt>2 "
 	 "1</pt><pt>2 0</pt></shape>",
@@ -201,8 +219,17 @@ struct Comparison
 				  << " hit both, " << mismatches << " hit only one; range differences: p99=" << p99
 				  << " m, max=" << maxError << " m\n";
 		EXPECT_GT(errors.size(), rays / 10);  // enough rays hit the block
-		EXPECT_LT(mismatches, rays / 500 + 1);
-		EXPECT_LT(bc.curved ? p99 : maxError, bc.maxError);
+		if (bc.curved)
+		{
+			// Silhouettes of the analytic surfaces and their polygons differ:
+			EXPECT_LT(mismatches, rays / 500 + 1);
+			EXPECT_LT(p99, bc.maxError);
+		}
+		else
+		{
+			EXPECT_TRUE(mismatches == 0);
+			EXPECT_LT(maxError, bc.maxError);
+		}
 	}
 };
 
@@ -250,7 +277,11 @@ void checkBlock(mvsim::World& world, const BlockCase& bc)
 			}
 		}
 	}
-	bbMin.z = std::max(bbMin.z, 0.0);
+	const bool onGround = bc.z == 0;
+	if (onGround)
+	{
+		bbMin.z = std::max(bbMin.z, 0.0);
+	}
 	const TPoint3D center = (bbMin + bbMax) * 0.5;
 
 	Comparison inWorld;
@@ -278,8 +309,8 @@ void checkBlock(mvsim::World& world, const BlockCase& bc)
 							bbMin.z + (bbMax.z - bbMin.z) * (iz + 0.43) / 5);
 						const TPoint3D dir = (target - org).unitarize();
 
-						// Hits under the ground do not count:
-						const double ground = dir.z < 0 ? -org.z / dir.z : kNoHit;
+						// Hits under the ground do not count (blocks on it):
+						const double ground = onGround && dir.z < 0 ? -org.z / dir.z : kNoHit;
 						const auto clip = [ground](double r) { return r > ground ? kNoHit : r; };
 
 						const double visualRange = clip(castTriangles(tris, org, dir));
@@ -303,10 +334,11 @@ void test_block_geometry()
 	int i = 0;
 	for (const auto& bc : kBlocks)
 	{
-		// Rotated, to check the poses too:
+		// Rotated, axis-aligned or raised, to check the poses too:
 		xml += mrpt::format(
-			"<block name=\"%s\"><static>true</static><init_pose>%d 3 30</init_pose>%s</block>\n",
-			bc.name.c_str(), 6 * i++, bc.xml.c_str());
+			"<block name=\"%s\"><static>true</static><init_pose3d>%d 3 %f %f 0 "
+			"0</init_pose3d>%s</block>\n",
+			bc.name.c_str(), 6 * i++, bc.z, bc.yawDeg, bc.xml.c_str());
 	}
 	xml += "</mvsim_world>";
 

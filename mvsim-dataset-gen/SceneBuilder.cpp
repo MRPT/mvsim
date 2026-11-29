@@ -137,7 +137,7 @@ void addBlock(
 			const double lx = block.geometryLx();
 			const double ly = block.geometryLy();
 			const double lz = block.geometryLz();
-			const int n = std::max(3, block.geometryVertexCount());
+			const int n = block.geometryVertexCount();
 			const auto vertex = [&](double x, int i)
 			{
 				const double a = 2 * M_PI * i / n;
@@ -210,8 +210,10 @@ void addVerticalPlane(mvsim::rt::RayScene& scene, const mvsim::VerticalPlane& vp
 	{
 		return;
 	}
-	const double dirX = dx / length, dirY = dy / length;
-	const double nX = -dirY, nY = dirX;
+	const double dirX = dx / length;
+	const double dirY = dy / length;
+	const double nX = -dirY;
+	const double nY = dirX;
 	const double halfT = vp.thickness() * 0.5;
 
 	// Breakpoints along the wall's length axis, from every opening's span:
@@ -237,7 +239,8 @@ void addVerticalPlane(mvsim::rt::RayScene& scene, const mvsim::VerticalPlane& vp
 
 	for (size_t i = 0; i + 1 < breaks.size(); i++)
 	{
-		const double a = breaks[i], b = breaks[i + 1];
+		const double a = breaks[i];
+		const double b = breaks[i + 1];
 		if (b - a < 1e-6)
 		{
 			continue;
