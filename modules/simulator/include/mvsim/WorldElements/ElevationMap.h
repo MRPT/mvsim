@@ -10,9 +10,11 @@
 #pragma once
 
 #include <mrpt/img/CImage.h>
+#include <mrpt/math/TPoint2D.h>
 #include <mrpt/viz/CMesh.h>
 #include <mvsim/WorldElements/WorldElementBase.h>
 
+#include <string>
 #include <vector>
 
 namespace mvsim
@@ -55,6 +57,23 @@ class ElevationMap : public WorldElementBase
 	double meshMinY() const { return meshMinY_; }
 	double meshMaxY() const { return meshMaxY_; }
 
+	/** Optional detail texture (visual only): a small image tiled over the
+	 * terrain that modulates its main texture (needs MRPT_VIZ_HAS_DETAIL_MAPS,
+	 * otherwise it is ignored with a warning). */
+	struct DetailTexture
+	{
+		std::string image;	//!< <detail_texture> image file (empty: none)
+		std::string normalMap;	//!< <detail_normal_map> (optional)
+		double sizeX = 1.0;	 //!< <detail_texture_size_x>: meters per repeat along world X
+		double sizeY = 1.0;	 //!< <detail_texture_size_y>: meters per repeat along world Y
+	};
+	const DetailTexture& detailTexture() const { return detail_; }
+
+	/** Scale from the main texture coordinates (u along world Y, v along world
+	 * X, as mrpt::viz::CMesh lays them out) to those of the detail texture, so
+	 * that each repeat of the detail covers its size in meters. */
+	mrpt::math::TPoint2Df detailUVScale() const;
+
    protected:
 	virtual void internalGuiUpdate(
 		const mrpt::optional_ref<mrpt::viz::Scene>& viz,
@@ -68,6 +87,8 @@ class ElevationMap : public WorldElementBase
 
 	double textureExtensionX_ = 0;	//!< 0=auto
 	double textureExtensionY_ = 0;	//!< 0=auto
+
+	DetailTexture detail_;
 
 	/** A copy of elevation data in gl_mesh_. Coordinate order is (x,y) */
 	mrpt::math::CMatrixDouble meshCacheZ_;

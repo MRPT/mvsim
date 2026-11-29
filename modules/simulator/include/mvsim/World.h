@@ -637,6 +637,16 @@ class World : public mrpt::system::COutputLogger
 	 */
 	mrpt::img::CImage getTextureImage(const std::string& xmlPath) const;
 
+	/** As getTextureImage(), with `transform` applied to the image. The
+	 * results are cached by file and `transformName` (and computed again
+	 * when the file is read again), so they share their pixel data too.
+	 * `transform` runs with the cache locked: it must not call
+	 * getTextureImage().
+	 */
+	mrpt::img::CImage getTextureImage(
+		const std::string& xmlPath, const std::string& transformName,
+		const std::function<mrpt::img::CImage(const mrpt::img::CImage&)>& transform) const;
+
 	/** @} */
 
 	/** \name Visitors API
@@ -1558,6 +1568,10 @@ class World : public mrpt::system::COutputLogger
 	};
 	/** Images loaded by getTextureImage(), by their canonical file path */
 	mutable std::map<std::string, TextureCacheEntry> textureCache_;
+	/** Transformed images, by canonical file path and transformation name:
+	 * (source image, result) */
+	mutable std::map<std::string, std::pair<mrpt::img::CImage, mrpt::img::CImage>>
+		transformedTextureCache_;
 	mutable std::mutex textureCacheMtx_;
 
 	void internalOnObservation(const Simulable& veh, const mrpt::obs::CObservation::Ptr& obs);
