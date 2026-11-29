@@ -9,9 +9,9 @@
 // mvsim-dataset-gen cameras, end to end: images are rendered at the exact
 // times of the trajectory (a known landmark is where its projection says,
 // with a global and a rolling shutter), depths match the geometry and the
-// depth error model, the ground truth describes them, and cameras do not
-// change the other streams. Requires off-screen OpenGL rendering (skipped if
-// not available).
+// depth error model, gray images are the luminance of the RGB ones, the
+// ground truth describes them, and cameras do not change the other streams. Requires off-screen
+// OpenGL rendering (skipped if not available).
 
 #include <mrpt/containers/yaml.h>
 #include <mrpt/img/CImage.h>
@@ -676,10 +676,79 @@ void test_fisheye()
 	const std::string outRs = tempPath("fisheye_rs.rawlog");
 	EXPECT_TRUE(runDatasetGen(worldRs, traj, outRs, "--duration 0.1 --seed 3") != 0);
 
+	// Gray images: black beyond the image circle (also with pixel noise),
+	// not inside it.
+	const std::string worldGray = tempPath("fisheye_gray.world.xml");
+	{
+		std::ifstream fin(world);
+		std::stringstream ss;
+		ss << fin.rdbuf();
+		std::string xml = ss.str();
+		const std::string tag = "<image_circle_fov_deg>";
+		xml.insert(xml.find(tag), "<grayscale>true</grayscale>");
+		std::ofstream fout(worldGray);
+		fout << xml;
+	}
+	const std::string outGray = tempPath("fisheye_gray.rawlog");
+	EXPECT_TRUE(runDatasetGen(worldGray, traj, outGray, "--duration 0.1 --seed 3") == 0);
+	mrpt::img::CImage::setImagesPathBase(imagesDirOf(outGray));
+	// Radius of the image circle (100 deg off-axis), in normalized coordinates:
+	const double thMax = mrpt::DEG2RAD(100.0);
+	const double thMax2 = thMax * thMax;
+	const double circle =
+		thMax * (1 + thMax2 * (k[0] + thMax2 * (k[1] + thMax2 * (k[2] + thMax2 * k[3]))));
+	int nGray = 0;
+	size_t outsideLit = 0;
+	size_t outside = 0;
+	double insideSum = 0;
+	size_t inside = 0;
+	for (const auto& o : loadObservations(outGray))
+	{
+		auto im = std::dynamic_pointer_cast<mrpt::obs::CObservationImage>(o);
+		if (!im)
+		{
+			continue;
+		}
+		im->load();
+		EXPECT_TRUE(im->image.channels() == 1);
+		if (im->image.channels() != 1)
+		{
+			continue;
+		}
+		nGray++;
+		for (int v = 0; v < 480; v++)
+		{
+			const uint8_t* row = im->image.ptrLine<uint8_t>(v);
+			for (int u = 0; u < 640; u++)
+			{
+				const double rd = std::hypot((u - cx) / fx, (v - cy) / fy);
+				if (rd > 1.002 * circle)
+				{
+					outside++;
+					outsideLit += row[u] != 0 ? 1 : 0;
+				}
+				else if (rd < 0.998 * circle)
+				{
+					insideSum += row[u];
+					inside++;
+				}
+			}
+		}
+	}
+	EXPECT_TRUE(nGray == 3);
+	EXPECT_GT(outside, 10000U);
+	EXPECT_TRUE(outsideLit == 0);
+	EXPECT_GT(insideSum / std::max<size_t>(inside, 1), 30.0);
+	std::cout << "Gray fisheye: " << outsideLit << " of " << outside
+			  << " pixels beyond the image circle not black, mean level inside "
+			  << insideSum / std::max<size_t>(inside, 1) << "\n";
+
 	removeOutputs(out);
 	removeOutputs(outRs);
+	removeOutputs(outGray);
 	std::remove(world.c_str());
 	std::remove(worldRs.c_str());
+	std::remove(worldGray.c_str());
 	std::remove(traj.c_str());
 #endif
 }
@@ -1083,6 +1152,245 @@ void test_cpu_image_formation()
 	std::remove(traj.c_str());
 }
 
+/** The camera response of an irradiance in [0, 1]: sRGB (gamma 0) or
+ * E^(1 / gamma), in [0, 1]. */
+double cameraResponse(double e, double gamma)
+{
+	e = std::clamp(e, 0.0, 1.0);
+	if (gamma > 0)
+	{
+		return std::pow(e, 1 / gamma);
+	}
+	return e <= 0.0031308 ? 12.92 * e : 1.055 * std::pow(e, 1 / 2.4) - 0.055;
+}
+
+/** The gray level of the luminance (Rec. 709) of an RGB pixel, both through
+ * the same camera response. */
+int lumaLevel(const uint8_t* rgb, double gamma)
+{
+	const auto irradiance = [gamma](uint8_t level)
+	{ return gamma > 0 ? std::pow(level / 255.0, gamma) : srgbDecode(level); };
+	const double y =
+		0.2126 * irradiance(rgb[0]) + 0.7152 * irradiance(rgb[1]) + 0.0722 * irradiance(rgb[2]);
+	return static_cast<int>(std::round(255 * cameraResponse(y, gamma)));
+}
+
+/** Largest difference between gray images and the luminance levels of the
+ * RGB ones of the same frames, or -1 if they do not pair. */
+int maxLumaError(
+	const std::vector<mrpt::obs::CObservationImage::Ptr>& rgb,
+	const std::vector<mrpt::obs::CObservationImage::Ptr>& gray, double gamma)
+{
+	if (rgb.empty() || rgb.size() != gray.size())
+	{
+		return -1;
+	}
+	int maxErr = 0;
+	for (size_t i = 0; i < rgb.size(); i++)
+	{
+		const auto& a = rgb[i]->image;
+		const auto& b = gray[i]->image;
+		if (rgb[i]->timestamp != gray[i]->timestamp || a.channels() != 3 || b.channels() != 1)
+		{
+			return -1;
+		}
+		for (int v = 0; v < static_cast<int>(a.getHeight()); v++)
+		{
+			const uint8_t* ra = a.ptrLine<uint8_t>(v);
+			const uint8_t* rb = b.ptrLine<uint8_t>(v);
+			for (int u = 0; u < static_cast<int>(a.getWidth()); u++)
+			{
+				maxErr = std::max(maxErr, std::abs(lumaLevel(ra + 3 * u, gamma) - rb[u]));
+			}
+		}
+	}
+	return maxErr;
+}
+
+/** The color type (0: gray, 2: RGB) and bit depth of a PNG file, or -1. */
+std::pair<int, int> pngFormat(const std::string& path)
+{
+	std::ifstream f(path, std::ios::binary);
+	std::array<char, 26> header{};
+	if (!f.read(header.data(), header.size()) || std::string(header.data() + 1, 3) != "PNG")
+	{
+		return {-1, -1};
+	}
+	return {static_cast<uint8_t>(header[25]), static_cast<uint8_t>(header[24])};
+}
+
+/** Runs mvsim-dataset-gen on the world of writeWorld() with these tags.
+ * Returns whether it succeeded. */
+bool runWithTags(
+	const std::string& cameraTags, const std::string& rgbdTags, const std::string& traj,
+	const std::string& out, const std::string& args)
+{
+	const std::string world = writeWorld(cameraTags, rgbdTags);
+	const bool ok = runDatasetGen(world, traj, out, args) == 0;
+	std::remove(world.c_str());
+	return ok;
+}
+
+bool sameImage(const mrpt::img::CImage& a, const mrpt::img::CImage& b)
+{
+	if (a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight() ||
+		a.channels() != b.channels())
+	{
+		return false;
+	}
+	const size_t rowBytes = a.getWidth() * a.channels();
+	for (int r = 0; r < static_cast<int>(a.getHeight()); r++)
+	{
+		if (!std::equal(
+				a.ptrLine<uint8_t>(r), a.ptrLine<uint8_t>(r) + rowBytes, b.ptrLine<uint8_t>(r)))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void test_grayscale()
+{
+	// A still monochrome camera: 8-bit gray PNG files, loaded back with one
+	// channel; each level is the luminance of the irradiance through the
+	// response, and the noise is one draw per pixel, with the given std.
+	const std::string traj = writeTrajectory(0.0);
+	const std::string args = "--duration 0.2 --seed 3";
+	const std::string gray = "<grayscale>true</grayscale>";
+	const std::string outRgb = tempPath("mono_rgb.rawlog");
+	const std::string outGray = tempPath("mono_gray.rawlog");
+	const std::string outNoisyA = tempPath("mono_noisyA.rawlog");
+	const std::string outNoisyB = tempPath("mono_noisyB.rawlog");
+	const std::string outIdeal = tempPath("mono_ideal.rawlog");
+	const std::string noisy = gray + "<image_noise_std>3</image_noise_std>";
+	EXPECT_TRUE(runWithTags("", "", traj, outRgb, args));
+	EXPECT_TRUE(runWithTags(gray, "", traj, outGray, args));
+	EXPECT_TRUE(runWithTags(noisy, "", traj, outNoisyA, args));
+	EXPECT_TRUE(runWithTags(noisy, "", traj, outNoisyB, args));
+	// --noiseless removes the noise, but images stay gray:
+	EXPECT_TRUE(runWithTags(noisy, "", traj, outIdeal, args + " --noiseless"));
+
+	const auto [colorType, bitDepth] = pngFormat(imagesDirOf(outGray) + "/cam1_000000.png");
+	EXPECT_TRUE(colorType == 0 && bitDepth == 8);
+	const auto rgb = loadImages(outRgb);
+	const auto g = loadImages(outGray);
+	const auto noisyA = loadImages(outNoisyA);
+	const auto noisyB = loadImages(outNoisyB);
+	const auto ideal = loadImages(outIdeal);
+	EXPECT_GT(g.size(), 3U);
+	bool oneChannel = true;
+	for (const auto& im : g)
+	{
+		oneChannel = oneChannel && im->image.channels() == 1 && !im->image.isColor();
+	}
+	EXPECT_TRUE(oneChannel);
+
+	// Every pixel: the floor, the wall and the landmark (flat surfaces of
+	// three colors):
+	const int lumaErr = maxLumaError(rgb, g, 0.0);
+	EXPECT_TRUE(lumaErr >= 0 && lumaErr <= 1);
+
+	bool idealSame = ideal.size() == g.size();
+	bool repeatable = noisyA.size() == g.size() && noisyB.size() == g.size();
+	for (size_t i = 0; idealSame && i < g.size(); i++)
+	{
+		idealSame = sameImage(ideal[i]->image, g[i]->image);
+	}
+	for (size_t i = 0; repeatable && i < g.size(); i++)
+	{
+		repeatable = sameImage(noisyA[i]->image, noisyB[i]->image);
+	}
+	EXPECT_TRUE(idealSame);
+	EXPECT_TRUE(repeatable);
+	EXPECT_TRUE(noisyA.size() > 1 && !sameImage(noisyA[0]->image, noisyA[1]->image));
+
+	// A flat region of the wall (one level without noise): the noise std is
+	// the configured one, plus the rounding (1/12 of variance). Noise drawn
+	// per RGB channel and then mixed would give 0.75 of it.
+	double sum = 0;
+	double sum2 = 0;
+	size_t n = 0;
+	int flatMin = 255;
+	int flatMax = 0;
+	for (size_t i = 0; i < std::min(g.size(), noisyA.size()); i++)
+	{
+		for (int v = 80; v < 140; v++)
+		{
+			const uint8_t* rowIdeal = g[i]->image.ptrLine<uint8_t>(v);
+			const uint8_t* rowNoisy = noisyA[i]->image.ptrLine<uint8_t>(v);
+			for (int u = 420; u < 620; u++)
+			{
+				flatMin = std::min<int>(flatMin, rowIdeal[u]);
+				flatMax = std::max<int>(flatMax, rowIdeal[u]);
+				sum += rowNoisy[u];
+				sum2 += static_cast<double>(rowNoisy[u]) * rowNoisy[u];
+				n++;
+			}
+		}
+	}
+	const double mean = n > 0 ? sum / static_cast<double>(n) : 0.0;
+	const double noiseStd = n > 0 ? std::sqrt(sum2 / static_cast<double>(n) - mean * mean) : 0.0;
+	EXPECT_TRUE(flatMin == flatMax);
+	EXPECT_GT(flatMin, 20);
+	EXPECT_LT(flatMax, 235);
+	EXPECT_NEAR(noiseStd, std::sqrt(9.0 + 1.0 / 12), 0.1);
+	std::cout << "Gray images: luminance max error " << lumaErr << " levels, flat wall at level "
+			  << flatMin << " with noise std " << noiseStd << " (" << n << " pixels)\n";
+
+	const auto gt =
+		mrpt::containers::yaml::FromFile(mrpt::system::fileNameChangeExtension(outGray, "gt.yaml"));
+	EXPECT_TRUE(gt["sensors"]["cam1"]["intrinsics"]["encoding"].as<std::string>() == "mono8");
+	const auto gtRgb =
+		mrpt::containers::yaml::FromFile(mrpt::system::fileNameChangeExtension(outRgb, "gt.yaml"));
+	EXPECT_TRUE(!gtRgb["sensors"]["cam1"]["intrinsics"].has("encoding"));
+
+	// Only simulated for camera sensors:
+	const std::string outRgbd = tempPath("mono_rgbd.rawlog");
+	EXPECT_TRUE(!runWithTags("", "<rgb_grayscale>true</rgb_grayscale>", traj, outRgbd, args));
+
+	for (const auto& out : {outRgb, outGray, outNoisyA, outNoisyB, outIdeal, outRgbd})
+	{
+		removeOutputs(out);
+	}
+	std::remove(traj.c_str());
+}
+
+void test_grayscale_motion()
+{
+	// A moving camera with a rolling shutter, without and with an exposure
+	// (and a gamma response): gray images are the luminance of the RGB ones,
+	// so their bands and exposures are rendered at the same times.
+	const std::string traj = writeTrajectory();
+	const std::string args = "--duration 0.5 --seed 3";
+	const std::string rollingShutter =
+		"<rolling_shutter_line_time>1e-4</rolling_shutter_line_time>"
+		"<rolling_shutter_bands>48</rolling_shutter_bands>";
+	for (const bool exposure : {false, true})
+	{
+		const double gamma = exposure ? 1.8 : 0.0;
+		const std::string tags =
+			rollingShutter +
+			(exposure ? "<exposure_time>0.02</exposure_time><response_gamma>1.8</response_gamma>"
+					  : "");
+		const std::string outRgb = tempPath("mono_motion_rgb.rawlog");
+		const std::string outGray = tempPath("mono_motion_gray.rawlog");
+		EXPECT_TRUE(runWithTags(tags, "", traj, outRgb, args));
+		EXPECT_TRUE(runWithTags(tags + "<grayscale>true</grayscale>", "", traj, outGray, args));
+
+		const auto rgb = loadImages(outRgb);
+		const auto gray = loadImages(outGray);
+		EXPECT_GT(rgb.size(), 5U);
+		const int err = maxLumaError(rgb, gray, gamma);
+		EXPECT_TRUE(err >= 0 && err <= 1);
+		std::cout << "Gray images, rolling shutter" << (exposure ? " and exposure" : "")
+				  << ": luminance max error " << err << " levels in " << gray.size() << " frames\n";
+		removeOutputs(outRgb);
+		removeOutputs(outGray);
+	}
+	std::remove(traj.c_str());
+}
+
 void test_depth_error_model()
 {
 	// Depths beyond the range stay out of it, those that become non-positive
@@ -1204,6 +1512,8 @@ int main()
 		test_motion_blur();
 		test_vignetting_and_response();
 		test_cpu_image_formation();
+		test_grayscale();
+		test_grayscale_motion();
 	}
 	catch (const std::exception& e)
 	{

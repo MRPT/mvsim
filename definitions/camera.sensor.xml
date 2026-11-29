@@ -38,6 +38,9 @@
     <vignetting_v2>${vignetting_v2|0}</vignetting_v2>
     <vignetting_v3>${vignetting_v3|0}</vignetting_v3>
     <response_gamma>${response_gamma|0}</response_gamma>
+    <!-- Optional, mvsim-dataset-gen only: monochrome sensor, 8-bit gray images of the luminance of
+         the irradiance, with one noise draw per pixel. -->
+    <grayscale>${grayscale|false}</grayscale>
 
     <!-- Whether the GUI preview subwindow for this sensor starts opened (true, default) or minimized (false) -->
     <preview_win_visible>${preview_win_visible|true}</preview_win_visible>

@@ -28,8 +28,8 @@ namespace mvsim
  * rolling shutter (`rolling_shutter_line_time`, `rolling_shutter_bands`),
  * the image circle of fisheye lenses (`image_circle_fov_deg`), the exposure
  * time (`exposure_time`, `exposure_max_samples`), vignetting (`vignetting_v1`,
- * `vignetting_v2`, `vignetting_v3`) and the camera response
- * (`response_gamma`), only simulated by mvsim-dataset-gen.
+ * `vignetting_v2`, `vignetting_v3`), the camera response (`response_gamma`)
+ * and grayscale images (`grayscale`), only simulated by mvsim-dataset-gen.
  * \ingroup sensors_module
  */
 struct CameraDistortionOptions
@@ -77,6 +77,11 @@ struct CameraDistortionOptions
 	 * sRGB (as rendered), else 255 E^(1 / gamma). Used by mvsim-dataset-gen
 	 * only. */
 	double responseGamma = 0;
+
+	/** Monochrome sensor: 8-bit gray images, formed from the luminance of the
+	 * irradiance, with one noise draw per pixel. Used by mvsim-dataset-gen
+	 * only (the interactive simulator renders RGB images and warns). */
+	bool grayscale = false;
 
 	/** Adds the XML parameters, with tag names starting with `prefix` */
 	void declareParams(TParameterDefinitions& params, const std::string& prefix = "");

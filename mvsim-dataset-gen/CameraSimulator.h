@@ -71,7 +71,7 @@ class CameraScene
 /** How an image is formed: intrinsics (with lens distortion), the pose of
  * the optical frame (+Z forward, +X right, +Y down) on the vehicle, clip
  * distances, pixel noise, rolling shutter, and optionally exposure,
- * vignetting and camera response (formed on the CPU). */
+ * vignetting, camera response and gray images (formed on the CPU). */
 struct CameraImageModel
 {
 	mrpt::img::TCamera camera;
@@ -98,20 +98,28 @@ struct CameraImageModel
 	/** Camera response, from irradiance E in [0, 1] to intensity levels: 0
 	 * for sRGB (as rendered), else 255 E^(1 / responseGamma). */
 	double responseGamma = 0;
+	/** Monochrome sensor: 8-bit gray images of the luminance of the
+	 * irradiance, with one noise draw per pixel. */
+	bool grayscale = false;
 
 	/** Whether images are formed on the CPU from the renders (exposure,
-	 * vignetting or a response other than sRGB), with the pixel noise. */
+	 * vignetting, a response other than sRGB or gray images), with the pixel
+	 * noise. */
 	bool needsCpuImageFormation() const
 	{
 		return exposureTime > 0 || vignetting[0] != 0 || vignetting[1] != 0 || vignetting[2] != 0 ||
-			   responseGamma > 0;
+			   responseGamma > 0 || grayscale;
 	}
 };
 
-/** Forms 8-bit RGB images on the CPU from the mean linear irradiance over
- * the exposure (row-major RGB, in [0, 1]): vignetting, saturation, camera
- * response, then pixel noise, a deterministic function of the seed, frame,
- * pixel and channel. */
+/** Forms 8-bit RGB or gray images on the CPU from the mean linear irradiance
+ * over the exposure (row-major RGB, in [0, 1]). Gray images take the
+ * luminance of each pixel, Y = 0.2126 R + 0.7152 G + 0.0722 B (Rec. 709,
+ * the primaries of sRGB). Then vignetting, saturation, camera response and
+ * pixel noise: a standard normal draw per pixel and channel, a deterministic
+ * function of the seed, frame and pixel (one splitmix64 hash per pixel, 16
+ * bits per channel; gray images use the lowest 16 bits, those of the red
+ * channel of RGB images). */
 class ImageFormation
 {
    public:
@@ -128,6 +136,7 @@ class ImageFormation
 	int height_ = 0;
 	double gamma_ = 0;
 	double noiseStd_ = 0;
+	bool grayscale_ = false;
 	uint64_t seed_ = 0;
 	std::vector<float> gains_;	//!< Vignetting per pixel, empty if none
 	std::vector<double> table_;	 //!< Tabulated response
@@ -263,7 +272,7 @@ struct ImageFiles
 	std::string name(const std::string& suffixAndExt) const;
 };
 
-/** Renders the images of an RGB camera ("camera" sensor). */
+/** Renders the images (RGB or gray) of a "camera" sensor. */
 class RgbCameraSim
 {
    public:

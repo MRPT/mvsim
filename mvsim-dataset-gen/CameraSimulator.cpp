@@ -422,6 +422,7 @@ ImageFormation::ImageFormation(const CameraImageModel& m, uint64_t noiseSeed)
 	  height_(static_cast<int>(m.camera.nrows)),
 	  gamma_(m.responseGamma),
 	  noiseStd_(m.noiseStd),
+	  grayscale_(m.grayscale),
 	  seed_(noiseSeed)
 {
 	const auto& k = m.vignetting;
@@ -481,7 +482,8 @@ void ImageFormation::form(
 {
 	ASSERT_EQUAL_(
 		irradiance.size(), static_cast<size_t>(width_) * static_cast<size_t>(height_) * 3);
-	out = mrpt::img::CImage(width_, height_, mrpt::img::CH_RGB);
+	const int nCh = grayscale_ ? 1 : 3;
+	out = mrpt::img::CImage(width_, height_, grayscale_ ? mrpt::img::CH_GRAY : mrpt::img::CH_RGB);
 	const auto& gauss = gaussianTable();
 	const uint64_t frameKey = mix64(seed_ ^ mix64(frame));
 	for (int v = 0; v < height_; v++)
@@ -490,17 +492,21 @@ void ImageFormation::form(
 		for (int u = 0; u < width_; u++)
 		{
 			const size_t i = static_cast<size_t>(v) * width_ + u;
+			const float* rgb = &irradiance[3 * i];
 			const double gain = gains_.empty() ? 1.0 : gains_[i];
 			// One hash per pixel, 16 bits per channel:
 			const uint64_t h = noiseStd_ > 0 ? mix64(frameKey + i) : 0;
-			for (int c = 0; c < 3; c++)
+			for (int c = 0; c < nCh; c++)
 			{
-				double x = response(gain * irradiance[3 * i + c]);
+				// Gray: the luminance of the linear irradiance (Rec. 709).
+				const double e =
+					grayscale_ ? 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] : rgb[c];
+				double x = response(gain * e);
 				if (noiseStd_ > 0)
 				{
 					x += noiseStd_ * gauss[(h >> (16 * c)) & 0xffff];
 				}
-				row[3 * u + c] = static_cast<uint8_t>(std::clamp(std::round(x), 0.0, 255.0));
+				row[nCh * u + c] = static_cast<uint8_t>(std::clamp(std::round(x), 0.0, 255.0));
 			}
 		}
 	}
@@ -870,14 +876,13 @@ void CubeFisheyeRenderer::render(
 			}
 		}
 		formation_->form(irradiance_, frames_++, out);
+		const size_t nCh = out.channels();
 		for (size_t i = 0; i < lut_.size(); i++)
 		{
 			if (lut_[i].face < 0)
 			{
-				uint8_t* px = out.ptrLine<uint8_t>(static_cast<int>(i / W)) + 3 * (i % W);
-				px[0] = 0;
-				px[1] = 0;
-				px[2] = 0;
+				uint8_t* px = out.ptrLine<uint8_t>(static_cast<int>(i / W)) + nCh * (i % W);
+				std::fill(px, px + nCh, uint8_t(0));
 			}
 		}
 		return;
@@ -994,9 +999,10 @@ DepthCameraSim::DepthCameraSim(
 		"'" + sensor.getName() + "': image circles are only simulated for camera sensors");
 	ASSERTMSG_(
 		opts.exposureTime == 0 && opts.vignettingV1 == 0 && opts.vignettingV2 == 0 &&
-			opts.vignettingV3 == 0 && opts.responseGamma == 0,
+			opts.vignettingV3 == 0 && opts.responseGamma == 0 && !opts.grayscale,
 		"'" + sensor.getName() +
-			"': exposure, vignetting and camera response are only simulated for camera sensors");
+			"': exposure, vignetting, camera response and gray images are only simulated for "
+			"camera sensors");
 
 	depth_.camera = pattern_.cameraParams;
 	depth_.poseOnVehicle = pattern_.sensorPose + depthOpticalRot();

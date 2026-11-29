@@ -174,7 +174,7 @@ of their timestamps.
 Cameras
 -------
 
-``camera`` (RGB) and ``rgbd_camera`` (RGB and/or depth) sensors are
+``camera`` (RGB or gray) and ``rgbd_camera`` (RGB and/or depth) sensors are
 rendered off-screen with OpenGL through EGL, at the exact times of the
 trajectory, from a scene of the world elements and blocks (never the
 vehicle carrying the sensors; moving blocks at their poses), lit by the
@@ -227,14 +227,26 @@ and the depth errors.
   ``response_gamma`` (0: sRGB) encodes it, and the pixel noise is added
   last, from a hash of the seed, frame, pixel and channel. With all of them
   off, images are the same as without these options.
+- **Gray images** (``camera`` sensors with ``grayscale``, a monochrome
+  sensor): images are formed on the CPU as above, also with a rolling
+  shutter, an exposure or a fisheye lens (black beyond the image circle).
+  Each pixel takes the luminance of the linear irradiance,
+  ``Y = 0.2126 R + 0.7152 G + 0.0722 B`` (Rec. 709, the primaries of sRGB),
+  before vignetting, saturation and the response, and then one noise draw:
+  the noise std is ``image_noise_std``, as in a real monochrome sensor
+  (converting RGB images to gray would average the noise of the channels).
+  The draw comes from the same hash as in RGB images formed on the CPU (its
+  lowest 16 bits, those of the red channel). ``--noiseless`` keeps the
+  images gray. Files are 8-bit gray PNGs, which MRPT loads as one-channel
+  images.
 
 Images are written next to the rawlog, in ``<output name>_Images/`` (the
 images directory MRPT looks for), and referenced from the observations by
-file name: RGB images as PNG (``<label>_<index>.png``), depth images in
+file name: RGB and gray images as PNG (``<label>_<index>.png``), depth images in
 MRPT's external range image format (``<label>_<index>_depth.bin``: a
 zstd-compressed matrix of ``uint16`` depths in units of
 ``depth_resolution``, 0 for no return; ``CObservation3DRangeScan::load()``
-reads it). RGB cameras give ``CObservationImage``, depth cameras
+reads it). ``camera`` sensors give ``CObservationImage``, depth cameras
 ``CObservation3DRangeScan``. PNG files are encoded by ``--image-threads``
 worker threads.
 
@@ -265,7 +277,7 @@ sigma to zero, for generating an ideal ground-truth dataset: it also removes
 the LiDAR per-beam errors, the IMU constant bias, scale factors and
 misalignment, the GNSS correlated error and event offsets (GNSS fix types,
 reported covariances and outages stay), and the camera exposure, vignetting
-and response. ``--noise-scale k`` scales every sigma instead, and the GNSS
+and response (gray cameras stay gray). ``--noise-scale k`` scales every sigma instead, and the GNSS
 correlated error and event offsets, but not the IMU deterministic errors, nor
 the GNSS reported covariance and HDOP (they keep the XML sigmas), nor the
 camera image formation (also with ``k = 0``).
@@ -526,8 +538,8 @@ format, ``mvsim/dataset_gt/1``:
   if images are formed on the CPU ``exposure_time_s``,
   ``exposure_max_samples`` (with an exposure), ``vignetting`` (``[v1, v2,
   v3]``) and ``response`` (``{model: srgb}`` or ``{model: gamma, gamma:
-  g}``), and ``files`` (the path pattern of the images, relative to the
-  dataset).
+  g}``), ``encoding: mono8`` (gray images only), and ``files`` (the path
+  pattern of the images, relative to the dataset).
 - ``depth_camera`` (an ``rgbd_camera`` without RGB): the same keys, but
   ``depth_unit_m``, ``depth_noise_std_m`` and ``depth_errors: {scale,
   offset_m, radial: [k1, k2]}`` instead of the rolling shutter and pixel
