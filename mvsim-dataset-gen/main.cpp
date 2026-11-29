@@ -232,10 +232,15 @@ void writeGnssEpoch(
 		o << " outage nan nan nan nan nan nan nan nan nan\n";
 		return;
 	}
-	const auto total = e.total();
-	o << " " << mvsim::GNSS::fixTypeName(e.quality.fix_type) << " " << total.x << " " << total.y
-	  << " " << total.z << " " << e.correlated.x << " " << e.correlated.y << " " << e.correlated.z
-	  << " " << e.offset.x << " " << e.offset.y << " " << e.offset.z << "\n";
+	o << " " << mvsim::GNSS::fixTypeName(e.quality.fix_type);
+	for (const auto& v : {e.total(), e.correlated, e.offset})
+	{
+		for (const double x : {v.x, v.y, v.z})
+		{
+			o << " " << (x == 0 ? 0.0 : x);	 // no "-0"
+		}
+	}
+	o << "\n";
 }
 }  // namespace
 
@@ -745,6 +750,7 @@ int main(int argc, char** argv)
 					mvsim::rt::skyDirections(sky.rays, mrpt::DEG2RAD(sky.elevation_mask_deg));
 			}
 			const double skyMaxRange = sky.max_range;
+			auto skyWarned = std::make_shared<bool>(false);
 
 			GnssGroundTruth gnssGt;
 			gnssGt.label = gnss->getName();
@@ -771,7 +777,7 @@ int main(int argc, char** argv)
 
 			gens.push_back(
 				{gnssGt.label, t0, gnss->sensor_period(),
-				 [&, gnss, gnssRng, gnssNoiseScale, skyDirs, skyMaxRange,
+				 [&, gnss, gnssRng, gnssNoiseScale, skyDirs, skyMaxRange, skyWarned,
 				  epochsOut](double t) -> mrpt::obs::CObservation::Ptr
 				 {
 					 const mrpt::poses::CPose3D vehiclePose = traj.poseAt(t);
@@ -784,6 +790,16 @@ int main(int argc, char** argv)
 						 skyFraction =
 							 mvsim::rt::openSkyFraction(scene, antenna, *skyDirs, skyMaxRange);
 						 baseQuality = gnss->skyVisibilityQuality(skyFraction);
+						 if (!*skyWarned && !mvsim::rt::isAboveSurface(scene, antenna, skyMaxRange))
+						 {
+							 *skyWarned = true;
+							 std::cerr << "[mvsim-dataset-gen] Warning: at t=" << std::fixed
+									   << std::setprecision(3) << t << std::defaultfloat
+									   << ", the antenna of '" << gnss->getName()
+									   << "' is not above a surface (it is on or inside some "
+										  "geometry, or below the ground): its sky visibility "
+										  "may be wrong.\n";
+						 }
 					 }
 					 // The degradation events are timed from the trajectory start:
 					 mvsim::GNSS::ReadingError error;

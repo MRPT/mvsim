@@ -136,6 +136,20 @@ int main()
 		EXPECT_NEAR(fractionWith(wall, dirs, 2.9), 1.0, 0);
 	}
 
+	// The antenna must be above the geometry:
+	{
+		RayScene scene;
+		scene.addPrimitive(Primitive{horizontalPlane(0, 100), "ground"});
+		scene.addPrimitive(Primitive{box(5, 5, 7, 7, 0, 3), "box"});
+		scene.build();
+		EXPECT_TRUE(isAboveSurface(scene, antenna, maxRange));
+		EXPECT_TRUE(isAboveSurface(scene, TPoint3D(6, 6, 3.5), maxRange));	// on the roof
+		EXPECT_TRUE(!isAboveSurface(scene, TPoint3D(6, 6, 1), maxRange));  // inside
+		EXPECT_TRUE(!isAboveSurface(scene, TPoint3D(0, 0, 0), maxRange));  // on the ground
+		EXPECT_TRUE(!isAboveSurface(scene, TPoint3D(0, 0, -1), maxRange));	// below it
+		EXPECT_TRUE(!isAboveSurface(scene, antenna, 1.0));	// too far
+	}
+
 	if (g_failures)
 	{
 		std::fprintf(stderr, "%d failure(s)\n", g_failures);

@@ -1265,7 +1265,9 @@ struct GnssEpoch
 	double t = 0;
 	double skyFraction = 0;
 	std::string quality;
-	mrpt::math::TPoint3D error, correlated, offset;
+	mrpt::math::TPoint3D error;
+	mrpt::math::TPoint3D correlated;
+	mrpt::math::TPoint3D offset;
 };
 
 /** The rows of a GNSS epochs file ("nan" values included). */
@@ -1824,7 +1826,8 @@ void test_gnss_correlated_error()
 	EXPECT_TRUE(filesEqual(gtPath(out, "gps1.gnss.txt"), gtPath(outB, "gps1.gnss.txt")));
 
 	// The readings are off by the correlated error only, which changes
-	// slowly (0.1 s apart with tau = 20 s: ~4 cm horizontally):
+	// slowly (0.1 s apart with tau = 20 s: ~5 cm per horizontal axis, ~10 cm
+	// vertically; about 1.7 m if it were white noise):
 	const mrpt::topography::TGeodeticCoords ref(36.0, -2.0, 100.0);
 	std::vector<mrpt::math::TPoint3D> errors;
 	for (const auto& obs : loadObservations(out))
@@ -1875,7 +1878,14 @@ void test_gnss_correlated_error()
 		}
 	}
 	EXPECT_GT(maxNorm, 0.05);
-	EXPECT_LT(maxStep, 0.3);
+	EXPECT_LT(maxStep, 0.5);
+	{
+		// Zero errors, written as such:
+		std::ifstream f(gtPath(outIdeal, "gps1.gnss.txt"));
+		const std::string text(
+			(std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+		EXPECT_TRUE(text.find("-0") == std::string::npos);
+	}
 
 	const auto gt = loadGroundTruth(out);
 	const auto& ce = gt["sensors"]["gps1"]["intrinsics"]["correlated_error"];
@@ -2004,6 +2014,15 @@ void test_gnss_sky_visibility()
 		EXPECT_TRUE(sky["levels"](0)["quality"].as<std::string>() == "rtk_fixed");
 		EXPECT_NEAR(sky["levels"](1)["vertical_std"].as<double>(), 0.5, 0);
 		EXPECT_NEAR(sky["levels"](2)["min_fraction"].as<double>(), 0.1, 0);
+		// The events with what they set only, instead of the episodes:
+		const auto& intr = gt["sensors"]["gps1"]["intrinsics"];
+		EXPECT_TRUE(!intr.has("episodes"));
+		EXPECT_TRUE(intr["events"].size() == 1);
+		const auto& ev = intr["events"](0);
+		EXPECT_NEAR(ev["t_start"].as<double>(), kTrajT0 + 0.45, 1e-6);
+		EXPECT_TRUE(ev["quality"].as<std::string>() == "dgps");
+		EXPECT_NEAR(ev["vertical_std"].as<double>(), 0.7, 0);
+		EXPECT_TRUE(!ev.has("horizontal_std") && !ev.has("injected_error_m"));
 
 		removeOutputs(out);
 		std::remove(world.c_str());

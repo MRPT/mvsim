@@ -254,9 +254,105 @@ void testSimulatorAndEvents()
 			maxStep = std::max(maxStep, (p - readings[i - 1].second).norm());
 		}
 	}
-	// 0.1 s apart with tau = 100 s, consecutive errors differ by ~4 cm:
+	// 0.1 s apart with tau = 100 s, consecutive errors differ by ~4.5 cm per axis:
 	EXPECT_GT(maxNorm, 0.1);
 	EXPECT_LT(maxStep, 0.3);
+}
+
+// The error stays correlated across epochs without it (outages, or a zero
+// correlated sigma): by exp(-gap / tau) with the error before them.
+void testContinuityAcrossGaps()
+{
+	const double tau = 10.0;
+	mvsim::World world;
+	world.headless(true);
+	world.load_from_XML(
+		worldXml("<horizontal_std_noise>0</horizontal_std_noise>"
+				 "<vertical_std_noise>0</vertical_std_noise>"
+				 "<correlated_horizontal_std>1.0</correlated_horizontal_std>"
+				 "<correlated_vertical_std>1.0</correlated_vertical_std>"
+				 "<correlated_time_constant>10.0</correlated_time_constant>"),
+		".");
+	auto gnss = gnssOf(world);
+	mrpt::random::CRandomGenerator rng(4321);
+
+	auto outage = gnss->nominalQuality();
+	outage.outage = true;
+	auto noCorrelated = gnss->nominalQuality();
+	noCorrelated.correlated_horizontal_std = 0;
+	noCorrelated.correlated_vertical_std = 0;
+
+	const double gap = 5.0;
+	const int n = 20000;
+	double cov = 0;
+	double var = 0;
+	double t = 0;
+	for (int k = 0; k < n; k++)
+	{
+		mvsim::GNSS::ReadingError before;
+		mvsim::GNSS::ReadingError after;
+		gnss->simulateReading(
+			mrpt::poses::CPose3D(), t, mrpt::Clock::now(), rng, 1.0, std::nullopt, &before);
+		for (int j = 1; j < 10; j++)
+		{
+			mvsim::GNSS::ReadingError e;
+			gnss->simulateReading(
+				mrpt::poses::CPose3D(), t + 0.5 * j, mrpt::Clock::now(), rng, 1.0,
+				j % 2 ? outage : noCorrelated, &e);
+			EXPECT_TRUE(e.correlated == mrpt::math::TPoint3D(0, 0, 0));
+		}
+		gnss->simulateReading(
+			mrpt::poses::CPose3D(), t + gap, mrpt::Clock::now(), rng, 1.0, std::nullopt, &after);
+		for (int axis = 0; axis < 3; axis++)
+		{
+			cov += before.correlated[axis] * after.correlated[axis];
+			var += before.correlated[axis] * before.correlated[axis];
+		}
+		t += gap + 20.0;
+	}
+	const double rho = cov / var;
+	std::cout << "Autocorrelation across a " << gap << " s gap: " << rho
+			  << " (theory: " << std::exp(-gap / tau) << ")\n";
+	EXPECT_NEAR(rho, std::exp(-gap / tau), 0.02);
+}
+
+// An event that scales the correlated sigma scales the same error at once:
+// two sensors with the same random draws, one with the event.
+void testEventScalesCorrelatedError()
+{
+	const std::string tags =
+		"<horizontal_std_noise>0</horizontal_std_noise>"
+		"<vertical_std_noise>0</vertical_std_noise>"
+		"<correlated_horizontal_std>1.0</correlated_horizontal_std>"
+		"<correlated_vertical_std>2.0</correlated_vertical_std>"
+		"<correlated_time_constant>30</correlated_time_constant>";
+	mvsim::World worldA;
+	worldA.headless(true);
+	worldA.load_from_XML(worldXml(tags), ".");
+	mvsim::World worldB;
+	worldB.headless(true);
+	worldB.load_from_XML(
+		worldXml(tags + "<event start=\"1\" end=\"2\" correlated_horizontal_std=\"3.0\" />"), ".");
+	auto gnssA = gnssOf(worldA);
+	auto gnssB = gnssOf(worldB);
+	mrpt::random::CRandomGenerator rngA(99);
+	mrpt::random::CRandomGenerator rngB(99);
+	double maxErr = 0;
+	for (int k = 0; k < 30; k++)
+	{
+		const double t = 0.1 * k;
+		mvsim::GNSS::ReadingError a;
+		mvsim::GNSS::ReadingError b;
+		gnssA->simulateReading(
+			mrpt::poses::CPose3D(), t, mrpt::Clock::now(), rngA, 1.0, std::nullopt, &a);
+		gnssB->simulateReading(
+			mrpt::poses::CPose3D(), t, mrpt::Clock::now(), rngB, 1.0, std::nullopt, &b);
+		const double ratio = (t >= 1.0 && t < 2.0) ? 3.0 : 1.0;
+		maxErr = std::max(maxErr, std::abs(b.correlated.x - ratio * a.correlated.x));
+		maxErr = std::max(maxErr, std::abs(b.correlated.y - ratio * a.correlated.y));
+		maxErr = std::max(maxErr, std::abs(b.correlated.z - a.correlated.z));
+	}
+	EXPECT_LT(maxErr, 1e-12);
 }
 
 void testSkyVisibilityParsing()
@@ -299,13 +395,22 @@ void testSkyVisibilityParsing()
 		mvsim::World w2;
 		w2.headless(true);
 		w2.load_from_XML(
-			worldXml(sky + "<event start=\"1\" end=\"2\" vertical_std_noise=\"0.5\" />"), ".");
+			worldXml(
+				sky + "<event start=\"1\" end=\"2\" vertical_std_noise=\"0.5\" />" +
+				"<event start=\"3\" end=\"4\" outage=\"true\" />" +
+				"<event start=\"5\" end=\"6\" correlated_horizontal_std=\"0.7\" />"),
+			".");
 		auto g2 = gnssOf(w2);
 		const auto q = g2->qualityAt(1.5, g2->skyVisibilityQuality(0.5));
 		EXPECT_TRUE(q.fix_type == GnssFixType::RTK_FLOAT);
 		EXPECT_NEAR(q.horizontal_std_noise, 0.2, 0);
 		EXPECT_NEAR(q.vertical_std_noise, 0.5, 0);
 		EXPECT_TRUE(g2->qualityAt(1.5, g2->skyVisibilityQuality(0.1)).outage);
+		EXPECT_TRUE(g2->qualityAt(3.5, g2->skyVisibilityQuality(1.0)).outage);
+		const auto qc = g2->qualityAt(5.5, g2->skyVisibilityQuality(0.5));
+		EXPECT_TRUE(qc.fix_type == GnssFixType::RTK_FLOAT);
+		EXPECT_NEAR(qc.correlated_horizontal_std, 0.7, 0);
+		EXPECT_NEAR(qc.horizontal_std_noise, 0.2, 0);
 	}
 
 	// The interactive simulator ignores it:
@@ -358,6 +463,23 @@ void testInvalidXml()
 			   "</sky_visibility>"));
 	EXPECT_TRUE(
 		!loads("<sky_visibility rays=\"0\"><level min_fraction=\"0.2\" /></sky_visibility>"));
+	EXPECT_TRUE(
+		!loads("<sky_visibility max_range=\"0\"><level min_fraction=\"0.2\" />"
+			   "</sky_visibility>"));
+	EXPECT_TRUE(
+		!loads("<sky_visibility elevation_mask_deg=\"-5\"><level min_fraction=\"0.2\" />"
+			   "</sky_visibility>"));
+	EXPECT_TRUE(
+		!loads("<sky_visibility><level min_fraction=\"0.2\" fix_type=\"\" />"
+			   "</sky_visibility>"));
+	// The time constant, when only an event or a level has a correlated error:
+	const std::string badTau = "<correlated_time_constant>0</correlated_time_constant>";
+	EXPECT_TRUE(loads(badTau));
+	EXPECT_TRUE(!loads(badTau + "<event start=\"1\" end=\"2\" correlated_vertical_std=\"1\" />"));
+	EXPECT_TRUE(!loads(
+		badTau +
+		"<sky_visibility><level min_fraction=\"0.2\" correlated_horizontal_std=\"1\" />"
+		"</sky_visibility>"));
 }
 }  // namespace
 
@@ -368,6 +490,8 @@ int main()
 		testStatistics();
 		testDisabledIsWhiteNoiseOnly();
 		testSimulatorAndEvents();
+		testContinuityAcrossGaps();
+		testEventScalesCorrelatedError();
 		testSkyVisibilityParsing();
 		testInvalidXml();
 	}
