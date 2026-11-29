@@ -467,6 +467,18 @@ void test_texture_file_changes()
 	const auto same = world.getTextureImage((dir / "." / "tex.png").string());
 	EXPECT_TRUE(same.ptrLine<uint8_t>(0) == red.ptrLine<uint8_t>(0));
 
+	// Through a symbolic link, ".." is resolved as the OS does:
+	// dir/a/link -> dir/b/sub, so dir/a/link/../tex.png is dir/b/tex.png
+	fs::create_directories(dir / "a");
+	fs::create_directories(dir / "b" / "sub");
+	const std::string otherFile = (dir / "b" / "tex.png").string();
+	makeTexture({0x00, 0x00, 0xff}, otherFile);
+	fs::create_directory_symlink(dir / "b" / "sub", dir / "a" / "link");
+	const auto viaLink = world.getTextureImage((dir / "a" / "link" / ".." / "tex.png").string());
+	EXPECT_TRUE(viaLink.at<uint8_t>(0, 0, 2) == 0xff);
+	EXPECT_TRUE(
+		viaLink.ptrLine<uint8_t>(0) == world.getTextureImage(otherFile).ptrLine<uint8_t>(0));
+
 	// Rewritten (with a later time, as file systems may store coarse times):
 	const auto t0 = fs::last_write_time(file);
 	makeTexture({0x00, 0xff, 0x00}, file);
@@ -488,11 +500,19 @@ void test_texture_not_read_unless_rendered()
 		std::ofstream f(model);
 		f << "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n";
 	}
+	// An existing file that is not an image:
+	const std::string notAnImage = mrpt::system::getTempFileName() + ".png";
+	{
+		std::ofstream f(notAnImage);
+		f << "not an image\n";
+	}
 	const std::string missing = "/nonexistent/texture.png";
 	const std::string xml = R"(<mvsim_world version="1.0">
   <block name="box"><init_pose>0 0 0</init_pose><texture>)" +
-							missing +
+							notAnImage +
 							R"(</texture><geometry type="box" lx="1" ly="1" lz="1"/></block>
+  <block name="prism"><init_pose>-3 0 0</init_pose><texture>)" +
+							notAnImage + R"(</texture></block>
   <block name="model"><init_pose>3 0 0</init_pose><texture>)" +
 							missing + R"(</texture>
     <visual><model_uri>)" + model +
@@ -501,6 +521,7 @@ void test_texture_not_read_unless_rendered()
 
 	mvsim::World world;
 	int warnings = 0;
+	int errors = 0;
 	world.logRegisterCallback(
 		[&](std::string_view msg, const mrpt::system::VerbosityLevel level, std::string_view,
 			const mrpt::Clock::time_point)
@@ -510,9 +531,14 @@ void test_texture_not_read_unless_rendered()
 			{
 				warnings++;
 			}
+			if (level == mrpt::system::LVL_ERROR &&
+				msg.find("drawn without its texture") != std::string_view::npos)
+			{
+				errors++;
+			}
 		});
 
-	// Loading does not read the texture files:
+	// Loading does not decode the texture files, nor needs the ignored one:
 	bool loaded = false;
 	try
 	{
@@ -528,11 +554,18 @@ void test_texture_not_read_unless_rendered()
 
 	if (loaded)
 	{
-		// The model block does not read it either, when rendered:
+		// Rendering does not throw: blocks with a texture that cannot be
+		// decoded keep their untextured models, with an error log:
 		bool rendered = false;
 		try
 		{
 			blockScene(world, "model");
+			const auto box = blockScene(world, "box");
+			EXPECT_TRUE(box->getByClass<mrpt::viz::CSetOfTexturedTriangles>() == nullptr);
+			EXPECT_TRUE(box->getByClass<mrpt::viz::CBox>() != nullptr);
+			const auto prism = blockScene(world, "prism");
+			EXPECT_TRUE(prism->getByClass<mrpt::viz::CSetOfTexturedTriangles>() == nullptr);
+			EXPECT_TRUE(prism->getByClass<mrpt::viz::CPolyhedron>() != nullptr);
 			rendered = true;
 		}
 		catch (const std::exception& e)
@@ -540,20 +573,26 @@ void test_texture_not_read_unless_rendered()
 			std::cerr << e.what() << "\n";
 		}
 		EXPECT_TRUE(rendered);
+		EXPECT_TRUE(errors == 2);
 
-		// The textured box does:
-		bool threw = false;
+		// A missing texture file is an error when the block is created, so
+		// inserting it at runtime fails cleanly:
+		std::string error;
 		try
 		{
-			blockScene(world, "box");
+			world.insertEntitiesFromXML(
+				"<block name=\"late_box\"><init_pose>0 5 0</init_pose><texture>" + missing +
+				"</texture><geometry type=\"box\" lx=\"1\" ly=\"1\" lz=\"1\"/></block>");
 		}
-		catch (const std::exception&)
+		catch (const std::exception& e)
 		{
-			threw = true;
+			error = e.what();
 		}
-		EXPECT_TRUE(threw);
+		EXPECT_TRUE(error.find("late_box") != std::string::npos);
+		EXPECT_TRUE(world.getListOfBlocks().count("late_box") == 0);
 	}
-	std::cout << "Texture files only read when rendered, " << warnings
+	std::cout << "Texture files: decoded only when rendered (" << errors
+			  << " errors for an invalid image), required at load time; " << warnings
 			  << " warning for a texture on a 3D model\n";
 }
 }  // namespace

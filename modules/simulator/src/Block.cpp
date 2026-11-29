@@ -13,6 +13,7 @@
 #include <mrpt/math/TPose2D.h>
 #include <mrpt/math/geometry.h>
 #include <mrpt/poses/CPose2D.h>
+#include <mrpt/system/filesystem.h>
 #include <mrpt/version.h>
 #include <mrpt/viz/CBox.h>
 #include <mrpt/viz/CCylinder.h>
@@ -392,6 +393,17 @@ Block::Ptr Block::factory(World* parent, const rapidxml::xml_node<char>* rootIn)
 			"Block '%s': <texture> is ignored, since it has a <visual> model and no <geometry>",
 			block->name_.c_str());
 	}
+	else if (!block->textureFileName_.empty())
+	{
+		// Fail now, not when rendered (the image is only decoded then):
+		const auto textureFile = parent->xmlPathToActualPath(block->textureFileName_);
+		if (!mrpt::system::fileExists(textureFile))
+		{
+			THROW_EXCEPTION_FMT(
+				"Block '%s': texture file '%s' not found", block->name_.c_str(),
+				textureFile.c_str());
+		}
+	}
 
 	// Auto shape node from visual?
 	if (const rapidxml::xml_node<char>* xml_shape_viz = nodes.first_node("shape_from_visual");
@@ -495,12 +507,15 @@ void Block::internalGuiUpdate(
 	const mrpt::optional_ref<mrpt::viz::Scene>& viz,
 	const mrpt::optional_ref<mrpt::viz::Scene>& physical, bool childrenOnly)
 {
-	// Textured <geometry>: replace the untextured model when first rendered:
-	if (glGeometryGroup_ && viz && physical)
+	// Textured <geometry>: replace the untextured model when first rendered
+	// (kept if the texture cannot be used):
+	if (viz && physical && glGeometryGroup_)
 	{
-		const auto glTextured = createTexturedVisual();
-		glGeometryGroup_->clear();
-		glGeometryGroup_->insert(glTextured);
+		if (const auto glTextured = createTexturedVisual(); glTextured)
+		{
+			glGeometryGroup_->clear();
+			glGeometryGroup_->insert(glTextured);
+		}
 		glGeometryGroup_.reset();
 	}
 
@@ -904,10 +919,23 @@ mrpt::viz::CSetOfTexturedTriangles::Ptr Block::createTexturedVisual() const
 		return {};
 	}
 
+	mrpt::img::CImage image;
+	try
+	{
+		image = world_->getTextureImage(textureFileName_);
+	}
+	catch (const std::exception& e)
+	{
+		world_->logFmt(
+			mrpt::system::LVL_ERROR, "Block '%s': drawn without its texture: %s", name_.c_str(),
+			e.what());
+		return {};
+	}
+
 	auto o = TexturedTriangles::Create();
 	// Same options as textured planes, so they can share the GPU texture:
 	o->enableTextureLinearInterpolation(true);
-	o->assignImage(world_->getTextureImage(textureFileName_));
+	o->assignImage(image);
 
 	TextureMapping m;
 	m.sizeX = static_cast<float>(textureSizeX_);

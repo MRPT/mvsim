@@ -212,16 +212,19 @@ ray-traced LiDARs of ``mvsim-dataset-gen``. Sensors rendered with OpenGL do see 
 the simulator and in ``mvsim-dataset-gen``), and in the simulator, the intensity or color of 3D
 LiDARs with ``generate_intensity`` or ``generate_rgb`` (not their ranges). Untextured blocks are
 rendered as before. Textures are ignored, with a warning, on blocks drawn by a ``<visual>`` 3D
-model (without ``<geometry>``), which have their own materials. The texture file is only read when
-the block is first rendered. As in untextured blocks, the top and bottom faces of prisms are
-triangulated as convex polygons.
+model (without ``<geometry>``), which have their own materials. A missing texture file is an
+error when loading the world, but the image is only decoded when the block is first rendered (if
+it cannot be decoded, the block is drawn without it and the error is logged). As in untextured
+blocks, the top and bottom faces of prisms are triangulated as convex polygons.
 
 Texture images are read once per file (and again if the file changes), and all the blocks, planes
 and elevation maps using a file share its pixel data, so MRPT uploads it to the GPU once per OpenGL
 context (e.g. the GUI window, or the off-screen context of headless sensors) and texture options,
-instead of once per object. Runtime decals (no texture interpolation) and normal maps get their
-own GPU copy, and once an object using a shared GPU texture is released (e.g. an entity removed
-at runtime), objects created later upload their own copy.
+instead of once per object. Normal maps are shared in the same way among the objects using the
+same normal map file, but not with the same file used as a color texture. Once an object using a
+shared GPU texture is released (e.g. an entity removed at runtime), objects created later upload
+their own copy. Images stay in memory until another world is loaded, also those of entities
+removed at runtime (runtime decals do not use this cache).
 
 
 Block instances
