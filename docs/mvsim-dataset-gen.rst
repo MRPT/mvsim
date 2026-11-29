@@ -352,14 +352,16 @@ attributes (``fix_type``, ``horizontal_std_noise``, ``vertical_std_noise``,
 ``correlated_horizontal_std``, ``correlated_vertical_std``, all optional)
 replace the sensor defaults. A level that does not set the correlated sigmas
 keeps those of the sensor (0 by default), so give each level its own, or set
-them on the sensor. Below all levels, there is no reading (outage). ``enabled="false"`` disables it.
-Rays only see the static scene, not the moving blocks. The cost is negligible
-next to a LiDAR sweep (some tens of microseconds per reading).
+them on the sensor. Below all levels, there is no reading (outage).
+``enabled="false"`` disables it. Rays only see the static scene, not the
+moving blocks. The cost is negligible next to a LiDAR sweep (some tens of
+microseconds per reading).
 
-The antenna must be above all the geometry: rays starting on a surface, inside
-a solid or below the ground may see through it. A warning is printed (once per
-sensor) if, at some epoch, a ray straight down from the antenna does not hit a
-surface below it.
+The antenna must be above all the geometry: inside a solid or below the
+ground, its sky fraction is wrong (usually 0, an outage). A warning is printed
+(once per sensor) if, at some epoch, no surface is found below the antenna,
+or it is within 1 mm of one (on or inside some geometry). It may also fire in
+harmless setups, e.g. a world without ground geometry.
 
 There is no hysteresis between levels: near a threshold the quality may change
 at every epoch, and the correlated error jumps with the sigmas of the new
@@ -480,9 +482,9 @@ format, ``mvsim/dataset_gt/1``:
   matrix M, zero diagonal), ``sensitivity_matrix`` (diag(scale) (I + M),
   which multiplies the true value) and ``noise``
   (``white_noise_std``, ``random_walk_std``); and ``bias_file`` if written.
-- ``gnss``: the antenna is ``pose_in_vehicle.xyz``. ``quality`` (fix type
-  outside the episodes: ``no_fix``, ``single``, ``dgps``, ``rtk_float``,
-  ``rtk_fixed``), ``horizontal_std``, ``vertical_std`` (white noise),
+- ``gnss``: the antenna is ``pose_in_vehicle.xyz``. ``quality`` (the
+  nominal fix type, outside the episodes or sky visibility levels:
+  ``no_fix``, ``single``, ``dgps``, ``rtk_float``, ``rtk_fixed``), ``horizontal_std``, ``vertical_std`` (white noise),
   ``noise_scale``, ``correlated_error: {horizontal_std, vertical_std,
   time_constant_s}``, ``sky_visibility`` (``{enabled: false}``, or
   ``enabled``, ``elevation_mask_deg``, ``rays``, ``max_range_m`` and

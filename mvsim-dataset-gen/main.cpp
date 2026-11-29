@@ -798,9 +798,9 @@ int main(int argc, char** argv)
 							 std::cerr
 								 << "[mvsim-dataset-gen] Warning: at t=" << mrpt::format("%.3f", t)
 								 << ", the antenna of '" << gnss->getName()
-								 << "' is not above a surface (it is on or inside some "
-									"geometry, or below the ground): its sky visibility "
-									"may be wrong.\n";
+								 << "': no surface found below it, or it is on or inside "
+									"some geometry (inside a solid or below the ground, its "
+									"sky visibility is wrong).\n";
 						 }
 					 }
 					 // The degradation events are timed from the trajectory start:
