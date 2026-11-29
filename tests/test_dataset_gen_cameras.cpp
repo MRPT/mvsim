@@ -10,8 +10,8 @@
 // times of the trajectory (a known landmark is where its projection says,
 // with a global and a rolling shutter), depths match the geometry and the
 // depth error model, gray images are the luminance of the RGB ones, the
-// ground truth describes them, and cameras do not change the other streams. Requires off-screen
-// OpenGL rendering (skipped if not available).
+// ground truth describes them, and cameras do not change the other streams.
+// Requires off-screen OpenGL rendering (skipped if not available).
 
 #include <mrpt/containers/yaml.h>
 #include <mrpt/img/CImage.h>
@@ -127,13 +127,14 @@ std::string writeTrajectory(double speed = kSpeed, double y0 = 0)
 	return path;
 }
 
+/** Runs mvsim-dataset-gen, with its console output to `log`. */
 int runDatasetGen(
 	const std::string& world, const std::string& traj, const std::string& out,
-	const std::string& extraArgs)
+	const std::string& extraArgs, const std::string& log = "/dev/null")
 {
 	std::ostringstream cmd;
 	cmd << "\"" << MVSIM_DATASET_GEN_EXE_PATH << "\" \"" << world << "\" --trajectory \"" << traj
-		<< "\" -o \"" << out << "\" " << extraArgs << " > /dev/null 2>&1";
+		<< "\" -o \"" << out << "\" " << extraArgs << " > \"" << log << "\" 2>&1";
 	return std::system(cmd.str().c_str());
 }
 
@@ -180,6 +181,137 @@ std::vector<mrpt::obs::CObservation::Ptr> loadObservations(const std::string& ra
 		}
 	}
 	return out;
+}
+
+std::vector<mrpt::obs::CObservationImage::Ptr> loadImages(const std::string& out)
+{
+	mrpt::img::CImage::setImagesPathBase(imagesDirOf(out));
+	std::vector<mrpt::obs::CObservationImage::Ptr> images;
+	for (const auto& o : loadObservations(out))
+	{
+		if (auto im = std::dynamic_pointer_cast<mrpt::obs::CObservationImage>(o); im)
+		{
+			im->load();
+			images.push_back(im);
+		}
+	}
+	return images;
+}
+
+/** The linear irradiance of an sRGB level in [0, 255]. */
+double srgbDecode(double level)
+{
+	const double c = level / 255.0;
+	return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+}
+
+/** The camera response of an irradiance in [0, 1]: sRGB (gamma 0) or
+ * E^(1 / gamma), in [0, 1]. */
+double cameraResponse(double e, double gamma)
+{
+	e = std::clamp(e, 0.0, 1.0);
+	if (gamma > 0)
+	{
+		return std::pow(e, 1 / gamma);
+	}
+	return e <= 0.0031308 ? 12.92 * e : 1.055 * std::pow(e, 1 / 2.4) - 0.055;
+}
+
+/** The gray level of the luminance (Rec. 709) of RGB levels (in [0, 255],
+ * not necessarily integers), both through the same camera response. */
+int lumaLevel(double r, double g, double b, double gamma)
+{
+	const auto irradiance = [gamma](double level)
+	{
+		level = std::clamp(level, 0.0, 255.0);
+		return gamma > 0 ? std::pow(level / 255.0, gamma) : srgbDecode(level);
+	};
+	const double y = 0.2126 * irradiance(r) + 0.7152 * irradiance(g) + 0.0722 * irradiance(b);
+	return static_cast<int>(std::round(255 * cameraResponse(y, gamma)));
+}
+
+/** How gray images differ from the luminance levels of the RGB images of the
+ * same frames (gray minus luminance). Not `paired` if their frames or image
+ * sizes differ. */
+struct LumaError
+{
+	bool paired = false;
+	int maxAbs = 0;	 //!< [levels]
+	double offFraction = 0;	 //!< Pixels not equal
+	double mean = 0;  //!< [levels]
+	/** Pixels whose gray level is not the luminance of any irradiance that
+	 * rounds to their RGB levels. */
+	size_t inconsistent = 0;
+};
+
+LumaError lumaError(
+	const std::vector<mrpt::obs::CObservationImage::Ptr>& rgb,
+	const std::vector<mrpt::obs::CObservationImage::Ptr>& gray, double gamma)
+{
+	LumaError e;
+	if (rgb.empty() || rgb.size() != gray.size())
+	{
+		return e;
+	}
+	size_t n = 0;
+	size_t off = 0;
+	double sum = 0;
+	for (size_t i = 0; i < rgb.size(); i++)
+	{
+		const auto& a = rgb[i]->image;
+		const auto& b = gray[i]->image;
+		if (rgb[i]->timestamp != gray[i]->timestamp || a.channels() != 3 || b.channels() != 1 ||
+			a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight())
+		{
+			return e;
+		}
+		for (int v = 0; v < static_cast<int>(a.getHeight()); v++)
+		{
+			const uint8_t* ra = a.ptrLine<uint8_t>(v);
+			const uint8_t* rb = b.ptrLine<uint8_t>(v);
+			for (int u = 0; u < static_cast<int>(a.getWidth()); u++)
+			{
+				const uint8_t* px = ra + 3 * u;
+				const int d = rb[u] - lumaLevel(px[0], px[1], px[2], gamma);
+				e.maxAbs = std::max(e.maxAbs, std::abs(d));
+				off += d != 0 ? 1 : 0;
+				sum += d;
+				n++;
+				// The luminance grows with each channel: its range over the
+				// irradiances that round to these levels (saturated channels
+				// may come from any larger one).
+				constexpr double h = 0.501;
+				const int lo = lumaLevel(px[0] - h, px[1] - h, px[2] - h, gamma);
+				const bool saturated = std::max({px[0], px[1], px[2]}) == 255;
+				const int hi = saturated ? 255 : lumaLevel(px[0] + h, px[1] + h, px[2] + h, gamma);
+				e.inconsistent += rb[u] < lo || rb[u] > hi ? 1 : 0;
+			}
+		}
+	}
+	e.paired = n > 0;
+	e.offFraction = n > 0 ? static_cast<double>(off) / static_cast<double>(n) : 0.0;
+	e.mean = n > 0 ? sum / static_cast<double>(n) : 0.0;
+	return e;
+}
+
+/** Checks gray images against the luminance of the RGB ones: within one
+ * level, consistent with the RGB levels, and if `exact` (both from the same
+ * 8-bit sRGB renders) equal but in very few pixels. Otherwise RGB levels are
+ * rounded from the irradiance before their luminance is taken: large
+ * surfaces of one color keep the same rounding errors, so the mean error is
+ * not necessarily 0. */
+void checkLuma(const LumaError& e, bool exact, const std::string& what)
+{
+	EXPECT_TRUE(e.paired);
+	EXPECT_TRUE(e.maxAbs <= 1);
+	EXPECT_TRUE(e.inconsistent == 0);
+	if (exact)
+	{
+		EXPECT_LT(e.offFraction, 1e-3);
+	}
+	std::cout << "Gray images, " << what << ": luminance max error " << e.maxAbs
+			  << " levels, pixels off " << e.offFraction << ", mean error " << e.mean
+			  << ", inconsistent pixels " << e.inconsistent << "\n";
 }
 
 /** Centroid of the red pixels of an image, if any. */
@@ -661,34 +793,30 @@ void test_fisheye()
 	EXPECT_NEAR(in["distortion"]["coeffs"](3).as<double>(), -0.00005, 1e-15);
 	EXPECT_NEAR(in["image_circle_fov_deg"].as<double>(), 200.0, 1e-12);
 
-	// No rolling shutter with this lens model:
-	const std::string worldRs = tempPath("fisheye_rs.world.xml");
+	// The world with more camera tags:
+	const auto worldWith = [&world](const std::string& name, const std::string& tags)
 	{
+		const std::string path = tempPath(name);
 		std::ifstream fin(world);
 		std::stringstream ss;
 		ss << fin.rdbuf();
 		std::string xml = ss.str();
-		const std::string tag = "<image_circle_fov_deg>";
-		xml.insert(xml.find(tag), "<rolling_shutter_line_time>1e-5</rolling_shutter_line_time>");
-		std::ofstream fout(worldRs);
+		xml.insert(xml.find("<image_circle_fov_deg>"), tags);
+		std::ofstream fout(path);
 		fout << xml;
-	}
+		return path;
+	};
+
+	// No rolling shutter with this lens model:
+	const std::string worldRs = worldWith(
+		"fisheye_rs.world.xml", "<rolling_shutter_line_time>1e-5</rolling_shutter_line_time>");
 	const std::string outRs = tempPath("fisheye_rs.rawlog");
 	EXPECT_TRUE(runDatasetGen(worldRs, traj, outRs, "--duration 0.1 --seed 3") != 0);
 
 	// Gray images: black beyond the image circle (also with pixel noise),
 	// not inside it.
-	const std::string worldGray = tempPath("fisheye_gray.world.xml");
-	{
-		std::ifstream fin(world);
-		std::stringstream ss;
-		ss << fin.rdbuf();
-		std::string xml = ss.str();
-		const std::string tag = "<image_circle_fov_deg>";
-		xml.insert(xml.find(tag), "<grayscale>true</grayscale>");
-		std::ofstream fout(worldGray);
-		fout << xml;
-	}
+	const std::string worldGray =
+		worldWith("fisheye_gray.world.xml", "<grayscale>true</grayscale>");
 	const std::string outGray = tempPath("fisheye_gray.rawlog");
 	EXPECT_TRUE(runDatasetGen(worldGray, traj, outGray, "--duration 0.1 --seed 3") == 0);
 	mrpt::img::CImage::setImagesPathBase(imagesDirOf(outGray));
@@ -743,12 +871,27 @@ void test_fisheye()
 			  << " pixels beyond the image circle not black, mean level inside "
 			  << insideSum / std::max<size_t>(inside, 1) << "\n";
 
+	// Without noise (--noise-scale 0 keeps the image formation), gray levels
+	// are the luminance of RGB images also formed on the CPU (forced by a
+	// vignetting too small to change them): both resampled in linear light.
+	const std::string worldCpu =
+		worldWith("fisheye_cpu.world.xml", "<vignetting_v1>1e-12</vignetting_v1>");
+	const std::string outCpu = tempPath("fisheye_cpu.rawlog");
+	const std::string outGrayIdeal = tempPath("fisheye_gray_ideal.rawlog");
+	const std::string idealArgs = "--duration 0.1 --seed 3 --noise-scale 0";
+	EXPECT_TRUE(runDatasetGen(worldCpu, traj, outCpu, idealArgs) == 0);
+	EXPECT_TRUE(runDatasetGen(worldGray, traj, outGrayIdeal, idealArgs) == 0);
+	checkLuma(lumaError(loadImages(outCpu), loadImages(outGrayIdeal), 0.0), false, "fisheye");
+
 	removeOutputs(out);
 	removeOutputs(outRs);
 	removeOutputs(outGray);
+	removeOutputs(outCpu);
+	removeOutputs(outGrayIdeal);
 	std::remove(world.c_str());
 	std::remove(worldRs.c_str());
 	std::remove(worldGray.c_str());
+	std::remove(worldCpu.c_str());
 	std::remove(traj.c_str());
 #endif
 }
@@ -822,12 +965,6 @@ struct RedStats
 	double var = 0;
 };
 
-double srgbDecode(uint8_t level)
-{
-	const double c = level / 255.0;
-	return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
-}
-
 RedStats redStats(const mrpt::img::CImage& img, double u0, double v0, int half)
 {
 	const size_t nCh = img.channels();
@@ -869,21 +1006,6 @@ RedStats redStats(const mrpt::img::CImage& img, double u0, double v0, int half)
 		st.var = suu / sw - st.mean * st.mean;
 	}
 	return st;
-}
-
-std::vector<mrpt::obs::CObservationImage::Ptr> loadImages(const std::string& out)
-{
-	mrpt::img::CImage::setImagesPathBase(imagesDirOf(out));
-	std::vector<mrpt::obs::CObservationImage::Ptr> images;
-	for (const auto& o : loadObservations(out))
-	{
-		if (auto im = std::dynamic_pointer_cast<mrpt::obs::CObservationImage>(o); im)
-		{
-			im->load();
-			images.push_back(im);
-		}
-	}
-	return images;
 }
 
 /** The landmark statistics over all frames of a camera run: the largest
@@ -1152,61 +1274,6 @@ void test_cpu_image_formation()
 	std::remove(traj.c_str());
 }
 
-/** The camera response of an irradiance in [0, 1]: sRGB (gamma 0) or
- * E^(1 / gamma), in [0, 1]. */
-double cameraResponse(double e, double gamma)
-{
-	e = std::clamp(e, 0.0, 1.0);
-	if (gamma > 0)
-	{
-		return std::pow(e, 1 / gamma);
-	}
-	return e <= 0.0031308 ? 12.92 * e : 1.055 * std::pow(e, 1 / 2.4) - 0.055;
-}
-
-/** The gray level of the luminance (Rec. 709) of an RGB pixel, both through
- * the same camera response. */
-int lumaLevel(const uint8_t* rgb, double gamma)
-{
-	const auto irradiance = [gamma](uint8_t level)
-	{ return gamma > 0 ? std::pow(level / 255.0, gamma) : srgbDecode(level); };
-	const double y =
-		0.2126 * irradiance(rgb[0]) + 0.7152 * irradiance(rgb[1]) + 0.0722 * irradiance(rgb[2]);
-	return static_cast<int>(std::round(255 * cameraResponse(y, gamma)));
-}
-
-/** Largest difference between gray images and the luminance levels of the
- * RGB ones of the same frames, or -1 if they do not pair. */
-int maxLumaError(
-	const std::vector<mrpt::obs::CObservationImage::Ptr>& rgb,
-	const std::vector<mrpt::obs::CObservationImage::Ptr>& gray, double gamma)
-{
-	if (rgb.empty() || rgb.size() != gray.size())
-	{
-		return -1;
-	}
-	int maxErr = 0;
-	for (size_t i = 0; i < rgb.size(); i++)
-	{
-		const auto& a = rgb[i]->image;
-		const auto& b = gray[i]->image;
-		if (rgb[i]->timestamp != gray[i]->timestamp || a.channels() != 3 || b.channels() != 1)
-		{
-			return -1;
-		}
-		for (int v = 0; v < static_cast<int>(a.getHeight()); v++)
-		{
-			const uint8_t* ra = a.ptrLine<uint8_t>(v);
-			const uint8_t* rb = b.ptrLine<uint8_t>(v);
-			for (int u = 0; u < static_cast<int>(a.getWidth()); u++)
-			{
-				maxErr = std::max(maxErr, std::abs(lumaLevel(ra + 3 * u, gamma) - rb[u]));
-			}
-		}
-	}
-	return maxErr;
-}
-
 /** The color type (0: gray, 2: RGB) and bit depth of a PNG file, or -1. */
 std::pair<int, int> pngFormat(const std::string& path)
 {
@@ -1231,19 +1298,46 @@ bool runWithTags(
 	return ok;
 }
 
-bool sameImage(const mrpt::img::CImage& a, const mrpt::img::CImage& b)
+/** The number of pixels that differ between two images (all of them if
+ * their sizes differ). */
+size_t differingPixels(const mrpt::img::CImage& a, const mrpt::img::CImage& b)
 {
-	if (a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight() ||
-		a.channels() != b.channels())
+	const size_t W = a.getWidth();
+	const size_t H = a.getHeight();
+	const size_t nCh = a.channels();
+	if (b.getWidth() != W || b.getHeight() != H || b.channels() != nCh)
 	{
+		return std::max(W * H, static_cast<size_t>(b.getWidth()) * b.getHeight());
+	}
+	size_t n = 0;
+	for (size_t r = 0; r < H; r++)
+	{
+		const uint8_t* ra = a.ptrLine<uint8_t>(static_cast<int>(r));
+		const uint8_t* rb = b.ptrLine<uint8_t>(static_cast<int>(r));
+		for (size_t u = 0; u < W; u++)
+		{
+			n += std::equal(ra + nCh * u, ra + nCh * (u + 1), rb + nCh * u) ? 0 : 1;
+		}
+	}
+	return n;
+}
+
+/** Whether two runs gave the same images, frame by frame. Reports the first
+ * frame that differs. */
+bool sameImages(
+	const std::vector<mrpt::obs::CObservationImage::Ptr>& a,
+	const std::vector<mrpt::obs::CObservationImage::Ptr>& b, const std::string& what)
+{
+	if (a.size() != b.size())
+	{
+		std::cerr << what << ": " << a.size() << " vs " << b.size() << " frames\n";
 		return false;
 	}
-	const size_t rowBytes = a.getWidth() * a.channels();
-	for (int r = 0; r < static_cast<int>(a.getHeight()); r++)
+	for (size_t i = 0; i < a.size(); i++)
 	{
-		if (!std::equal(
-				a.ptrLine<uint8_t>(r), a.ptrLine<uint8_t>(r) + rowBytes, b.ptrLine<uint8_t>(r)))
+		if (const size_t n = differingPixels(a[i]->image, b[i]->image); n > 0)
 		{
+			std::cerr << what << ": frame " << i << " differs in " << n << " pixels\n";
 			return false;
 		}
 	}
@@ -1288,22 +1382,11 @@ void test_grayscale()
 
 	// Every pixel: the floor, the wall and the landmark (flat surfaces of
 	// three colors):
-	const int lumaErr = maxLumaError(rgb, g, 0.0);
-	EXPECT_TRUE(lumaErr >= 0 && lumaErr <= 1);
+	checkLuma(lumaError(rgb, g, 0.0), true, "still camera");
 
-	bool idealSame = ideal.size() == g.size();
-	bool repeatable = noisyA.size() == g.size() && noisyB.size() == g.size();
-	for (size_t i = 0; idealSame && i < g.size(); i++)
-	{
-		idealSame = sameImage(ideal[i]->image, g[i]->image);
-	}
-	for (size_t i = 0; repeatable && i < g.size(); i++)
-	{
-		repeatable = sameImage(noisyA[i]->image, noisyB[i]->image);
-	}
-	EXPECT_TRUE(idealSame);
-	EXPECT_TRUE(repeatable);
-	EXPECT_TRUE(noisyA.size() > 1 && !sameImage(noisyA[0]->image, noisyA[1]->image));
+	EXPECT_TRUE(sameImages(ideal, g, "Gray images with --noiseless"));
+	EXPECT_TRUE(sameImages(noisyA, noisyB, "Gray images with the same seed"));
+	EXPECT_TRUE(noisyA.size() > 1 && differingPixels(noisyA[0]->image, noisyA[1]->image) > 0);
 
 	// A flat region of the wall (one level without noise): the noise std is
 	// the configured one, plus the rounding (1/12 of variance). Noise drawn
@@ -1335,8 +1418,8 @@ void test_grayscale()
 	EXPECT_GT(flatMin, 20);
 	EXPECT_LT(flatMax, 235);
 	EXPECT_NEAR(noiseStd, std::sqrt(9.0 + 1.0 / 12), 0.1);
-	std::cout << "Gray images: luminance max error " << lumaErr << " levels, flat wall at level "
-			  << flatMin << " with noise std " << noiseStd << " (" << n << " pixels)\n";
+	std::cout << "Gray images: flat wall at level " << flatMin << " with noise std " << noiseStd
+			  << " (" << n << " pixels)\n";
 
 	const auto gt =
 		mrpt::containers::yaml::FromFile(mrpt::system::fileNameChangeExtension(outGray, "gt.yaml"));
@@ -1345,9 +1428,35 @@ void test_grayscale()
 		mrpt::containers::yaml::FromFile(mrpt::system::fileNameChangeExtension(outRgb, "gt.yaml"));
 	EXPECT_TRUE(!gtRgb["sensors"]["cam1"]["intrinsics"].has("encoding"));
 
+#if MRPT_VERSION >= 0x030600
+	// Lens distortion (applied by the renderer, also for gray images):
+	const std::string dist =
+		"<distortion_model>plumb_bob</distortion_model><k1>-0.2</k1><k2>0.05</k2>"
+		"<p1>0.001</p1><p2>-0.001</p2>";
+	const std::string outRgbDist = tempPath("mono_rgb_dist.rawlog");
+	const std::string outGrayDist = tempPath("mono_gray_dist.rawlog");
+	EXPECT_TRUE(runWithTags(dist, "", traj, outRgbDist, args));
+	EXPECT_TRUE(runWithTags(dist + gray, "", traj, outGrayDist, args));
+	checkLuma(lumaError(loadImages(outRgbDist), loadImages(outGrayDist), 0.0), true, "plumb_bob");
+	removeOutputs(outRgbDist);
+	removeOutputs(outGrayDist);
+#endif
+
 	// Only simulated for camera sensors:
 	const std::string outRgbd = tempPath("mono_rgbd.rawlog");
-	EXPECT_TRUE(!runWithTags("", "<rgb_grayscale>true</rgb_grayscale>", traj, outRgbd, args));
+	const std::string log = tempPath("mono_rgbd.log");
+	{
+		const std::string world = writeWorld("", "<rgb_grayscale>true</rgb_grayscale>");
+		EXPECT_TRUE(runDatasetGen(world, traj, outRgbd, args, log) != 0);
+		std::remove(world.c_str());
+	}
+	std::ifstream logFile(log);
+	std::stringstream logText;
+	logText << logFile.rdbuf();
+	EXPECT_TRUE(
+		logText.str().find("'rgbd1': exposure, vignetting, camera response and gray images are "
+						   "only simulated for camera sensors") != std::string::npos);
+	std::remove(log.c_str());
 
 	for (const auto& out : {outRgb, outGray, outNoisyA, outNoisyB, outIdeal, outRgbd})
 	{
@@ -1359,8 +1468,9 @@ void test_grayscale()
 void test_grayscale_motion()
 {
 	// A moving camera with a rolling shutter, without and with an exposure
-	// (and a gamma response): gray images are the luminance of the RGB ones,
-	// so their bands and exposures are rendered at the same times.
+	// (and vignetting, and a gamma response): gray images are the luminance
+	// of the RGB ones, so their bands and exposures are rendered at the same
+	// times.
 	const std::string traj = writeTrajectory();
 	const std::string args = "--duration 0.5 --seed 3";
 	const std::string rollingShutter =
@@ -1369,10 +1479,11 @@ void test_grayscale_motion()
 	for (const bool exposure : {false, true})
 	{
 		const double gamma = exposure ? 1.8 : 0.0;
-		const std::string tags =
-			rollingShutter +
-			(exposure ? "<exposure_time>0.02</exposure_time><response_gamma>1.8</response_gamma>"
-					  : "");
+		const std::string tags = rollingShutter + (exposure ? "<exposure_time>0.02</exposure_time>"
+															  "<vignetting_v1>-0.3</vignetting_v1>"
+															  "<vignetting_v2>0.05</vignetting_v2>"
+															  "<response_gamma>1.8</response_gamma>"
+															: "");
 		const std::string outRgb = tempPath("mono_motion_rgb.rawlog");
 		const std::string outGray = tempPath("mono_motion_gray.rawlog");
 		EXPECT_TRUE(runWithTags(tags, "", traj, outRgb, args));
@@ -1381,10 +1492,11 @@ void test_grayscale_motion()
 		const auto rgb = loadImages(outRgb);
 		const auto gray = loadImages(outGray);
 		EXPECT_GT(rgb.size(), 5U);
-		const int err = maxLumaError(rgb, gray, gamma);
-		EXPECT_TRUE(err >= 0 && err <= 1);
-		std::cout << "Gray images, rolling shutter" << (exposure ? " and exposure" : "")
-				  << ": luminance max error " << err << " levels in " << gray.size() << " frames\n";
+		// With an exposure, RGB images are formed on the CPU too: their levels
+		// are rounded from the irradiance.
+		checkLuma(
+			lumaError(rgb, gray, gamma), !exposure,
+			exposure ? "rolling shutter, exposure, vignetting and gamma" : "rolling shutter");
 		removeOutputs(outRgb);
 		removeOutputs(outGray);
 	}

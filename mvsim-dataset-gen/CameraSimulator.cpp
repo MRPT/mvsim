@@ -23,12 +23,31 @@
 #include <cstring>
 #include <limits>
 
+#ifdef MVSIM_HAS_TBB
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
+#endif
+
 #include "TimeUtils.h"
 
 using namespace mvsim_dataset_gen;
 
 namespace
 {
+/** Calls `rows(r0, r1)` on blocks of the rows [begin, end), in parallel if
+ * TBB is available. Rows must be independent. */
+template <typename Rows>
+void forEachRowBlock(int begin, int end, const Rows& rows)
+{
+#ifdef MVSIM_HAS_TBB
+	tbb::parallel_for(
+		tbb::blocked_range<int>(begin, end),
+		[&rows](const tbb::blocked_range<int>& r) { rows(r.begin(), r.end()); });
+#else
+	rows(begin, end);
+#endif
+}
+
 /** The depth camera frame looks along +X, its optical frame along +Z. */
 mrpt::poses::CPose3D depthOpticalRot()
 {
@@ -249,15 +268,20 @@ void renderRgbExposed(
 			ASSERT_(
 				static_cast<int>(img.getWidth()) == W && static_cast<int>(img.getHeight()) == H &&
 				img.channels() == 3);
-			for (int i = row0; i < row1; i++)
-			{
-				const uint8_t* src = img.ptrLine<uint8_t>(i);
-				float* dst = &irradiance[static_cast<size_t>(i) * W * 3];
-				for (int j = 0; j < 3 * W; j++)
+			forEachRowBlock(
+				row0, row1,
+				[&](int i0, int i1)
 				{
-					dst[j] += w * linear[src[j]];
-				}
-			}
+					for (int i = i0; i < i1; i++)
+					{
+						const uint8_t* src = img.ptrLine<uint8_t>(i);
+						float* dst = &irradiance[static_cast<size_t>(i) * W * 3];
+						for (int j = 0; j < 3 * W; j++)
+						{
+							dst[j] += w * linear[src[j]];
+						}
+					}
+				});
 		}
 	};
 
@@ -486,30 +510,38 @@ void ImageFormation::form(
 	out = mrpt::img::CImage(width_, height_, grayscale_ ? mrpt::img::CH_GRAY : mrpt::img::CH_RGB);
 	const auto& gauss = gaussianTable();
 	const uint64_t frameKey = mix64(seed_ ^ mix64(frame));
-	for (int v = 0; v < height_; v++)
-	{
-		uint8_t* row = out.ptrLine<uint8_t>(v);
-		for (int u = 0; u < width_; u++)
+	// Each pixel depends on its own irradiance and hash only:
+	forEachRowBlock(
+		0, height_,
+		[&](int v0, int v1)
 		{
-			const size_t i = static_cast<size_t>(v) * width_ + u;
-			const float* rgb = &irradiance[3 * i];
-			const double gain = gains_.empty() ? 1.0 : gains_[i];
-			// One hash per pixel, 16 bits per channel:
-			const uint64_t h = noiseStd_ > 0 ? mix64(frameKey + i) : 0;
-			for (int c = 0; c < nCh; c++)
+			for (int v = v0; v < v1; v++)
 			{
-				// Gray: the luminance of the linear irradiance (Rec. 709).
-				const double e =
-					grayscale_ ? 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] : rgb[c];
-				double x = response(gain * e);
-				if (noiseStd_ > 0)
+				uint8_t* row = out.ptrLine<uint8_t>(v);
+				for (int u = 0; u < width_; u++)
 				{
-					x += noiseStd_ * gauss[(h >> (16 * c)) & 0xffff];
+					const size_t i = static_cast<size_t>(v) * width_ + u;
+					const float* rgb = &irradiance[3 * i];
+					const double gain = gains_.empty() ? 1.0 : gains_[i];
+					// One hash per pixel, 16 bits per channel:
+					const uint64_t h = noiseStd_ > 0 ? mix64(frameKey + i) : 0;
+					for (int c = 0; c < nCh; c++)
+					{
+						// Gray: the luminance of the linear irradiance (Rec. 709).
+						const double e = grayscale_
+											 ? 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+											 : rgb[c];
+						double x = response(gain * e);
+						if (noiseStd_ > 0)
+						{
+							x += noiseStd_ * gauss[(h >> (16 * c)) & 0xffff];
+						}
+						row[nCh * u + c] =
+							static_cast<uint8_t>(std::clamp(std::round(x), 0.0, 255.0));
+					}
 				}
-				row[nCh * u + c] = static_cast<uint8_t>(std::clamp(std::round(x), 0.0, 255.0));
 			}
-		}
-	}
+		});
 }
 
 // ---------------------------------------------------------------------------
@@ -800,31 +832,27 @@ size_t CubeFisheyeRenderer::facePixels() const
 	return n;
 }
 
-double CubeFisheyeRenderer::sampleFace(const Sample& s, int c) const
+std::array<double, 3> CubeFisheyeRenderer::sampleFace(const Sample& s, bool linear) const
 {
 	const auto& img = faces_[s.face].image;
 	const int x0 = static_cast<int>(s.x);
 	const int y0 = static_cast<int>(s.y);
 	const double ax = s.x - x0;
 	const double ay = s.y - y0;
-	const uint8_t* r0 = img.ptrLine<uint8_t>(y0) + 3 * x0;
-	const uint8_t* r1 = img.ptrLine<uint8_t>(y0 + 1) + 3 * x0;
-	return (1 - ay) * ((1 - ax) * r0[c] + ax * r0[c + 3]) +
-		   ay * ((1 - ax) * r1[c] + ax * r1[c + 3]);
-}
-
-double CubeFisheyeRenderer::sampleFaceLinear(const Sample& s, int c) const
-{
-	const auto& img = faces_[s.face].image;
-	const int x0 = static_cast<int>(s.x);
-	const int y0 = static_cast<int>(s.y);
-	const double ax = s.x - x0;
-	const double ay = s.y - y0;
+	const double bx = 1 - ax;
+	const double by = 1 - ay;
 	const uint8_t* r0 = img.ptrLine<uint8_t>(y0) + 3 * x0;
 	const uint8_t* r1 = img.ptrLine<uint8_t>(y0 + 1) + 3 * x0;
 	const auto& lin = srgbToLinear();
-	return (1 - ay) * ((1 - ax) * lin[r0[c]] + ax * lin[r0[c + 3]]) +
-		   ay * ((1 - ax) * lin[r1[c]] + ax * lin[r1[c + 3]]);
+	const auto value = [&](uint8_t level)
+	{ return linear ? static_cast<double>(lin[level]) : static_cast<double>(level); };
+	std::array<double, 3> out{};
+	for (int c = 0; c < 3; c++)
+	{
+		out[c] = by * (bx * value(r0[c]) + ax * value(r0[c + 3])) +
+				 ay * (bx * value(r1[c]) + ax * value(r1[c + 3]));
+	}
+	return out;
 }
 
 void CubeFisheyeRenderer::render(
@@ -863,17 +891,24 @@ void CubeFisheyeRenderer::render(
 		for (int k = 0; k < plan.renders; k++)
 		{
 			renderFaces(exposureSampleTime(model_, tEpochSeconds, k, plan.renders));
-			for (size_t i = 0; i < lut_.size(); i++)
-			{
-				if (lut_[i].face < 0)
+			forEachRowBlock(
+				0, H,
+				[&](int v0, int v1)
 				{
-					continue;
-				}
-				for (int c = 0; c < 3; c++)
-				{
-					irradiance_[3 * i + c] += w * static_cast<float>(sampleFaceLinear(lut_[i], c));
-				}
-			}
+					const size_t end = static_cast<size_t>(v1) * W;
+					for (size_t i = static_cast<size_t>(v0) * W; i < end; i++)
+					{
+						if (lut_[i].face < 0)
+						{
+							continue;
+						}
+						const auto e = sampleFace(lut_[i], true);
+						for (int c = 0; c < 3; c++)
+						{
+							irradiance_[3 * i + c] += w * static_cast<float>(e[c]);
+						}
+					}
+				});
 		}
 		formation_->form(irradiance_, frames_++, out);
 		const size_t nCh = out.channels();
@@ -902,14 +937,15 @@ void CubeFisheyeRenderer::render(
 		for (int u = 0; u < W; u++)
 		{
 			const auto& s = lut_[static_cast<size_t>(v) * W + u];
+			const auto rgb = s.face >= 0 ? sampleFace(s, false) : std::array<double, 3>{};
 			for (int c = 0; c < 3; c++)
 			{
-				const double rgb = s.face >= 0 ? sampleFace(s, c) : 0.0;
 				const double n = noiseStd > 0 ? noiseStd * noise(rng_) : 0.0;
 				// Outside the image circle: black, without noise.
 				row[3 * u + c] =
-					s.face < 0 ? 0
-							   : static_cast<uint8_t>(std::clamp(std::round(rgb + n), 0.0, 255.0));
+					s.face < 0
+						? 0
+						: static_cast<uint8_t>(std::clamp(std::round(rgb[c] + n), 0.0, 255.0));
 			}
 		}
 	}

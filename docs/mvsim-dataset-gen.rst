@@ -191,13 +191,13 @@ and the depth errors.
   center of pixel (u, v) is at image coordinates (u, v).
 - Depths are along the optical axis, computed in double precision from the
   depth buffer.
-- **Rolling shutter** (optional, RGB): ``rolling_shutter_line_time`` is the
-  time between the exposures of consecutive rows [s] (``rgb_`` prefix in
-  ``rgbd_camera``). Row ``i`` of a frame stamped ``t`` is exposed at
-  ``t + i * line_time``. The image is rendered as
-  ``rolling_shutter_bands`` (default 8) bands of rows, each from the pose at
-  the time of its middle row: an approximation whose error is half a band's
-  readout time.
+- **Rolling shutter** (optional, RGB and gray images):
+  ``rolling_shutter_line_time`` is the time between the exposures of
+  consecutive rows [s] (``rgb_`` prefix in ``rgbd_camera``). Row ``i`` of a
+  frame stamped ``t`` is exposed at ``t + i * line_time``. The image is
+  rendered as ``rolling_shutter_bands`` (default 8) bands of rows, each from
+  the pose at the time of its middle row: an approximation whose error is
+  half a band's readout time.
 - **Fisheye lenses** (``camera`` sensors with ``kannala_brandt``
   distortion): any field of view, also 180 deg and more. The scene is
   rendered as up to six 90 deg pinhole views (the faces of a cube centered
@@ -242,9 +242,9 @@ and the depth errors.
 
 Images are written next to the rawlog, in ``<output name>_Images/`` (the
 images directory MRPT looks for), and referenced from the observations by
-file name: RGB and gray images as PNG (``<label>_<index>.png``), depth images in
-MRPT's external range image format (``<label>_<index>_depth.bin``: a
-zstd-compressed matrix of ``uint16`` depths in units of
+file name: RGB and gray images as PNG (``<label>_<index>.png``), depth
+images in MRPT's external range image format (``<label>_<index>_depth.bin``:
+a zstd-compressed matrix of ``uint16`` depths in units of
 ``depth_resolution``, 0 for no return; ``CObservation3DRangeScan::load()``
 reads it). ``camera`` sensors give ``CObservationImage``, depth cameras
 ``CObservation3DRangeScan``. PNG files are encoded by ``--image-threads``
@@ -277,10 +277,10 @@ sigma to zero, for generating an ideal ground-truth dataset: it also removes
 the LiDAR per-beam errors, the IMU constant bias, scale factors and
 misalignment, the GNSS correlated error and event offsets (GNSS fix types,
 reported covariances and outages stay), and the camera exposure, vignetting
-and response (gray cameras stay gray). ``--noise-scale k`` scales every sigma instead, and the GNSS
-correlated error and event offsets, but not the IMU deterministic errors, nor
-the GNSS reported covariance and HDOP (they keep the XML sigmas), nor the
-camera image formation (also with ``k = 0``).
+and response (gray cameras stay gray). ``--noise-scale k`` scales every
+sigma instead, and the GNSS correlated error and event offsets, but not the
+IMU deterministic errors, nor the GNSS reported covariance and HDOP (they
+keep the XML sigmas), nor the camera image formation (also with ``k = 0``).
 ``--seed`` fixes the RNG seed; the same seed always produces a
 byte-identical ``.rawlog``.
 

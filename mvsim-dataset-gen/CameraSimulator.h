@@ -119,7 +119,8 @@ struct CameraImageModel
  * pixel noise: a standard normal draw per pixel and channel, a deterministic
  * function of the seed, frame and pixel (one splitmix64 hash per pixel, 16
  * bits per channel; gray images use the lowest 16 bits, those of the red
- * channel of RGB images). */
+ * channel of RGB images). Rows are formed in parallel (TBB), with the same
+ * result. */
 class ImageFormation
 {
    public:
@@ -192,11 +193,9 @@ class CubeFisheyeRenderer
 		double y = 0;
 	};
 
-	/** Bilinear sample of channel `c` of a face image at `s`. */
-	double sampleFace(const Sample& s, int c) const;
-
-	/** The same, from the linear irradiance of the face images. */
-	double sampleFaceLinear(const Sample& s, int c) const;
+	/** Bilinear samples of the three channels of a face image at `s`: of its
+	 * sRGB levels or, if `linear`, of their linear irradiance. */
+	std::array<double, 3> sampleFace(const Sample& s, bool linear) const;
 
 	CameraImageModel model_;
 	std::vector<Face> faces_;

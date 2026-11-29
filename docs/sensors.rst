@@ -335,7 +335,7 @@ encoded by the camera response, and the pixel noise is added last.
   the noise std is ``image_noise_std`` (converting RGB images to gray would
   average the noise of the channels). It works with the rolling shutter,
   the exposure and fisheye lenses. The interactive simulator renders RGB
-  images instead, and warns once per camera.
+  images instead, with a warning when it creates the camera renderer.
 
 ----
 
