@@ -256,6 +256,47 @@ void writeImu(std::ostream& o, const ImuGroundTruth& imu)
 	}
 }
 
+/** The <event> tags of a GNSS sensor, each with the fields it sets only. */
+void writeGnssEvents(std::ostream& o, const GnssGroundTruth& g, double tStart)
+{
+	o << "      # The <event> tags, applied in their order to the sky visibility level\n"
+		 "      # of each epoch: the fields they set replace those of the level, the\n"
+		 "      # injected ENU errors [m] add up, an outage is an outage. epochs_file\n"
+		 "      # has the quality and errors in effect at each epoch.\n";
+	const auto& events = g.sensor->events();
+	o << "      events:" << (events.empty() ? " []" : "") << "\n";
+	for (const auto& ev : events)
+	{
+		o << "        - {t_start: " << num(tStart + ev.start)
+		  << ", t_end: " << num(tStart + ev.end);
+		if (ev.outage)
+		{
+			o << ", outage: true}\n";
+			continue;
+		}
+		if (ev.fix_type)
+		{
+			o << ", quality: " << mvsim::GNSS::fixTypeName(*ev.fix_type);
+		}
+		const auto writeIfSet = [&o](const char* key, const std::optional<double>& v)
+		{
+			if (v)
+			{
+				o << ", " << key << ": " << num(*v);
+			}
+		};
+		writeIfSet("horizontal_std", ev.horizontal_std_noise);
+		writeIfSet("vertical_std", ev.vertical_std_noise);
+		writeIfSet("correlated_horizontal_std", ev.correlated_horizontal_std);
+		writeIfSet("correlated_vertical_std", ev.correlated_vertical_std);
+		if (ev.offset != mrpt::math::TPoint3D(0, 0, 0))
+		{
+			o << ", injected_error_m: " << vec3(ev.offset * g.noiseScale);
+		}
+		o << "}\n";
+	}
+}
+
 void writeGnss(std::ostream& o, const GnssGroundTruth& g, double tStart)
 {
 	const mvsim::GNSS& s = *g.sensor;
@@ -266,8 +307,45 @@ void writeGnss(std::ostream& o, const GnssGroundTruth& g, double tStart)
 	o << "      horizontal_std: " << num(s.horizontalStdNoise()) << "\n";
 	o << "      vertical_std: " << num(s.verticalStdNoise()) << "\n";
 	o << "      noise_scale: " << num(g.noiseScale) << "\n";
-	o << "      # Intervals [t_start, t_end) whose quality, reported sigmas or injected\n"
-		 "      # ENU error [m] (with rtk_fixed, a false fix) differ from the above: the\n"
+	o << "      # First-order Gauss-Markov error per ENU axis, added to the white noise\n"
+		 "      # (stationary sigmas [m]; 0: none). Reported sigmas: of both errors.\n";
+	o << "      correlated_error: {horizontal_std: " << num(s.correlatedHorizontalStd())
+	  << ", vertical_std: " << num(s.correlatedVerticalStd())
+	  << ", time_constant_s: " << num(s.correlatedTimeConstant()) << "}\n";
+	const auto& sky = s.skyVisibility();
+	if (!sky.enabled)
+	{
+		o << "      sky_visibility: {enabled: false}\n";
+	}
+	else
+	{
+		o << "      sky_visibility:\n";
+		o << "        enabled: true\n";
+		o << "        elevation_mask_deg: " << num(sky.elevation_mask_deg) << "\n";
+		o << "        rays: " << sky.rays << "\n";
+		o << "        max_range_m: " << num(sky.max_range) << "\n";
+		o << "        # The first level whose min_fraction the visible sky fraction\n"
+			 "        # meets replaces the values above (below all of them: outage).\n";
+		o << "        levels:\n";
+		for (const auto& level : sky.levels)
+		{
+			const auto q = s.skyVisibilityQuality(level.min_fraction);
+			o << "          - {min_fraction: " << num(level.min_fraction)
+			  << ", quality: " << mvsim::GNSS::fixTypeName(q.fix_type)
+			  << ", horizontal_std: " << num(q.horizontal_std_noise)
+			  << ", vertical_std: " << num(q.vertical_std_noise)
+			  << ", correlated_horizontal_std: " << num(q.correlated_horizontal_std)
+			  << ", correlated_vertical_std: " << num(q.correlated_vertical_std) << "}\n";
+		}
+	}
+	o << "      epochs_file: " << str(g.epochsFile) << "\n";
+	if (sky.enabled)
+	{
+		writeGnssEvents(o, g, tStart);
+		return;
+	}
+	o << "      # Intervals [t_start, t_end) whose quality, sigmas or injected ENU error\n"
+		 "      # [m] (with rtk_fixed, a false fix) differ from the nominal ones: the\n"
 		 "      # values in effect, from all the <event> tags covering them.\n";
 
 	// The quality is constant between consecutive event boundaries:
@@ -311,6 +389,8 @@ void writeGnss(std::ostream& o, const GnssGroundTruth& g, double tStart)
 		  << (e.q.outage ? std::string("outage") : mvsim::GNSS::fixTypeName(e.q.fix_type))
 		  << ", horizontal_std: " << num(e.q.horizontal_std_noise)
 		  << ", vertical_std: " << num(e.q.vertical_std_noise)
+		  << ", correlated_horizontal_std: " << num(e.q.correlated_horizontal_std)
+		  << ", correlated_vertical_std: " << num(e.q.correlated_vertical_std)
 		  << ", injected_error_m: " << vec3(e.q.offset * g.noiseScale) << "}\n";
 	}
 }

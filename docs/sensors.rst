@@ -718,6 +718,8 @@ attributes but ``start``/``end`` are optional):
     <event start="30" end="35" outage="true" />
     <!-- Data without a valid fix: -->
     <event start="40" end="45" fix_type="no_fix" />
+    <!-- Larger time-correlated error (see below): -->
+    <event start="45" end="50" correlated_horizontal_std="3.0" correlated_vertical_std="5.0" />
     <!-- Position jump (East, North, Up offset, in meters): -->
     <event start="50" end="60" offset="2.0 -1.0 0" />
 
@@ -726,6 +728,33 @@ An event with only an ``offset`` keeps the fix type and the reported covariance:
 
 Outages can also be defined by world regions, with the ``gps_no_coverage`` property of
 property regions.
+
+Real GNSS errors are correlated in time (atmosphere, multipath, ephemeris), so averaging
+many readings does not remove them as it does with white noise. On top of the white noise, a
+time-correlated error can be enabled: a first-order Gauss-Markov process per ENU axis, with
+stationary standard deviations ``correlated_horizontal_std`` and ``correlated_vertical_std``
+[m] (0 by default: disabled) and time constant ``correlated_time_constant`` :math:`\tau` [s]
+(default 60). It is exact for any time :math:`\Delta t` between readings: on each axis,
+
+.. math::
+
+   e_k = \sigma \, z_k, \qquad z_{k+1} = \phi \, z_k + \sqrt{1 - \phi^2} \, w_k, \qquad
+   \phi = e^{-\Delta t / \tau}
+
+with :math:`z_0` and :math:`w_k` standard normal (it starts from its stationary distribution).
+The sensor keeps :math:`z` between readings, and :math:`\sigma` is the one in effect at each
+reading, so events that change it (``correlated_horizontal_std``, ``correlated_vertical_std``
+attributes) scale the error at once. The reported covariance is that of the white plus the
+correlated error.
+
+.. code-block:: xml
+
+    <correlated_horizontal_std>1.0</correlated_horizontal_std>
+    <correlated_vertical_std>2.0</correlated_vertical_std>
+    <correlated_time_constant>60</correlated_time_constant>
+
+A ``<sky_visibility>`` tag (quality from the visible fraction of the sky, by ray casting) is
+only used by :doc:`mvsim-dataset-gen`; the interactive simulator ignores it.
 
 .. dropdown:: All parameters available in gnss.sensor.xml
 
