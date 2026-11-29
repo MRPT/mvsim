@@ -24,6 +24,11 @@ using namespace rapidxml;
 using namespace mvsim;
 using namespace std;
 
+namespace
+{
+mrpt::math::TPoint3Df withZ(const mrpt::math::TPoint2Df& p, float z) { return {p.x, p.y, z}; }
+}  // namespace
+
 VerticalPlane::VerticalPlane(World* parent, const rapidxml::xml_node<char>* root)
 	: WorldElementBase(parent)
 {
@@ -346,7 +351,7 @@ void VerticalPlane::createVisualRepresentation(
 	const auto dir = v01.unitarize();
 	const mrpt::math::TPoint2Df normal = {-dir.y, dir.x};
 
-	// Calculate inner and outer wall surfaces
+	// Offsets to the faces on the left (inner) and right (outer) of p0->p1:
 	const auto w_inner = normal * (thickness_ * 0.5f);
 	const auto w_outer = normal * (-thickness_ * 0.5f);
 
@@ -365,18 +370,17 @@ void VerticalPlane::createVisualRepresentation(
 	gl_plane_text_->enableTextureLinearInterpolation(true);
 	gl_plane_text_->enableLight(enableShadows_);
 
-	// Render both front and back faces
-	renderWallFace(p0, p1, w_inner, true, has_texture ? &texture : nullptr);
-	renderWallFace(p0, p1, w_outer, false, has_texture ? &texture : nullptr);
+	// Render both faces
+	renderWallFace(p0, p1, w_inner, true, has_texture);
+	renderWallFace(p0, p1, w_outer, false, has_texture);
 
 	// Render edges (top, bottom, and sides) if wall has visible thickness
 	if (thickness_ > 0.05f)	 // Only render edges for walls thicker than 5cm
 	{
-		renderWallEdges(p0, p1, w_inner, w_outer, has_texture ? &texture : nullptr);
+		renderWallEdges(p0, p1, w_inner, w_outer, has_texture);
 
 		// Render reveals around door and window openings
-		renderOpeningReveals(
-			p0, p1, dir, w_inner, w_outer, wall_length, has_texture ? &texture : nullptr);
+		renderOpeningReveals(p0, dir, w_inner, w_outer, wall_length, has_texture);
 	}
 
 	if (has_texture)
@@ -397,10 +401,43 @@ void VerticalPlane::createVisualRepresentation(
 	insertIntoScene(physical->get(), glGroup_);
 }
 
+void VerticalPlane::addFaceQuad(
+	const std::array<mrpt::math::TPoint3Df, 4>& corners, float right0, float right1, float up0,
+	float up1, bool has_texture)
+{
+	// Texture coordinates are needed even without a texture: equal UVs at
+	// all vertices make the shading tangents degenerate (black faces).
+	// The first image row is at v=0, so v decreases upwards:
+	const auto uv = [this](float right, float up)
+	{
+		return mrpt::math::TPoint2Df(
+			static_cast<float>(right / textureSizeX_), static_cast<float>(-up / textureSizeY_));
+	};
+	const std::array<mrpt::math::TPoint2Df, 4> uvs = {
+		uv(right0, up0), uv(right1, up0), uv(right1, up1), uv(right0, up1)};
+
+	// Two triangles, counterclockwise seen from outside:
+	const std::array<std::array<int, 3>, 2> order = {{{0, 1, 2}, {0, 2, 3}}};
+	for (const auto& tri : order)
+	{
+		mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
+		for (int i = 0; i < 3; i++)
+		{
+			t.vertices[i].xyzrgba.pt = corners[tri[i]];
+			t.vertices[i].uv = uvs[tri[i]];
+		}
+		if (!has_texture)
+		{
+			t.setColor(color_);
+		}
+		t.computeNormals();
+		gl_plane_text_->insertTriangle(t);
+	}
+}
+
 void VerticalPlane::renderWallFace(
 	const mrpt::math::TPoint2Df& p0, const mrpt::math::TPoint2Df& p1,
-	const mrpt::math::TPoint2Df& normal_offset, bool is_front_face,
-	const mrpt::img::CImage* texture)
+	const mrpt::math::TPoint2Df& normal_offset, bool is_left_face, bool has_texture)
 {
 	using namespace mrpt::math;
 
@@ -484,61 +521,38 @@ void VerticalPlane::renderWallFace(
 		segments = new_segments;
 	}
 
-	// Create visual geometry for each segment
+	// Create visual geometry for each segment. The texture starts at the
+	// bottom-left corner of the face seen from outside: (x1,y1) for the left
+	// face of p0->p1, (x0,y0) for the right one.
 	for (const auto& seg : segments)
 	{
-		const auto seg_p0_2d = p0 + TPoint2Df(dir.x, dir.y) * seg.pos_start + normal_offset;
-		const auto seg_p1_2d = p0 + TPoint2Df(dir.x, dir.y) * seg.pos_end + normal_offset;
+		const auto a = p0 + dir * seg.pos_start + normal_offset;
+		const auto b = p0 + dir * seg.pos_end + normal_offset;
+		const TPoint3Df a0(a.x, a.y, seg.z_start);
+		const TPoint3Df b0(b.x, b.y, seg.z_start);
+		const TPoint3Df b1(b.x, b.y, seg.z_end);
+		const TPoint3Df a1(a.x, a.y, seg.z_end);
+		const float up0 = seg.z_start - z_;
+		const float up1 = seg.z_end - z_;
 
-		// Texture coordinates are needed even without a texture: equal UVs at
-		// all vertices make the shading tangents degenerate (black faces).
-		const float u_min = seg.pos_start / textureSizeX_;
-		const float u_max = seg.pos_end / textureSizeX_;
-		const float v_min = seg.z_start / textureSizeY_;
-		const float v_max = seg.z_end / textureSizeY_;
-
-		// Corners: (start, bottom), (end, bottom), (end, top), (start, top)
-		const std::array<TPoint3Df, 4> pts = {
-			TPoint3Df(seg_p0_2d.x, seg_p0_2d.y, seg.z_start),
-			TPoint3Df(seg_p1_2d.x, seg_p1_2d.y, seg.z_start),
-			TPoint3Df(seg_p1_2d.x, seg_p1_2d.y, seg.z_end),
-			TPoint3Df(seg_p0_2d.x, seg_p0_2d.y, seg.z_end)};
-		const std::array<TPoint2Df, 4> uvs = {
-			TPoint2Df(u_min, v_min), TPoint2Df(u_max, v_min), TPoint2Df(u_max, v_max),
-			TPoint2Df(u_min, v_max)};
-
-		// Two triangles per segment, wound towards the face normal:
-		const std::array<std::array<int, 3>, 2> front_order = {{{0, 1, 2}, {0, 2, 3}}};
-		const std::array<std::array<int, 3>, 2> back_order = {{{0, 2, 1}, {0, 3, 2}}};
-		const auto& order = is_front_face ? front_order : back_order;
-
-		for (const auto& tri : order)
+		if (is_left_face)
 		{
-			mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-			for (int i = 0; i < 3; i++)
-			{
-				t.vertices[i].xyzrgba.pt = pts[tri[i]];
-				t.vertices[i].uv = uvs[tri[i]];
-				if (!texture)
-				{
-					t.vertices[i].setColor(color_);
-				}
-			}
-			t.computeNormals();
-			gl_plane_text_->insertTriangle(t);
+			addFaceQuad(
+				{b0, a0, a1, b1}, wall_length - seg.pos_end, wall_length - seg.pos_start, up0, up1,
+				has_texture);
+		}
+		else
+		{
+			addFaceQuad({a0, b0, b1, a1}, seg.pos_start, seg.pos_end, up0, up1, has_texture);
 		}
 	}
 }
 
 void VerticalPlane::renderWallEdges(
 	const mrpt::math::TPoint2Df& p0, const mrpt::math::TPoint2Df& p1,
-	const mrpt::math::TPoint2Df& w_inner, const mrpt::math::TPoint2Df& w_outer,
-	const mrpt::img::CImage* texture)
+	const mrpt::math::TPoint2Df& w_inner, const mrpt::math::TPoint2Df& w_outer, bool has_texture)
 {
-	using namespace mrpt::math;
-
-	const auto v01 = p1 - p0;
-	const float wall_length = v01.norm();
+	const float wall_length = (p1 - p0).norm();
 
 	// Points at corners of the wall
 	const auto p0_inner = p0 + w_inner;
@@ -546,126 +560,39 @@ void VerticalPlane::renderWallEdges(
 	const auto p1_inner = p1 + w_inner;
 	const auto p1_outer = p1 + w_outer;
 
-	// Helper lambda to add a quad (2 triangles)
-	auto addQuad = [this, texture](
-					   const TPoint3Df& v0, const TPoint3Df& v1, const TPoint3Df& v2,
-					   const TPoint3Df& v3, float u0, float v0_uv, float u1, float v1_uv)
-	{
-		// Triangle 1
-		{
-			mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-			t.vertices[0].xyzrgba.pt = v0;
-			t.vertices[1].xyzrgba.pt = v1;
-			t.vertices[2].xyzrgba.pt = v2;
+	const float z0 = z_;
+	const float z1 = z_ + height_;
 
-			t.vertices[0].uv = {u0, v0_uv};
-			t.vertices[1].uv = {u1, v0_uv};
-			t.vertices[2].uv = {u1, v1_uv};
-			if (!texture)
-			{
-				t.setColor(color_);
-			}
-
-			t.computeNormals();
-			gl_plane_text_->insertTriangle(t);
-		}
-
-		// Triangle 2
-		{
-			mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-			t.vertices[0].xyzrgba.pt = v0;
-			t.vertices[1].xyzrgba.pt = v2;
-			t.vertices[2].xyzrgba.pt = v3;
-
-			t.vertices[0].uv = {u0, v0_uv};
-			t.vertices[1].uv = {u1, v1_uv};
-			t.vertices[2].uv = {u0, v1_uv};
-			if (!texture)
-			{
-				t.setColor(color_);
-			}
-
-			t.computeNormals();
-			gl_plane_text_->insertTriangle(t);
-		}
-	};
+	// Corners as seen from outside: bottom-left first, counterclockwise. The
+	// top and bottom run from p0 to p1, with the image top towards the
+	// inner (top) or outer (bottom) side.
 
 	// Top edge (horizontal surface at top of wall)
-	addQuad(
-		{p0_inner.x, p0_inner.y, z_ + height_}, {p1_inner.x, p1_inner.y, z_ + height_},
-		{p1_outer.x, p1_outer.y, z_ + height_}, {p0_outer.x, p0_outer.y, z_ + height_}, 0.0f, 0.0f,
-		wall_length / textureSizeX_, thickness_ / textureSizeY_);
+	addFaceQuad(
+		{withZ(p0_outer, z1), withZ(p1_outer, z1), withZ(p1_inner, z1), withZ(p0_inner, z1)}, 0,
+		wall_length, 0, thickness_, has_texture);
 
 	// Bottom edge (horizontal surface at bottom of wall)
-	addQuad(
-		{p0_outer.x, p0_outer.y, z_}, {p1_outer.x, p1_outer.y, z_}, {p1_inner.x, p1_inner.y, z_},
-		{p0_inner.x, p0_inner.y, z_}, 0.0f, 0.0f, wall_length / textureSizeX_,
-		thickness_ / textureSizeY_);
+	addFaceQuad(
+		{withZ(p0_inner, z0), withZ(p1_inner, z0), withZ(p1_outer, z0), withZ(p0_outer, z0)}, 0,
+		wall_length, 0, thickness_, has_texture);
 
-	// Left edge (vertical surface at start of wall)
-	addQuad(
-		{p0_outer.x, p0_outer.y, z_}, {p0_inner.x, p0_inner.y, z_},
-		{p0_inner.x, p0_inner.y, z_ + height_}, {p0_outer.x, p0_outer.y, z_ + height_}, 0.0f, 0.0f,
-		thickness_ / textureSizeX_, height_ / textureSizeY_);
+	// Start edge (vertical surface at p0)
+	addFaceQuad(
+		{withZ(p0_inner, z0), withZ(p0_outer, z0), withZ(p0_outer, z1), withZ(p0_inner, z1)}, 0,
+		thickness_, 0, height_, has_texture);
 
-	// Right edge (vertical surface at end of wall)
-	addQuad(
-		{p1_inner.x, p1_inner.y, z_}, {p1_outer.x, p1_outer.y, z_},
-		{p1_outer.x, p1_outer.y, z_ + height_}, {p1_inner.x, p1_inner.y, z_ + height_}, 0.0f, 0.0f,
-		thickness_ / textureSizeX_, height_ / textureSizeY_);
+	// End edge (vertical surface at p1)
+	addFaceQuad(
+		{withZ(p1_outer, z0), withZ(p1_inner, z0), withZ(p1_inner, z1), withZ(p1_outer, z1)}, 0,
+		thickness_, 0, height_, has_texture);
 }
 
 void VerticalPlane::renderOpeningReveals(
-	const mrpt::math::TPoint2Df& p0, [[maybe_unused]] const mrpt::math::TPoint2Df& p1,
-	const mrpt::math::TPoint2Df& dir, const mrpt::math::TPoint2Df& w_inner,
-	const mrpt::math::TPoint2Df& w_outer, float wall_length, const mrpt::img::CImage* texture)
+	const mrpt::math::TPoint2Df& p0, const mrpt::math::TPoint2Df& dir,
+	const mrpt::math::TPoint2Df& w_inner, const mrpt::math::TPoint2Df& w_outer, float wall_length,
+	bool has_texture)
 {
-	using namespace mrpt::math;
-
-	// Helper lambda to add a quad (2 triangles)
-	auto addQuad = [this, texture](
-					   const TPoint3Df& v0, const TPoint3Df& v1, const TPoint3Df& v2,
-					   const TPoint3Df& v3, float u0, float v0_uv, float u1, float v1_uv)
-	{
-		// Triangle 1
-		{
-			mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-			t.vertices[0].xyzrgba.pt = v0;
-			t.vertices[1].xyzrgba.pt = v1;
-			t.vertices[2].xyzrgba.pt = v2;
-
-			t.vertices[0].uv = {u0, v0_uv};
-			t.vertices[1].uv = {u1, v0_uv};
-			t.vertices[2].uv = {u1, v1_uv};
-			if (!texture)
-			{
-				t.setColor(color_);
-			}
-
-			t.computeNormals();
-			gl_plane_text_->insertTriangle(t);
-		}
-
-		// Triangle 2
-		{
-			mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-			t.vertices[0].xyzrgba.pt = v0;
-			t.vertices[1].xyzrgba.pt = v2;
-			t.vertices[2].xyzrgba.pt = v3;
-
-			t.vertices[0].uv = {u0, v0_uv};
-			t.vertices[1].uv = {u1, v1_uv};
-			t.vertices[2].uv = {u0, v1_uv};
-			if (!texture)
-			{
-				t.setColor(color_);
-			}
-
-			t.computeNormals();
-			gl_plane_text_->insertTriangle(t);
-		}
-	};
-
 	// Render reveals for each opening
 	for (const auto& opening : openings_)
 	{
@@ -687,37 +614,32 @@ void VerticalPlane::renderOpeningReveals(
 		const float z_top = opening.z_max;
 		const float opening_height = z_top - z_bottom;
 
+		// Corners as seen from inside the opening: bottom-left first,
+		// counterclockwise. The top and bottom reveals run along p0->p1.
+
 		// 1. LEFT REVEAL (vertical surface at left edge of opening)
-		addQuad(
-			{opening_p0_outer.x, opening_p0_outer.y, z_bottom},
-			{opening_p0_inner.x, opening_p0_inner.y, z_bottom},
-			{opening_p0_inner.x, opening_p0_inner.y, z_top},
-			{opening_p0_outer.x, opening_p0_outer.y, z_top}, 0.0f, 0.0f, thickness_ / textureSizeX_,
-			opening_height / textureSizeY_);
+		addFaceQuad(
+			{withZ(opening_p0_outer, z_bottom), withZ(opening_p0_inner, z_bottom),
+			 withZ(opening_p0_inner, z_top), withZ(opening_p0_outer, z_top)},
+			0, thickness_, 0, opening_height, has_texture);
 
 		// 2. RIGHT REVEAL (vertical surface at right edge of opening)
-		addQuad(
-			{opening_p1_inner.x, opening_p1_inner.y, z_bottom},
-			{opening_p1_outer.x, opening_p1_outer.y, z_bottom},
-			{opening_p1_outer.x, opening_p1_outer.y, z_top},
-			{opening_p1_inner.x, opening_p1_inner.y, z_top}, 0.0f, 0.0f, thickness_ / textureSizeX_,
-			opening_height / textureSizeY_);
+		addFaceQuad(
+			{withZ(opening_p1_inner, z_bottom), withZ(opening_p1_outer, z_bottom),
+			 withZ(opening_p1_outer, z_top), withZ(opening_p1_inner, z_top)},
+			0, thickness_, 0, opening_height, has_texture);
 
-		// 3. TOP REVEAL (horizontal surface at top of opening)
-		addQuad(
-			{opening_p0_inner.x, opening_p0_inner.y, z_top},
-			{opening_p1_inner.x, opening_p1_inner.y, z_top},
-			{opening_p1_outer.x, opening_p1_outer.y, z_top},
-			{opening_p0_outer.x, opening_p0_outer.y, z_top}, 0.0f, 0.0f,
-			opening.width / textureSizeX_, thickness_ / textureSizeY_);
+		// 3. TOP REVEAL (horizontal surface at top of opening, facing down)
+		addFaceQuad(
+			{withZ(opening_p0_inner, z_top), withZ(opening_p1_inner, z_top),
+			 withZ(opening_p1_outer, z_top), withZ(opening_p0_outer, z_top)},
+			0, opening.width, 0, thickness_, has_texture);
 
-		// 4. BOTTOM REVEAL (horizontal surface at bottom of opening)
-		addQuad(
-			{opening_p0_outer.x, opening_p0_outer.y, z_bottom},
-			{opening_p1_outer.x, opening_p1_outer.y, z_bottom},
-			{opening_p1_inner.x, opening_p1_inner.y, z_bottom},
-			{opening_p0_inner.x, opening_p0_inner.y, z_bottom}, 0.0f, 0.0f,
-			opening.width / textureSizeX_, thickness_ / textureSizeY_);
+		// 4. BOTTOM REVEAL (horizontal surface at bottom of opening, facing up)
+		addFaceQuad(
+			{withZ(opening_p0_outer, z_bottom), withZ(opening_p1_outer, z_bottom),
+			 withZ(opening_p1_inner, z_bottom), withZ(opening_p0_inner, z_bottom)},
+			0, opening.width, 0, thickness_, has_texture);
 	}
 }
 
