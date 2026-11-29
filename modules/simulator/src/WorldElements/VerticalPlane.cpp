@@ -7,6 +7,7 @@
   |   See COPYING                                                           |
   +-------------------------------------------------------------------------+ */
 
+#include <box2d/b2_common.h>
 #include <mrpt/system/filesystem.h>
 #include <mrpt/version.h>
 #include <mrpt/viz/Scene.h>
@@ -28,6 +29,9 @@ using namespace std;
 namespace
 {
 mrpt::math::TPoint3Df withZ(const mrpt::math::TPoint2Df& p, float z) { return {p.x, p.y, z}; }
+
+// Box2D merges the vertices of thinner collision polygons:
+constexpr float kMinThickness = b2_linearSlop;
 
 std::once_flag frontCullWarning;
 }  // namespace
@@ -83,6 +87,12 @@ void VerticalPlane::loadConfigFrom(const rapidxml::xml_node<char>* root)
 
 	parse_xmlnode_children_as_param(*root, params, world_->user_defined_variables());
 
+	if (thickness_ < kMinThickness)
+	{
+		THROW_EXCEPTION_FMT(
+			"vertical_plane from (%g,%g) to (%g,%g): <thickness> must be at least %g m (got %g)",
+			x0_, y0_, x1_, y1_, kMinThickness, thickness_);
+	}
 	if (cull_faces_ == "FRONT")
 	{
 		std::call_once(
