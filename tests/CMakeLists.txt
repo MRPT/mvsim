@@ -239,8 +239,14 @@ mvsim_add_test(
 	)
 
 mvsim_add_test(
-	TARGET test_vertical_plane_tangents
-	SOURCES test_vertical_plane_tangents.cpp
+	TARGET test_plane_textures
+	SOURCES test_plane_textures.cpp
+	LINK_LIBRARIES mvsim::simulator
+	)
+
+mvsim_add_test(
+	TARGET test_plane_texture_render
+	SOURCES test_plane_texture_render.cpp
 	LINK_LIBRARIES mvsim::simulator
 	)
 

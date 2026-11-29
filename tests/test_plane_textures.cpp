@@ -6,19 +6,27 @@
   |   See COPYING                                                           |
   +-------------------------------------------------------------------------+ */
 
-// Every triangle of a plain-color vertical plane (faces, end caps, door and
-// window jambs) must have texture coordinates that give a shading tangent not
-// parallel to its normal: MRPT falls back to (1,0,0) for degenerate
-// coordinates, and lit faces along +-X then render black. No GPU.
+// Texture coordinates of vertical and horizontal planes, textured or plain
+// (no GPU): every triangle must be wound outwards, have texture coordinates
+// giving a shading tangent not parallel to its normal (MRPT falls back to
+// (1,0,0) for degenerate ones, and lit faces along +-X then render black), in
+// meters divided by the meters per texture repeat, with the image upright and
+// not mirrored seen from outside and starting at the documented corner of
+// each face.
 
+#include <mrpt/img/CImage.h>
+#include <mrpt/system/filesystem.h>
 #include <mrpt/viz/CSetOfTexturedTriangles.h>
 #include <mrpt/viz/Scene.h>
 #include <mvsim/World.h>
+#include <mvsim/WorldElements/HorizontalPlane.h>
 #include <mvsim/WorldElements/VerticalPlane.h>
 
+#include <algorithm>
 #include <cmath>
 #include <exception>
 #include <iostream>
+#include <map>
 #include <string>
 
 #include "test_utils.h"
@@ -27,23 +35,57 @@ int g_failures = 0;
 
 namespace
 {
-// Walls along Y and along X, thin and thick, with a door and a window:
-const char* WORLD_XML = R"(<mvsim_world version="1.0">
-  <element class="vertical_plane"><x0>6</x0><y0>-10</y0><x1>6</x1><y1>10</y1><z>0</z><height>3</height>
-    <color>#c0c0c0</color></element>
-  <element class="vertical_plane"><x0>6</x0><y0>-10</y0><x1>6</x1><y1>10</y1><z>0</z><height>3</height>
-    <thickness>0.2</thickness><color>#c0c0c0</color><door position="0.3" width="1.0"/>
-    <window position="0.7" width="1.5" z_min="1.0" z_max="2.0"/></element>
-  <element class="vertical_plane"><x0>-5</x0><y0>3</y0><x1>5</x1><y1>3</y1><z>0</z><height>3</height>
-    <color>#c0c0c0</color></element>
-  <element class="vertical_plane"><x0>-5</x0><y0>3</y0><x1>5</x1><y1>3</y1><z>0</z><height>3</height>
-    <thickness>0.2</thickness><color>#c0c0c0</color><door position="0.3" width="1.0"/>
-    <window position="0.7" width="1.5" z_min="1.0" z_max="2.0"/></element>
-</mvsim_world>)";
+using mrpt::math::TPoint3Df;
+using mrpt::math::TVector3Df;
 
-mrpt::math::TVector3Df cross(const mrpt::math::TVector3Df& a, const mrpt::math::TVector3Df& b)
+// Meters per texture repeat: different along U and V to catch swapped axes.
+constexpr float kSizeX = 0.5f;
+constexpr float kSizeY = 2.0f;
+
+std::string makeTexture()
 {
-	return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+	mrpt::img::CImage img(16, 16, mrpt::img::CH_RGB);
+	img.filledRectangle({0, 0}, {15, 15}, mrpt::img::TColor(0x80, 0x80, 0x80));
+	const auto file = mrpt::system::getTempFileName() + ".png";
+	ASSERT_(img.saveToFile(file));
+	return file;
+}
+
+// Walls along +Y, -X and a diagonal, thin and thick, plain and textured, all
+// with a door and a window; a raised wall; and a textured floor:
+std::string worldXml(const std::string& tex)
+{
+	const std::string sizes = mrpt::format(
+		"<texture_size_x>%f</texture_size_x><texture_size_y>%f</texture_size_y>", kSizeX, kSizeY);
+	const std::string texTag = "<texture>" + tex + "</texture>";
+	const char* ends[] = {
+		"<x0>6</x0><y0>-10</y0><x1>6</x1><y1>10</y1>", "<x0>5</x0><y0>3</y0><x1>-5</x1><y1>3</y1>",
+		"<x0>-8</x0><y0>-2</y0><x1>-3</x1><y1>-8</y1>"};
+
+	std::string xml = R"(<mvsim_world version="1.0">)";
+	for (const char* e : ends)
+	{
+		for (const char* thickness : {"", "<thickness>0.2</thickness>"})
+		{
+			for (const bool textured : {false, true})
+			{
+				xml += std::string("\n<element class=\"vertical_plane\">") + e +
+					   "<z>0</z><height>3</height>" + thickness +
+					   (textured ? texTag : "<color>#c0c0c0</color>") + sizes +
+					   R"(<door position="0.3" width="1.0"/>
+					   <window position="0.7" width="1.5" z_min="1.0" z_max="2.0"/></element>)";
+			}
+		}
+	}
+	xml += R"(
+<element class="vertical_plane"><x0>-2</x0><y0>8</y0><x1>2</x1><y1>9</y1><z>1.2</z><height>1.7</height>
+  <thickness>0.3</thickness>)" +
+		   texTag + sizes + R"(</element>
+<element class="horizontal_plane"><x_min>-3</x_min><y_min>1</y_min><x_max>5</x_max><y_max>4.5</y_max>
+  <z>0.1</z>)" +
+		   texTag + sizes + R"(</element>
+</mvsim_world>)";
+	return xml;
 }
 
 /** Whether the tangent MRPT derives from the texture coordinates (or its
@@ -58,53 +100,207 @@ bool degenerateTangent(const mrpt::viz::TTriangle& t)
 	const float du2 = t.u(2) - t.u(0);
 	const float dv2 = t.v(2) - t.v(0);
 	const float det = du1 * dv2 - du2 * dv1;
-	mrpt::math::TVector3Df tangent(1.0f, 0.0f, 0.0f);
+	TVector3Df tangent(1.0f, 0.0f, 0.0f);
 	if (std::abs(det) > 1e-12f)
 	{
 		tangent = (e1 * dv2 - e2 * dv1) * (1.0f / det);
 	}
-	const auto n = cross(e1, e2);
-	return cross(n, tangent).norm() < 1e-3 * n.norm() * tangent.norm();
+	const auto n = e1.cross(e2);
+	return n.cross(tangent).norm() < 1e-3 * n.norm() * tangent.norm();
 }
 
-void test_tangents()
+/** Gradients of the texture coordinates (u,v) along the triangle plane. */
+void uvGradients(const mrpt::viz::TTriangle& t, TVector3Df& gradU, TVector3Df& gradV)
 {
-	mvsim::World world;
-	world.load_from_XML(WORLD_XML);
-	int planes = 0;
-	size_t triangles = 0;
-	int bad = 0;
-	for (const auto& e : world.getListOfWorldElements())
+	const auto& p0 = t.vertices[0].xyzrgba.pt;
+	const auto e1 = t.vertices[1].xyzrgba.pt - p0;
+	const auto e2 = t.vertices[2].xyzrgba.pt - p0;
+	// grad = a e1 + b e2, with grad . e1 = d1 and grad . e2 = d2:
+	const float g11 = e1.dot(e1);
+	const float g12 = e1.dot(e2);
+	const float g22 = e2.dot(e2);
+	const float det = g11 * g22 - g12 * g12;
+	const auto grad = [&](float d1, float d2)
 	{
-		auto vp = std::dynamic_pointer_cast<mvsim::VerticalPlane>(e);
-		if (!vp)
+		const float a = (g22 * d1 - g12 * d2) / det;
+		const float b = (g11 * d2 - g12 * d1) / det;
+		return e1 * a + e2 * b;
+	};
+	gradU = grad(t.u(1) - t.u(0), t.u(2) - t.u(0));
+	gradV = grad(t.v(1) - t.v(0), t.v(2) - t.v(0));
+}
+
+/** Expected outward normal and rightwards direction seen from outside of a
+ * face, and the point where its texture starts (u=v=0). */
+struct Expected
+{
+	std::string face;
+	TVector3Df normal;
+	TVector3Df right;
+	TPoint3Df origin;
+};
+
+/** Expected values for a triangle of a wall, from its position. */
+Expected expectedForWall(const mvsim::VerticalPlane& w, const mrpt::viz::TTriangle& t)
+{
+	const TPoint3Df p0(w.x0(), w.y0(), w.z());
+	const TPoint3Df p1(w.x1(), w.y1(), w.z());
+	const float len = (p1 - p0).norm();
+	const TVector3Df d = (p1 - p0) * (1.0f / len);
+	const TVector3Df left(-d.y, d.x, 0);  // Normal of the face on the left of p0->p1
+	const TVector3Df up(0, 0, 1);
+	const float halfT = 0.5f * w.thickness();
+
+	// Centroid, its coordinates along the wall and towards its left, and the
+	// span of the triangle along the wall:
+	TPoint3Df c(0, 0, 0);
+	float sMin = len;
+	float sMax = 0;
+	for (int i = 0; i < 3; i++)
+	{
+		const auto& p = t.vertices[i].xyzrgba.pt;
+		c = c + p * (1.0f / 3);
+		sMin = std::min(sMin, (p - p0).dot(d));
+		sMax = std::max(sMax, (p - p0).dot(d));
+	}
+	const float s = (c - p0).dot(d);
+	const float l = (c - p0).dot(left);
+	const auto near = [](float a, float b) { return std::abs(a - b) < 1e-3f; };
+
+	if (near(l, halfT))
+	{
+		return {"left face", left, d * -1.0f, p1 + left * halfT};
+	}
+	if (near(l, -halfT))
+	{
+		return {"right face", left * -1.0f, d, p0 - left * halfT};
+	}
+	if (near(c.z, w.z() + w.height()))
+	{
+		return {"top", up, d, p0 - left * halfT + up * w.height()};
+	}
+	for (const auto& o : w.openings())
+	{
+		const float o0 = o.position * len - 0.5f * o.width;
+		const float o1 = o.position * len + 0.5f * o.width;
+		if (sMin < o0 - 1e-3f || sMax > o1 + 1e-3f)
 		{
 			continue;
 		}
-		planes++;
+		const TPoint3Df b0 = p0 + d * o0 + up * (o.z_min - w.z());
+		const TPoint3Df b1 = p0 + d * o1 + up * (o.z_min - w.z());
+		if (near(s, o0))
+		{
+			return {"left jamb", d, left, b0 - left * halfT};
+		}
+		if (near(s, o1))
+		{
+			return {"right jamb", d * -1.0f, left * -1.0f, b1 + left * halfT};
+		}
+		if (near(c.z, o.z_max))
+		{
+			return {"lintel", up * -1.0f, d, b0 + left * halfT + up * (o.z_max - o.z_min)};
+		}
+		if (near(c.z, o.z_min))
+		{
+			return {"sill", up, d, b0 - left * halfT};
+		}
+	}
+	if (near(c.z, w.z()))
+	{
+		return {"bottom", up * -1.0f, d, p0 + left * halfT};
+	}
+	if (near(s, 0))
+	{
+		return {"start cap", d * -1.0f, left * -1.0f, p0 + left * halfT};
+	}
+	if (near(s, len))
+	{
+		return {"end cap", d, left, p1 - left * halfT};
+	}
+	return {"unknown", {0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+}
+
+/** Checks a triangle against its expected orientation and origin. */
+bool checkTriangle(const mrpt::viz::TTriangle& t, const Expected& e)
+{
+	const auto& p0 = t.vertices[0].xyzrgba.pt;
+	const auto n = (t.vertices[1].xyzrgba.pt - p0).cross(t.vertices[2].xyzrgba.pt - p0).unitarize();
+	TVector3Df gu;
+	TVector3Df gv;
+	uvGradients(t, gu, gv);
+	// Seen from outside, u increases rightwards and, for an upright and
+	// unmirrored image, its top (the first image row is at v=0) is up:
+	const auto right = gu.unitarize();
+	const auto up = (gv * -1.0f).unitarize();
+	const auto expectedUp = e.normal.cross(e.right);
+	const float tol = 1e-3f;
+	bool ok =
+		n.dot(e.normal) > 1 - tol && right.dot(e.right) > 1 - tol && up.dot(expectedUp) > 1 - tol;
+	ok = ok && std::abs(gu.norm() * kSizeX - 1) < tol && std::abs(gv.norm() * kSizeY - 1) < tol;
+	// The texture coordinates extrapolated to the face origin:
+	const auto toOrigin = e.origin - p0;
+	ok = ok && std::abs(t.u(0) + gu.dot(toOrigin)) < tol &&
+		 std::abs(t.v(0) + gv.dot(toOrigin)) < tol;
+	ok = ok && !degenerateTangent(t);
+	return ok;
+}
+
+void test_planes()
+{
+	mvsim::World world;
+	world.load_from_XML(worldXml(makeTexture()));
+	int walls = 0;
+	int floors = 0;
+	size_t triangles = 0;
+	int bad = 0;
+	std::map<std::string, int> faces;
+	for (const auto& e : world.getListOfWorldElements())
+	{
+		auto vp = std::dynamic_pointer_cast<mvsim::VerticalPlane>(e);
+		auto hp = std::dynamic_pointer_cast<mvsim::HorizontalPlane>(e);
+		if (!vp && !hp)
+		{
+			continue;
+		}
 		mrpt::viz::Scene viz;
 		mrpt::viz::Scene physical;
-		vp->guiUpdate(viz, physical);
+		e->guiUpdate(viz, physical);
 		auto obj = viz.getByClass<mrpt::viz::CSetOfTexturedTriangles>();
 		EXPECT_TRUE(obj != nullptr);
 		if (!obj)
 		{
 			continue;
 		}
+		walls += vp ? 1 : 0;
+		floors += hp ? 1 : 0;
 		for (size_t i = 0; i < obj->getTrianglesCount(); i++)
 		{
+			const auto& t = obj->getTriangle(i);
+			const Expected exp =
+				vp ? expectedForWall(*vp, t)
+				   : Expected{"floor", {0, 0, 1}, {1, 0, 0}, {hp->xMin(), hp->yMin(), hp->z()}};
 			triangles++;
-			if (degenerateTangent(obj->getTriangle(i)))
+			faces[exp.face]++;
+			if (!checkTriangle(t, exp))
 			{
 				bad++;
+				std::cerr << "Wrong triangle on the " << exp.face << " of " << e->getName() << "\n";
 			}
 		}
 	}
-	EXPECT_TRUE(planes == 4);
-	EXPECT_GT(triangles, 0U);
+	EXPECT_TRUE(walls == 13);
+	EXPECT_TRUE(floors == 1);
 	EXPECT_TRUE(bad == 0);
-	std::cout << "Vertical planes: " << triangles << " triangles, " << bad
-			  << " with a degenerate shading tangent\n";
+	EXPECT_TRUE(faces.count("unknown") == 0);
+	// All kinds of faces were checked:
+	EXPECT_TRUE(faces.size() == 11);
+	std::cout << "Planes: " << triangles << " triangles, " << bad << " wrong. Per face:";
+	for (const auto& [face, count] : faces)
+	{
+		std::cout << " " << face << "=" << count;
+	}
+	std::cout << "\n";
 }
 }  // namespace
 
@@ -112,7 +308,7 @@ int main()
 {
 	try
 	{
-		test_tangents();
+		test_planes();
 	}
 	catch (const std::exception& e)
 	{
@@ -121,7 +317,7 @@ int main()
 	}
 	if (g_failures == 0)
 	{
-		std::cout << "All vertical plane tests passed.\n";
+		std::cout << "All plane texture tests passed.\n";
 		return 0;
 	}
 	std::cerr << g_failures << " test(s) FAILED.\n";
