@@ -216,7 +216,7 @@ on their +X side), a seam is visible unless the length is a multiple of ``textur
 The top and bottom faces (those at the highest and lowest z of the block frame) can have their own
 images, ``texture_top`` and ``texture_bottom``, mapped in the same way with their own sizes and
 tinted by the same ``color``. They are ignored, with a warning, in spheres, ramps and
-semi-cylinder bumps. If one of them cannot be decoded, its faces use ``texture``:
+semi-cylinder bumps. If one of them cannot be decoded, its faces use ``texture``. For example:
 
 .. code-block:: xml
 
