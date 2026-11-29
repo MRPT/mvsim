@@ -718,6 +718,8 @@ attributes but ``start``/``end`` are optional):
     <event start="30" end="35" outage="true" />
     <!-- Data without a valid fix: -->
     <event start="40" end="45" fix_type="no_fix" />
+    <!-- Larger time-correlated error (see below): -->
+    <event start="45" end="50" correlated_horizontal_std="3.0" correlated_vertical_std="5.0" />
     <!-- Position jump (East, North, Up offset, in meters): -->
     <event start="50" end="60" offset="2.0 -1.0 0" />
 

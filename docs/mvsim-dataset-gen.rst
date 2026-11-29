@@ -258,8 +258,9 @@ the LiDAR per-beam errors, the IMU constant bias, scale factors and
 misalignment, the GNSS correlated error and event offsets (GNSS fix types,
 reported covariances and outages stay), and the camera exposure, vignetting
 and response. ``--noise-scale k`` scales every sigma instead, and the GNSS
-correlated error and event offsets, but not the IMU deterministic errors nor
-the camera image formation (also with ``k = 0``).
+correlated error and event offsets, but not the IMU deterministic errors, nor
+the GNSS reported covariance and HDOP (they keep the XML sigmas), nor the
+camera image formation (also with ``k = 0``).
 ``--seed`` fixes the RNG seed; the same seed always produces a
 byte-identical ``.rawlog``.
 
@@ -332,10 +333,12 @@ ignores it):
    <sensor class="gnss" name="gps1">
      ...
      <sky_visibility elevation_mask_deg="15" rays="400" max_range="1000">
-       <level min_fraction="0.7" fix_type="rtk_fixed" horizontal_std_noise="0.01" vertical_std_noise="0.02" />
+       <level min_fraction="0.7" fix_type="rtk_fixed" horizontal_std_noise="0.01" vertical_std_noise="0.02"
+              correlated_horizontal_std="0.01" correlated_vertical_std="0.02" />
        <level min_fraction="0.4" fix_type="rtk_float" horizontal_std_noise="0.2" vertical_std_noise="0.4"
-              correlated_horizontal_std="0.1" correlated_vertical_std="0.2" />
-       <level min_fraction="0.2" fix_type="single" horizontal_std_noise="2" vertical_std_noise="4" />
+              correlated_horizontal_std="0.2" correlated_vertical_std="0.4" />
+       <level min_fraction="0.2" fix_type="single" horizontal_std_noise="1.5" vertical_std_noise="3"
+              correlated_horizontal_std="2" correlated_vertical_std="4" />
      </sky_visibility>
    </sensor>
 
@@ -347,15 +350,27 @@ ray sees open sky if it hits nothing within ``max_range`` [m] (default
 strictly decreasing ``min_fraction``) whose ``min_fraction`` it meets; its
 attributes (``fix_type``, ``horizontal_std_noise``, ``vertical_std_noise``,
 ``correlated_horizontal_std``, ``correlated_vertical_std``, all optional)
-replace the sensor defaults. Below all levels, there is no reading (outage).
-``enabled="false"`` disables it. Rays only see the static scene, not the
-moving blocks. The cost is negligible next to a LiDAR sweep (some tens of
-microseconds per reading).
+replace the sensor defaults, so give each level the correlated sigmas it
+needs (or set them on the sensor): a level without them would have none. Below
+all levels, there is no reading (outage). ``enabled="false"`` disables it.
+Rays only see the static scene, not the moving blocks. The cost is negligible
+next to a LiDAR sweep (some tens of microseconds per reading).
+
+The antenna must be above all the geometry: rays starting on a surface, inside
+a solid or below the ground may see through it. A warning is printed (once per
+sensor) if, at some epoch, a ray straight down from the antenna does not hit a
+surface below it.
+
+There is no hysteresis between levels: near a threshold the quality may change
+at every epoch, and the correlated error jumps with the sigmas of the new
+level. The model has no satellites: the GGA ``satellitesUsed`` field is always
+7.
 
 Precedence: inside a ``gps_no_coverage`` region there is no reading;
 otherwise, the ``<event>`` tags covering the reading time change the
 quality of the level for the fields they set (an event outage is an outage;
-an outage from the sky visibility stays, whatever the events).
+an outage from the sky visibility stays, whatever the events). The quality
+and errors in effect at each epoch are in the GNSS epochs file (see Output).
 
 Semantic labels
 ---------------
@@ -481,9 +496,13 @@ format, ``mvsim/dataset_gt/1``:
   values: the values in effect, from all the ``<event>`` tags covering the
   interval (overlapping events give one episode per combination),
   ``quality: outage`` for outages, and the ENU position error added to the
-  readings. With sky visibility, the events apply to the level of each
-  epoch instead: ``epochs_file`` has the quality in effect. The reported
-  sigmas are those of the white plus the correlated error.
+  readings. With sky visibility, the quality depends on each epoch, so
+  ``events`` replaces ``episodes``: one row per ``<event>`` tag, in their
+  order, with ``t_start``, ``t_end`` and only what it sets (``outage: true``,
+  or any of ``quality``, the sigma keys above and ``injected_error_m``), and
+  ``epochs_file`` is the record of the quality and errors in effect at each
+  epoch. The reported sigmas are those of the white plus the correlated
+  error.
 - ``odometry`` (the wheel odometry stream, ``odom``, at the vehicle frame):
   ``trans_noise_rel``, ``rot_noise_rel``.
 - ``camera`` (also an ``rgbd_camera`` without depth): the pose is that of
