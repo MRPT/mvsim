@@ -278,13 +278,13 @@ LumaError lumaError(
 				sum += d;
 				n++;
 				// The luminance grows with each channel: its range over the
-				// irradiances that round to these levels (saturated channels
-				// may come from any larger one), plus a margin for the
-				// interpolation error of the response table:
+				// irradiances that round to these levels, plus a margin for
+				// the interpolation error of the response table. Irradiances
+				// never exceed 1 in these tests (renders are at most 1, and
+				// vignetting gains at most 1), as lumaLevel() clamps:
 				constexpr double h = 0.52;
 				const int lo = lumaLevel(px[0] - h, px[1] - h, px[2] - h, gamma);
-				const bool saturated = std::max({px[0], px[1], px[2]}) == 255;
-				const int hi = saturated ? 255 : lumaLevel(px[0] + h, px[1] + h, px[2] + h, gamma);
+				const int hi = lumaLevel(px[0] + h, px[1] + h, px[2] + h, gamma);
 				e.inconsistent += rb[u] < lo || rb[u] > hi ? 1 : 0;
 			}
 		}
@@ -1361,18 +1361,17 @@ void test_grayscale()
 	const std::string noisy = gray + "<image_noise_std>3</image_noise_std>";
 	EXPECT_TRUE(runWithTags("", "", traj, outRgb, args));
 	EXPECT_TRUE(runWithTags(gray, "", traj, outGray, args));
+#if MRPT_VERSION >= 0x030600
 	EXPECT_TRUE(runWithTags(noisy, "", traj, outNoisyA, args));
 	EXPECT_TRUE(runWithTags(noisy, "", traj, outNoisyB, args));
 	// --noiseless removes the noise, but images stay gray:
 	EXPECT_TRUE(runWithTags(noisy, "", traj, outIdeal, args + " --noiseless"));
+#endif
 
 	const auto [colorType, bitDepth] = pngFormat(imagesDirOf(outGray) + "/cam1_000000.png");
 	EXPECT_TRUE(colorType == 0 && bitDepth == 8);
 	const auto rgb = loadImages(outRgb);
 	const auto g = loadImages(outGray);
-	const auto noisyA = loadImages(outNoisyA);
-	const auto noisyB = loadImages(outNoisyB);
-	const auto ideal = loadImages(outIdeal);
 	EXPECT_GT(g.size(), 3U);
 	bool oneChannel = true;
 	for (const auto& im : g)
@@ -1385,6 +1384,11 @@ void test_grayscale()
 	// three colors):
 	checkLuma(lumaError(rgb, g, 0.0), true, "still camera");
 
+#if MRPT_VERSION >= 0x030600
+	// Image noise (older MRPT versions reject it):
+	const auto noisyA = loadImages(outNoisyA);
+	const auto noisyB = loadImages(outNoisyB);
+	const auto ideal = loadImages(outIdeal);
 	EXPECT_TRUE(sameImages(ideal, g, "Gray images with --noiseless"));
 	EXPECT_TRUE(sameImages(noisyA, noisyB, "Gray images with the same seed"));
 	EXPECT_TRUE(noisyA.size() > 1 && differingPixels(noisyA[0]->image, noisyA[1]->image) > 0);
@@ -1421,6 +1425,7 @@ void test_grayscale()
 	EXPECT_NEAR(noiseStd, std::sqrt(9.0 + 1.0 / 12), 0.1);
 	std::cout << "Gray images: flat wall at level " << flatMin << " with noise std " << noiseStd
 			  << " (" << n << " pixels)\n";
+#endif
 
 	const auto gt =
 		mrpt::containers::yaml::FromFile(mrpt::system::fileNameChangeExtension(outGray, "gt.yaml"));
