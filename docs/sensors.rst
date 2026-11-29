@@ -307,6 +307,28 @@ Example: a camera with barrel distortion and some pixel noise:
    .. literalinclude:: ../definitions/camera.sensor.xml
       :language: xml
 
+Exposure, vignetting and camera response (offline datasets)
+###########################################################
+
+Only simulated by :doc:`mvsim-dataset-gen`, for ``camera`` sensors (all off
+by default). Images are then formed on the CPU in linear light: the sRGB
+renders are decoded to irradiance, averaged, vignetted, saturated at 1 and
+encoded by the camera response, and the pixel noise is added last.
+
+- ``exposure_time`` [s]: motion blur. Each image is formed from the mean
+  irradiance over ``[t - exposure_time/2, t + exposure_time/2]`` around its
+  time ``t`` (of each row band, with a rolling shutter), from at most
+  ``exposure_max_samples`` (default 8) renders: fewer when the camera barely
+  moves, all of them if any block moves (``--moving-block``). It must not
+  exceed the sensor period.
+- ``vignetting_v1``, ``vignetting_v2``, ``vignetting_v3``: the irradiance is
+  multiplied by ``1 + v1 r^2 + v2 r^4 + v3 r^6``, with ``r`` the distance to
+  the principal point (OpenCV convention) divided by half the image
+  diagonal.
+- ``response_gamma``: 0 (default) for the sRGB response of the renders;
+  otherwise an irradiance ``E`` in [0, 1] gives the intensity
+  ``255 E^(1 / response_gamma)``.
+
 ----
 
 IMU
@@ -659,7 +681,6 @@ across). :doc:`mvsim-dataset-gen` renders ``camera`` sensors with this model
 from the faces of a cube, so they can see 180 deg and more. There,
 ``image_circle_fov_deg`` (0 by default: none) sets the field of view of the
 lens image circle: pixels beyond it are black.
-
 
 ----
 

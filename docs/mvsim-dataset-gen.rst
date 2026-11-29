@@ -195,6 +195,27 @@ and the depth errors.
   the fisheye image, and the pixel noise is added after resampling.
   ``image_circle_fov_deg`` sets the field of view of the lens image circle
   (black beyond it). No rolling shutter with this model.
+- **Exposure, vignetting and camera response** (``camera`` sensors, see
+  :doc:`sensors`): images are then formed on the CPU in linear light (the
+  sRGB renders decoded to irradiance). ``exposure_time`` blurs the motion
+  during the exposure: each image, or each rolling-shutter band, is formed
+  from the mean irradiance of renders evenly spread over
+  ``[t - exposure_time/2, t + exposure_time/2]``, as many as needed for
+  steps of about half a pixel of the camera motion (its rotation, larger
+  off-axis, and its translation seen at 1 m, over both halves of the
+  exposure), at most ``exposure_max_samples``, and all of them if any block
+  moves. The frame time is the middle of the exposure. Frames stay at the
+  times they would have without an exposure (also with ``--noiseless``, so
+  runs pair frame by frame), and a frame whose exposure (its last row, with a
+  rolling shutter) starts before the first pose or ends after the end of the
+  generated interval (``--duration``) is not generated. The largest camera
+  motion between renders is printed per camera (moving blocks are not
+  counted). Fisheye images formed this way are resampled from the cube faces
+  in linear light, so at edges they differ slightly from the default ones
+  (resampled in sRGB). Then ``vignetting_v1..v3`` scales the irradiance,
+  ``response_gamma`` (0: sRGB) encodes it, and the pixel noise is added
+  last, from a hash of the seed, frame, pixel and channel. With all of them
+  off, images are the same as without these options.
 
 Images are written next to the rawlog, in ``<output name>_Images/`` (the
 images directory MRPT looks for), and referenced from the observations by
@@ -231,9 +252,11 @@ Per-sensor noise sigmas come from the world XML by default (the same
 values the interactive simulator would use). ``--noiseless`` forces every
 sigma to zero, for generating an ideal ground-truth dataset: it also removes
 the LiDAR per-beam errors, the IMU constant bias, scale factors and
-misalignment, and the GNSS event offsets (GNSS fix types, reported
-covariances and outages stay). ``--noise-scale k`` scales every sigma
-instead, and the GNSS event offsets, but not the IMU deterministic errors.
+misalignment, the GNSS event offsets (GNSS fix types, reported covariances
+and outages stay), and the camera exposure, vignetting and response.
+``--noise-scale k`` scales every sigma instead, and the GNSS event offsets,
+but not the IMU deterministic errors nor the camera image formation (also
+with ``k = 0``).
 ``--seed`` fixes the RNG seed; the same seed always produces a
 byte-identical ``.rawlog``.
 
@@ -409,8 +432,12 @@ format, ``mvsim/dataset_gt/1``:
   p2, k3]`` or ``[k1, k2, k3, k4]``), ``clip_m``,
   ``rolling_shutter_line_time_s`` (0: global shutter; with
   ``rolling_shutter_bands`` otherwise), ``image_noise_std``,
-  ``image_circle_fov_deg`` (fisheye lenses with an image circle only) and
-  ``files`` (the path pattern of the images, relative to the dataset).
+  ``image_circle_fov_deg`` (fisheye lenses with an image circle only),
+  if images are formed on the CPU ``exposure_time_s``,
+  ``exposure_max_samples`` (with an exposure), ``vignetting`` (``[v1, v2,
+  v3]``) and ``response`` (``{model: srgb}`` or ``{model: gamma, gamma:
+  g}``), and ``files`` (the path pattern of the images, relative to the
+  dataset).
 - ``depth_camera`` (an ``rgbd_camera`` without RGB): the same keys, but
   ``depth_unit_m``, ``depth_noise_std_m`` and ``depth_errors: {scale,
   offset_m, radial: [k1, k2]}`` instead of the rolling shutter and pixel
