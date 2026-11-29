@@ -203,6 +203,12 @@ mvsim_add_test(
 	)
 
 mvsim_add_test(
+	TARGET test_elevation_dem
+	SOURCES test_elevation_dem.cpp
+	LINK_LIBRARIES mvsim::simulator
+	)
+
+mvsim_add_test(
 	TARGET test_world_include
 	SOURCES test_world_include.cpp
 	LINK_LIBRARIES mvsim::simulator

@@ -288,12 +288,11 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 				const uint8_t R = data(idxPt, 3);
 				const uint8_t G = data(idxPt, 4);
 				const uint8_t B = data(idxPt, 5);
-				// mesh_image->setPixel(cy, cx, mrpt::img::TColor(R, G, B));
+				// Copy the color (MRPT images are RGB):
 				auto* dest = &mesh_image->ptrLine<uint8_t>(cx)[3 * cy];
-				// Copy the color:
-				*dest++ = B;
-				*dest++ = G;
 				*dest++ = R;
+				*dest++ = G;
+				*dest++ = B;
 			}
 		}
 
