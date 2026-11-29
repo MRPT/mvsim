@@ -376,19 +376,24 @@ void writeCameraImage(
 		{
 			o << indent << "image_circle_fov_deg: " << num(im.imageCircleFovDeg) << "\n";
 		}
-		if (im.exposureTime > 0)
+		if (im.cpuImageFormation)
 		{
 			o << indent << "exposure_time_s: " << num(im.exposureTime) << "\n";
-			o << indent << "exposure_samples: " << im.exposureSamples << "\n";
-		}
-		const auto& vg = im.vignetting;
-		if (vg[0] != 0 || vg[1] != 0 || vg[2] != 0)
-		{
-			o << indent << "vignetting: " << vec({vg[0], vg[1], vg[2]}) << "  # v1 v2 v3\n";
-		}
-		if (im.responseGamma != 1)
-		{
-			o << indent << "response_gamma: " << num(im.responseGamma) << "\n";
+			if (im.exposureTime > 0)
+			{
+				o << indent << "exposure_max_samples: " << im.exposureMaxSamples << "\n";
+			}
+			const auto& vg = im.vignetting;
+			o << indent << "vignetting: " << vec({vg[0], vg[1], vg[2]})
+			  << "  # v1 v2 v3, on the irradiance\n";
+			if (im.responseGamma > 0)
+			{
+				o << indent << "response: {model: gamma, gamma: " << num(im.responseGamma) << "}\n";
+			}
+			else
+			{
+				o << indent << "response: {model: srgb}\n";
+			}
 		}
 	}
 	o << indent << "files: " << str(im.files) << "\n";

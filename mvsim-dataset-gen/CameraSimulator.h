@@ -58,6 +58,7 @@ class CameraScene
 	void setTime(double tEpochSeconds);
 
 	mrpt::viz::Scene& scene() { return physical_; }
+	bool hasMovingBlocks() const { return !movingBlocks_.empty(); }
 	const mvsim::World& world() const { return world_; }
 
    private:
@@ -69,7 +70,8 @@ class CameraScene
 
 /** How an image is formed: intrinsics (with lens distortion), the pose of
  * the optical frame (+Z forward, +X right, +Y down) on the vehicle, clip
- * distances, pixel noise and rolling shutter. */
+ * distances, pixel noise, rolling shutter, and optionally exposure,
+ * vignetting and camera response (formed on the CPU). */
 struct CameraImageModel
 {
 	mrpt::img::TCamera camera;
@@ -85,34 +87,54 @@ struct CameraImageModel
 	/** Fisheye (kannala_brandt) cameras: field of view of the image circle
 	 * [deg], black beyond it; 0: none. */
 	double imageCircleFovDeg = 0;
-	/** Exposure time [s] (motion blur): the image is the mean of up to
-	 * `exposureSamples` renders over [t - exposureTime/2, t + exposureTime/2],
-	 * fewer when the camera barely moves. 0: instantaneous. */
+	/** Exposure time [s] (motion blur): the image is formed from the mean
+	 * irradiance of up to `exposureMaxSamples` renders evenly spread over
+	 * [t - exposureTime/2, t + exposureTime/2]. 0: instantaneous. */
 	double exposureTime = 0;
-	int exposureSamples = 8;
-	/** Vignetting gain 1 + v1 r^2 + v2 r^4 + v3 r^6, r: distance to the
-	 * principal point over half the image diagonal. */
+	int exposureMaxSamples = 8;
+	/** Vignetting of the irradiance: gain 1 + v1 r^2 + v2 r^4 + v3 r^6, r:
+	 * distance to the principal point over half the image diagonal. */
 	std::array<double, 3> vignetting = {0, 0, 0};
-	/** Camera response: I -> 255 (I / 255)^(1 / responseGamma). */
-	double responseGamma = 1;
+	/** Camera response, from irradiance E in [0, 1] to intensity levels: 0
+	 * for sRGB (as rendered), else 255 E^(1 / responseGamma). */
+	double responseGamma = 0;
 
-	/** Whether any of exposure, vignetting or response is simulated: then
-	 * the pixel noise is added on the CPU, after them. */
-	bool hasPhotometricModel() const
+	/** Whether images are formed on the CPU from the renders (exposure,
+	 * vignetting or a response other than sRGB), with the pixel noise. */
+	bool needsCpuImageFormation() const
 	{
 		return exposureTime > 0 || vignetting[0] != 0 || vignetting[1] != 0 || vignetting[2] != 0 ||
-			   responseGamma != 1;
+			   responseGamma > 0;
 	}
 };
 
-/** The vignetting gain of every pixel (row-major), for `m`. */
-std::vector<float> vignettingGains(const CameraImageModel& m);
+/** Forms 8-bit RGB images on the CPU from the mean linear irradiance over
+ * the exposure (row-major RGB, in [0, 1]): vignetting, saturation, camera
+ * response, then pixel noise, a deterministic function of the seed, frame,
+ * pixel and channel. */
+class ImageFormation
+{
+   public:
+	ImageFormation(const CameraImageModel& m, uint64_t noiseSeed);
 
-/** Vignetting, camera response and pixel noise of an image of mean
- * intensities (row-major, RGB, 0-255) into an 8-bit RGB image. */
-void finishImage(
-	const CameraImageModel& m, const std::vector<float>& gains, const std::vector<float>& mean,
-	std::mt19937& rng, mrpt::img::CImage& out);
+	void form(const std::vector<float>& irradiance, uint64_t frame, mrpt::img::CImage& out) const;
+
+   private:
+	/** The response of an irradiance in [0, 1], in intensity levels. */
+	double response(double e) const;
+	double exactResponse(double e) const;
+
+	int width_ = 0;
+	int height_ = 0;
+	double gamma_ = 0;
+	double noiseStd_ = 0;
+	uint64_t seed_ = 0;
+	std::vector<float> gains_;	//!< Vignetting per pixel, empty if none
+	std::vector<double> table_;	 //!< Tabulated response
+};
+
+/** Linear irradiance in [0, 1] of each 8-bit sRGB level (renders are sRGB). */
+const std::array<float, 256>& srgbToLinear();
 
 /** Renders fisheye (kannala_brandt) images of any field of view, also 180
  * degrees and wider: the scene is rendered as up to six 90-degree pinhole
@@ -129,6 +151,9 @@ class CubeFisheyeRenderer
 	void render(
 		CameraScene& scene, const TrajectorySource& traj, double tEpochSeconds,
 		mrpt::img::CImage& out);
+
+	/** Largest apparent motion between exposure renders [px]. */
+	double maxExposureStep() const { return maxExposureStep_; }
 
 	/** Faces rendered per image, and their total pixel count. */
 	size_t faceCount() const { return faces_.size(); }
@@ -161,12 +186,17 @@ class CubeFisheyeRenderer
 	/** Bilinear sample of channel `c` of a face image at `s`. */
 	double sampleFace(const Sample& s, int c) const;
 
+	/** The same, from the linear irradiance of the face images. */
+	double sampleFaceLinear(const Sample& s, int c) const;
+
 	CameraImageModel model_;
 	std::vector<Face> faces_;
 	std::vector<Sample> lut_;
-	std::vector<float> gains_;	//!< Vignetting, if simulated
-	std::vector<float> mean_;  //!< Mean image over the exposure
 	std::mt19937 rng_;
+	std::unique_ptr<ImageFormation> formation_;	 //!< If formed on the CPU
+	std::vector<float> irradiance_;
+	uint64_t frames_ = 0;
+	double maxExposureStep_ = 0;
 };
 
 /** What the depth images of a depth camera contain. */
@@ -187,6 +217,7 @@ struct CameraTiming
 	size_t frames = 0;
 	double render = 0;	//!< Rendering, and depth conversion
 	double write = 0;  //!< Image files
+	double maxExposureStep = 0;	 //!< Largest motion between exposure renders [px]
 };
 
 /** Encodes and writes image files in worker threads (PNG encoding takes
@@ -257,9 +288,8 @@ class RgbCameraSim
 	ImageFiles files_;
 	std::shared_ptr<mrpt::opengl::CFBORender> renderer_;
 	std::unique_ptr<CubeFisheyeRenderer> fisheye_;	//!< kannala_brandt cameras
-	std::vector<float> gains_;	//!< Vignetting, if simulated
-	std::vector<float> mean_;  //!< Mean image over the exposure
-	std::mt19937 rng_;	//!< Pixel noise, with a photometric model
+	std::unique_ptr<ImageFormation> formation_;	 //!< If formed on the CPU
+	std::vector<float> irradiance_;
 };
 
 /** Renders the images of a depth camera ("rgbd_camera" sensor): RGB and/or

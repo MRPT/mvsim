@@ -28,15 +28,16 @@
     <!-- Optional image circle of a kannala_brandt (fisheye) lens, mvsim-dataset-gen only: its
          full field of view [deg], black beyond it (0: none). -->
     <image_circle_fov_deg>${image_circle_fov_deg|0}</image_circle_fov_deg>
-    <!-- Optional exposure time [s] (motion blur, mean of up to exposure_samples renders), vignetting
-         (gain 1 + v1 r^2 + v2 r^4 + v3 r^6, r: distance to the principal point over half the image
-         diagonal) and camera response (I -> 255 (I/255)^(1/gamma)), mvsim-dataset-gen only. -->
+    <!-- Optional, mvsim-dataset-gen only: exposure time [s] (motion blur, mean irradiance of up to
+         exposure_max_samples renders), vignetting of the irradiance (gain 1 + v1 r^2 + v2 r^4 + v3 r^6,
+         r: distance to the principal point over half the image diagonal) and camera response
+         (0: sRGB, else I = 255 E^(1/gamma) of the irradiance E in [0,1]). -->
     <exposure_time>${exposure_time|0}</exposure_time>
-    <exposure_samples>${exposure_samples|8}</exposure_samples>
+    <exposure_max_samples>${exposure_max_samples|8}</exposure_max_samples>
     <vignetting_v1>${vignetting_v1|0}</vignetting_v1>
     <vignetting_v2>${vignetting_v2|0}</vignetting_v2>
     <vignetting_v3>${vignetting_v3|0}</vignetting_v3>
-    <response_gamma>${response_gamma|1}</response_gamma>
+    <response_gamma>${response_gamma|0}</response_gamma>
 
     <!-- Whether the GUI preview subwindow for this sensor starts opened (true, default) or minimized (false) -->
     <preview_win_visible>${preview_win_visible|true}</preview_win_visible>

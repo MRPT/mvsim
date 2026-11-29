@@ -85,10 +85,11 @@ struct CameraImageGroundTruth
 	double rollingShutterLineTime = 0;	//!< [s], RGB only
 	int rollingShutterBands = 0;
 	double imageCircleFovDeg = 0;  //!< [deg], fisheye lenses; 0: none
+	bool cpuImageFormation = false;	 //!< Exposure, vignetting, response
 	double exposureTime = 0;  //!< [s], 0: instantaneous
-	int exposureSamples = 0;
+	int exposureMaxSamples = 0;
 	std::array<double, 3> vignetting = {0, 0, 0};
-	double responseGamma = 1;
+	double responseGamma = 0;  //!< 0: sRGB
 	std::string files;	//!< Path pattern, relative to the dataset directory
 	bool isDepth = false;
 	double depthUnit = 0;  //!< [m]

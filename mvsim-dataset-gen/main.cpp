@@ -815,12 +815,15 @@ int main(int argc, char** argv)
 				m.rollingShutterLineTime = cam->imageOptions().rollingShutterLineTime;
 				m.rollingShutterBands = cam->imageOptions().rollingShutterBands;
 				m.imageCircleFovDeg = cam->imageOptions().imageCircleFovDeg;
+				const auto& io = cam->imageOptions();
+				ASSERTMSG_(
+					io.exposureTime <= cam->sensor_period(),
+					"Camera '" + label + "': <exposure_time> must not exceed the sensor period");
 				// Deterministic image formation, also off in ideal (noiseless) data:
 				if (!noiseless)
 				{
-					const auto& io = cam->imageOptions();
 					m.exposureTime = io.exposureTime;
-					m.exposureSamples = io.exposureSamples;
+					m.exposureMaxSamples = io.exposureMaxSamples;
 					m.vignetting = {io.vignettingV1, io.vignettingV2, io.vignettingV3};
 					m.responseGamma = io.responseGamma;
 				}
@@ -850,18 +853,28 @@ int main(int argc, char** argv)
 				im.rollingShutterLineTime = sm.rollingShutterLineTime;
 				im.rollingShutterBands = sm.rollingShutterBands;
 				im.imageCircleFovDeg = sm.imageCircleFovDeg;
+				im.cpuImageFormation = sm.needsCpuImageFormation();
 				im.exposureTime = sm.exposureTime;
-				im.exposureSamples = sm.exposureSamples;
+				im.exposureMaxSamples = sm.exposureMaxSamples;
 				im.vignetting = sm.vignetting;
 				im.responseGamma = sm.responseGamma;
 				im.files = imagesDirName + "/" + label + "_%06d.png";
 				camGt.rgb = im;
 				groundTruth.cameras.push_back(camGt);
 
+				// With an exposure, images are exposed within the trajectory: the
+				// first one half an exposure after its start, the last one (its
+				// last row, with a rolling shutter) ending by its end.
+				const double halfExposure = 0.5 * sm.exposureTime;
+				const double lastRowDelay = sm.rollingShutterLineTime * (sm.camera.nrows - 1);
 				gens.push_back(
-					{label, t0, cam->sensor_period(),
-					 [&, sim](double t) -> mrpt::obs::CObservation::Ptr
+					{label, t0 + halfExposure, cam->sensor_period(),
+					 [&, sim, halfExposure, lastRowDelay](double t) -> mrpt::obs::CObservation::Ptr
 					 {
+						 if (halfExposure > 0 && t + lastRowDelay + halfExposure > t1 + 1e-9)
+						 {
+							 return nullptr;
+						 }
 						 nImages++;
 						 return sim->simulate(*cameraScene, traj, t);
 					 },
@@ -1052,6 +1065,15 @@ int main(int argc, char** argv)
 				"[mvsim-dataset-gen] Camera '%s': %zu frames, %.1f ms rendering and %.1f ms "
 				"writing per frame.\n",
 				label.c_str(), tm.frames, 1e3 * tm.render / n, 1e3 * tm.write / n);
+			if (tm.maxExposureStep > 0)
+			{
+				std::cout << mrpt::format(
+					"[mvsim-dataset-gen] Camera '%s': motion between exposure renders up to %.2f "
+					"px%s\n",
+					label.c_str(), tm.maxExposureStep,
+					tm.maxExposureStep > 1.0 ? " (gaps in the blur: raise <exposure_max_samples>)"
+											 : ".");
+			}
 		};
 		for (size_t i = 0; i < rgbSims.size(); i++)
 		{

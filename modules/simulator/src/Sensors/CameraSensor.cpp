@@ -303,7 +303,7 @@ void CameraDistortionOptions::declareParams(
 	params[prefix + "rolling_shutter_line_time"] = TParamEntry("%lf", &rollingShutterLineTime);
 	params[prefix + "rolling_shutter_bands"] = TParamEntry("%i", &rollingShutterBands);
 	params[prefix + "exposure_time"] = TParamEntry("%lf", &exposureTime);
-	params[prefix + "exposure_samples"] = TParamEntry("%i", &exposureSamples);
+	params[prefix + "exposure_max_samples"] = TParamEntry("%i", &exposureMaxSamples);
 	params[prefix + "vignetting_v1"] = TParamEntry("%lf", &vignettingV1);
 	params[prefix + "vignetting_v2"] = TParamEntry("%lf", &vignettingV2);
 	params[prefix + "vignetting_v3"] = TParamEntry("%lf", &vignettingV3);
@@ -326,14 +326,14 @@ void CameraDistortionOptions::applyTo(mrpt::img::TCamera& cam) const
 	ASSERTMSG_(
 		std::isfinite(exposureTime) && exposureTime >= 0,
 		"<exposure_time> must be a finite, non-negative number");
-	ASSERTMSG_(exposureSamples >= 1, "<exposure_samples> must be at least 1");
+	ASSERTMSG_(exposureMaxSamples >= 1, "<exposure_max_samples> must be at least 1");
 	for (const double v : {vignettingV1, vignettingV2, vignettingV3})
 	{
 		ASSERTMSG_(std::isfinite(v), "Vignetting coefficients must be finite numbers");
 	}
 	ASSERTMSG_(
-		std::isfinite(responseGamma) && responseGamma > 0,
-		"<response_gamma> must be a finite, positive number");
+		std::isfinite(responseGamma) && responseGamma >= 0,
+		"<response_gamma> must be a finite, non-negative number (0: sRGB)");
 	ASSERTMSG_(
 		std::isfinite(imageCircleFovDeg) && imageCircleFovDeg >= 0 && imageCircleFovDeg <= 360,
 		"<image_circle_fov_deg> must be a number between 0 and 360");
