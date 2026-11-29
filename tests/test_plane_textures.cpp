@@ -62,7 +62,8 @@ std::string worldXml(const std::string& tex)
 		"<x0>6</x0><y0>-10</y0><x1>6</x1><y1>10</y1>", "<x0>5</x0><y0>3</y0><x1>-5</x1><y1>3</y1>",
 		"<x0>-8</x0><y0>-2</y0><x1>-3</x1><y1>-8</y1>"};
 
-	std::string xml = R"(<mvsim_world version="1.0">)";
+	std::string xml = R"(<mvsim_world version="1.0">
+<georeference><latitude>36.0</latitude><longitude>-2.0</longitude><height>0</height></georeference>)";
 	for (const char* e : ends)
 	{
 		for (const char* thickness : {"", "<thickness>0.2</thickness>"})
@@ -84,6 +85,9 @@ std::string worldXml(const std::string& tex)
 <element class="horizontal_plane"><x_min>-3</x_min><y_min>1</y_min><x_max>5</x_max><y_max>4.5</y_max>
   <z>0.1</z>)" +
 		   texTag + sizes + R"(</element>
+<element class="horizontal_plane"><geo_corner_sw>35.9999 -2.0001</geo_corner_sw>
+  <geo_corner_ne>36.0001 -1.9998</geo_corner_ne>)" +
+		   texTag + R"(</element>
 </mvsim_world>)";
 	return xml;
 }
@@ -187,23 +191,23 @@ Expected expectedForWall(const mvsim::VerticalPlane& w, const mrpt::viz::TTriang
 		{
 			continue;
 		}
-		const TPoint3Df b0 = p0 + d * o0 + up * (o.z_min - w.z());
-		const TPoint3Df b1 = p0 + d * o1 + up * (o.z_min - w.z());
+		// Textures continue those of the wall: heights from its bottom,
+		// lengths along it from p0:
 		if (near(s, o0))
 		{
-			return {"left jamb", d, left, b0 - left * halfT};
+			return {"left jamb", d, left, p0 + d * o0 - left * halfT};
 		}
 		if (near(s, o1))
 		{
-			return {"right jamb", d * -1.0f, left * -1.0f, b1 + left * halfT};
+			return {"right jamb", d * -1.0f, left * -1.0f, p0 + d * o1 + left * halfT};
 		}
 		if (near(c.z, o.z_max))
 		{
-			return {"lintel", up * -1.0f, d, b0 + left * halfT + up * (o.z_max - o.z_min)};
+			return {"lintel", up * -1.0f, d, p0 + left * halfT + up * (o.z_max - w.z())};
 		}
 		if (near(c.z, o.z_min))
 		{
-			return {"sill", up, d, b0 - left * halfT};
+			return {"sill", up, d, p0 - left * halfT + up * (o.z_min - w.z())};
 		}
 	}
 	if (near(c.z, w.z()))
@@ -246,6 +250,29 @@ bool checkTriangle(const mrpt::viz::TTriangle& t, const Expected& e)
 	return ok;
 }
 
+/** A georeferenced plane covers its image once, north up, with the same
+ * texture coordinates as before planes were fixed: v from 1 to 0 northwards */
+bool checkGeoreferenced(
+	const mrpt::viz::CSetOfTexturedTriangles& obj, const mvsim::HorizontalPlane& hp)
+{
+	bool ok = obj.getTrianglesCount() == 2;
+	for (size_t i = 0; i < obj.getTrianglesCount(); i++)
+	{
+		const auto& t = obj.getTriangle(i);
+		const auto& p0 = t.vertices[0].xyzrgba.pt;
+		const auto n = (t.vertices[1].xyzrgba.pt - p0).cross(t.vertices[2].xyzrgba.pt - p0);
+		ok = ok && n.z > 0;
+		for (int k = 0; k < 3; k++)
+		{
+			const auto& p = t.vertices[k].xyzrgba.pt;
+			const float u = (p.x - hp.xMin()) / (hp.xMax() - hp.xMin());
+			const float v = (hp.yMax() - p.y) / (hp.yMax() - hp.yMin());
+			ok = ok && std::abs(t.u(k) - u) < 1e-6f && std::abs(t.v(k) - v) < 1e-6f;
+		}
+	}
+	return ok;
+}
+
 void test_planes()
 {
 	mvsim::World world;
@@ -274,6 +301,11 @@ void test_planes()
 		}
 		walls += vp ? 1 : 0;
 		floors += hp ? 1 : 0;
+		if (hp && floors == 2)
+		{
+			EXPECT_TRUE(checkGeoreferenced(*obj, *hp));
+			continue;
+		}
 		for (size_t i = 0; i < obj->getTrianglesCount(); i++)
 		{
 			const auto& t = obj->getTriangle(i);
@@ -290,7 +322,7 @@ void test_planes()
 		}
 	}
 	EXPECT_TRUE(walls == 13);
-	EXPECT_TRUE(floors == 1);
+	EXPECT_TRUE(floors == 2);
 	EXPECT_TRUE(bad == 0);
 	EXPECT_TRUE(faces.count("unknown") == 0);
 	// All kinds of faces were checked:
@@ -302,6 +334,23 @@ void test_planes()
 	}
 	std::cout << "\n";
 }
+void test_too_thin_wall()
+{
+	mvsim::World world;
+	std::string error;
+	try
+	{
+		world.load_from_XML(R"(<mvsim_world version="1.0">
+  <element class="vertical_plane"><x0>0</x0><y0>0</y0><x1>2</x1><y1>0</y1>
+    <thickness>0.001</thickness></element>
+</mvsim_world>)");
+	}
+	catch (const std::exception& e)
+	{
+		error = e.what();
+	}
+	EXPECT_TRUE(error.find("<thickness> must be at least") != std::string::npos);
+}
 }  // namespace
 
 int main()
@@ -309,6 +358,7 @@ int main()
 	try
 	{
 		test_planes();
+		test_too_thin_wall();
 	}
 	catch (const std::exception& e)
 	{
