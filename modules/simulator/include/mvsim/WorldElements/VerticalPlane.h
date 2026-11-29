@@ -123,7 +123,8 @@ class VerticalPlane : public WorldElementBase
 	std::string normalMapFileName_;
 
 	float z_ = .0f, height_ = 3.0f;
-	std::string cull_faces_ = "NONE";
+	/** Default BACK: all faces point outwards, so only hidden ones are skipped */
+	std::string cull_faces_ = "BACK";
 
 	mrpt::viz::CTexturedPlane::Ptr gl_plane_;
 	mrpt::viz::CSetOfTexturedTriangles::Ptr gl_plane_text_;

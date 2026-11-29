@@ -15,6 +15,7 @@
 
 #include <array>
 #include <iostream>
+#include <mutex>
 #include <rapidxml.hpp>
 
 #include "JointXMLnode.h"
@@ -27,6 +28,8 @@ using namespace std;
 namespace
 {
 mrpt::math::TPoint3Df withZ(const mrpt::math::TPoint2Df& p, float z) { return {p.x, p.y, z}; }
+
+std::once_flag frontCullWarning;
 }  // namespace
 
 VerticalPlane::VerticalPlane(World* parent, const rapidxml::xml_node<char>* root)
@@ -79,6 +82,21 @@ void VerticalPlane::loadConfigFrom(const rapidxml::xml_node<char>* root)
 	params["normal_map"] = TParamEntry("%s", &normalMapFileName_);
 
 	parse_xmlnode_children_as_param(*root, params, world_->user_defined_variables());
+
+	if (cull_faces_ == "FRONT")
+	{
+		std::call_once(
+			frontCullWarning,
+			[this]()
+			{
+				parent()->logFmt(
+					mrpt::system::LVL_WARN,
+					"vertical_plane from (%g,%g) to (%g,%g): <cull_face>FRONT</cull_face> hides "
+					"the faces seen from outside, since all faces of vertical planes point "
+					"outwards: use BACK (the default) or NONE. (Shown once.)",
+					x0_, y0_, x1_, y1_);
+			});
+	}
 
 	// Parse openings (doors and windows):
 	// --------------------------------------------------------
