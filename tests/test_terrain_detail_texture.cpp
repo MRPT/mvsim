@@ -70,6 +70,7 @@ std::string saveTemp(const mrpt::img::CImage& img)
 	return f;
 }
 
+#if defined(MRPT_VIZ_HAS_DETAIL_MAPS)
 bool samePixel(
 	const mrpt::img::CImage& a, int ua, int va, const mrpt::img::CImage& b, int ub, int vb)
 {
@@ -82,6 +83,7 @@ bool samePixel(
 	}
 	return true;
 }
+#endif
 
 /** Whether the normal map `rotated` is `src` rotated 90 degrees clockwise,
  * with its normals (r,g) -> (g, 255-r), then with its rows and/or columns

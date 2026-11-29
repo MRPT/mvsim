@@ -640,6 +640,8 @@ class World : public mrpt::system::COutputLogger
 	/** As getTextureImage(), with `transform` applied to the image. The
 	 * results are cached by file and `transformName` (and computed again
 	 * when the file is read again), so they share their pixel data too.
+	 * `transform` runs with the cache locked: it must not call
+	 * getTextureImage().
 	 */
 	mrpt::img::CImage getTextureImage(
 		const std::string& xmlPath, const std::string& transformName,
