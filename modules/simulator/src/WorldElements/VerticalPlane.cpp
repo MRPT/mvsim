@@ -13,6 +13,7 @@
 #include <mvsim/World.h>
 #include <mvsim/WorldElements/VerticalPlane.h>
 
+#include <array>
 #include <iostream>
 #include <rapidxml.hpp>
 
@@ -489,124 +490,42 @@ void VerticalPlane::renderWallFace(
 		const auto seg_p0_2d = p0 + TPoint2Df(dir.x, dir.y) * seg.pos_start + normal_offset;
 		const auto seg_p1_2d = p0 + TPoint2Df(dir.x, dir.y) * seg.pos_end + normal_offset;
 
-		if (texture)
+		// Texture coordinates are needed even without a texture: equal UVs at
+		// all vertices make the shading tangents degenerate (black faces).
+		const float u_min = seg.pos_start / textureSizeX_;
+		const float u_max = seg.pos_end / textureSizeX_;
+		const float v_min = seg.z_start / textureSizeY_;
+		const float v_max = seg.z_end / textureSizeY_;
+
+		// Corners: (start, bottom), (end, bottom), (end, top), (start, top)
+		const std::array<TPoint3Df, 4> pts = {
+			TPoint3Df(seg_p0_2d.x, seg_p0_2d.y, seg.z_start),
+			TPoint3Df(seg_p1_2d.x, seg_p1_2d.y, seg.z_start),
+			TPoint3Df(seg_p1_2d.x, seg_p1_2d.y, seg.z_end),
+			TPoint3Df(seg_p0_2d.x, seg_p0_2d.y, seg.z_end)};
+		const std::array<TPoint2Df, 4> uvs = {
+			TPoint2Df(u_min, v_min), TPoint2Df(u_max, v_min), TPoint2Df(u_max, v_max),
+			TPoint2Df(u_min, v_max)};
+
+		// Two triangles per segment, wound towards the face normal:
+		const std::array<std::array<int, 3>, 2> front_order = {{{0, 1, 2}, {0, 2, 3}}};
+		const std::array<std::array<int, 3>, 2> back_order = {{{0, 2, 1}, {0, 3, 2}}};
+		const auto& order = is_front_face ? front_order : back_order;
+
+		for (const auto& tri : order)
 		{
-			// Compute texture coordinates
-			const float u_min = seg.pos_start / textureSizeX_;
-			const float u_max = seg.pos_end / textureSizeX_;
-			const float v_min = seg.z_start / textureSizeY_;
-			const float v_max = seg.z_end / textureSizeY_;
-
-			// Triangle 1
+			mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
+			for (int i = 0; i < 3; i++)
 			{
-				mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-				if (is_front_face)
+				t.vertices[i].xyzrgba.pt = pts[tri[i]];
+				t.vertices[i].uv = uvs[tri[i]];
+				if (!texture)
 				{
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_start};
-					t.vertices[2].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-
-					t.vertices[0].uv = {u_min, v_min};
-					t.vertices[1].uv = {u_max, v_min};
-					t.vertices[2].uv = {u_max, v_max};
+					t.vertices[i].setColor(color_);
 				}
-				else
-				{
-					// Reverse winding for back face
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-					t.vertices[2].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_start};
-
-					// UV coordinates must match the new vertex order
-					t.vertices[0].uv = {u_min, v_min};	// p0, z_start
-					t.vertices[1].uv = {u_max, v_max};	// p1, z_end
-					t.vertices[2].uv = {u_max, v_min};	// p1, z_start
-				}
-
-				t.computeNormals();
-				gl_plane_text_->insertTriangle(t);
 			}
-
-			// Triangle 2
-			{
-				mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-				if (is_front_face)
-				{
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-					t.vertices[2].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_end};
-
-					t.vertices[0].uv = {u_min, v_min};
-					t.vertices[1].uv = {u_max, v_max};
-					t.vertices[2].uv = {u_min, v_max};
-				}
-				else
-				{
-					// Reverse winding for back face
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_end};
-					t.vertices[2].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-
-					// UV coordinates must match the new vertex order
-					t.vertices[0].uv = {u_min, v_min};	// p0, z_start
-					t.vertices[1].uv = {u_min, v_max};	// p0, z_end
-					t.vertices[2].uv = {u_max, v_max};	// p1, z_end
-				}
-
-				t.computeNormals();
-				gl_plane_text_->insertTriangle(t);
-			}
-		}
-		else
-		{
-			// Plain color
-			// Triangle 1
-			{
-				mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-				if (is_front_face)
-				{
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_start};
-					t.vertices[2].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-				}
-				else
-				{
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-					t.vertices[2].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_start};
-				}
-
-				t.vertices[0].setColor(color_);
-				t.vertices[1].setColor(color_);
-				t.vertices[2].setColor(color_);
-
-				t.computeNormals();
-				gl_plane_text_->insertTriangle(t);
-			}
-
-			// Triangle 2
-			{
-				mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-				if (is_front_face)
-				{
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-					t.vertices[2].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_end};
-				}
-				else
-				{
-					t.vertices[0].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_start};
-					t.vertices[1].xyzrgba.pt = {seg_p0_2d.x, seg_p0_2d.y, seg.z_end};
-					t.vertices[2].xyzrgba.pt = {seg_p1_2d.x, seg_p1_2d.y, seg.z_end};
-				}
-
-				t.vertices[0].setColor(color_);
-				t.vertices[1].setColor(color_);
-				t.vertices[2].setColor(color_);
-
-				t.computeNormals();
-				gl_plane_text_->insertTriangle(t);
-			}
+			t.computeNormals();
+			gl_plane_text_->insertTriangle(t);
 		}
 	}
 }
@@ -639,17 +558,12 @@ void VerticalPlane::renderWallEdges(
 			t.vertices[1].xyzrgba.pt = v1;
 			t.vertices[2].xyzrgba.pt = v2;
 
-			if (texture)
+			t.vertices[0].uv = {u0, v0_uv};
+			t.vertices[1].uv = {u1, v0_uv};
+			t.vertices[2].uv = {u1, v1_uv};
+			if (!texture)
 			{
-				t.vertices[0].uv = {u0, v0_uv};
-				t.vertices[1].uv = {u1, v0_uv};
-				t.vertices[2].uv = {u1, v1_uv};
-			}
-			else
-			{
-				t.vertices[0].setColor(color_);
-				t.vertices[1].setColor(color_);
-				t.vertices[2].setColor(color_);
+				t.setColor(color_);
 			}
 
 			t.computeNormals();
@@ -663,17 +577,12 @@ void VerticalPlane::renderWallEdges(
 			t.vertices[1].xyzrgba.pt = v2;
 			t.vertices[2].xyzrgba.pt = v3;
 
-			if (texture)
+			t.vertices[0].uv = {u0, v0_uv};
+			t.vertices[1].uv = {u1, v1_uv};
+			t.vertices[2].uv = {u0, v1_uv};
+			if (!texture)
 			{
-				t.vertices[0].uv = {u0, v0_uv};
-				t.vertices[1].uv = {u1, v1_uv};
-				t.vertices[2].uv = {u0, v1_uv};
-			}
-			else
-			{
-				t.vertices[0].setColor(color_);
-				t.vertices[1].setColor(color_);
-				t.vertices[2].setColor(color_);
+				t.setColor(color_);
 			}
 
 			t.computeNormals();
@@ -725,17 +634,12 @@ void VerticalPlane::renderOpeningReveals(
 			t.vertices[1].xyzrgba.pt = v1;
 			t.vertices[2].xyzrgba.pt = v2;
 
-			if (texture)
+			t.vertices[0].uv = {u0, v0_uv};
+			t.vertices[1].uv = {u1, v0_uv};
+			t.vertices[2].uv = {u1, v1_uv};
+			if (!texture)
 			{
-				t.vertices[0].uv = {u0, v0_uv};
-				t.vertices[1].uv = {u1, v0_uv};
-				t.vertices[2].uv = {u1, v1_uv};
-			}
-			else
-			{
-				t.vertices[0].setColor(color_);
-				t.vertices[1].setColor(color_);
-				t.vertices[2].setColor(color_);
+				t.setColor(color_);
 			}
 
 			t.computeNormals();
@@ -749,17 +653,12 @@ void VerticalPlane::renderOpeningReveals(
 			t.vertices[1].xyzrgba.pt = v2;
 			t.vertices[2].xyzrgba.pt = v3;
 
-			if (texture)
+			t.vertices[0].uv = {u0, v0_uv};
+			t.vertices[1].uv = {u1, v1_uv};
+			t.vertices[2].uv = {u0, v1_uv};
+			if (!texture)
 			{
-				t.vertices[0].uv = {u0, v0_uv};
-				t.vertices[1].uv = {u1, v1_uv};
-				t.vertices[2].uv = {u0, v1_uv};
-			}
-			else
-			{
-				t.vertices[0].setColor(color_);
-				t.vertices[1].setColor(color_);
-				t.vertices[2].setColor(color_);
+				t.setColor(color_);
 			}
 
 			t.computeNormals();

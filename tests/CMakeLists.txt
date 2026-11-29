@@ -71,6 +71,12 @@ mvsim_add_test(
 	)
 
 mvsim_add_test(
+	TARGET test_gnss_correlated_error
+	SOURCES test_gnss_correlated_error.cpp
+	LINK_LIBRARIES mvsim::simulator
+	)
+
+mvsim_add_test(
 	TARGET test_georef_texture
 	SOURCES test_georef_texture.cpp
 	LINK_LIBRARIES mvsim::simulator
@@ -215,6 +221,12 @@ mvsim_add_test(
 	)
 
 mvsim_add_test(
+	TARGET test_vertical_plane_tangents
+	SOURCES test_vertical_plane_tangents.cpp
+	LINK_LIBRARIES mvsim::simulator
+	)
+
+mvsim_add_test(
 	TARGET test_slope_load
 	SOURCES test_slope_load.cpp
 	LINK_LIBRARIES mvsim::simulator
@@ -253,6 +265,12 @@ mvsim_add_test(
 mvsim_add_test(
 	TARGET test_lidar3d_model
 	SOURCES test_lidar3d_model.cpp
+	LINK_LIBRARIES mvsim::raytracer
+	)
+
+mvsim_add_test(
+	TARGET test_sky_visibility
+	SOURCES test_sky_visibility.cpp
 	LINK_LIBRARIES mvsim::raytracer
 	)
 

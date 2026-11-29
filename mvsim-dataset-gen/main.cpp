@@ -30,6 +30,7 @@
 #include <mvsim/VehicleBase.h>
 #include <mvsim/World.h>
 #include <mvsim/raytracer/Lidar3DModel.h>
+#include <mvsim/raytracer/SkyVisibility.h>
 
 #include <CLI/CLI.hpp>
 #include <algorithm>
@@ -42,6 +43,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <random>
 #include <set>
@@ -210,6 +212,35 @@ std::string fileNameOf(const std::string& path)
 {
 	const size_t slash = path.find_last_of("/\\");
 	return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+/** One row of a GNSS epochs file (see docs/mvsim-dataset-gen.rst). */
+void writeGnssEpoch(
+	std::ostream& o, double t, double skyFraction, const mvsim::GNSS::ReadingError& e)
+{
+	o << std::fixed << std::setprecision(7) << t << std::defaultfloat << std::setprecision(10);
+	if (std::isnan(skyFraction))
+	{
+		o << " nan";
+	}
+	else
+	{
+		o << " " << skyFraction;
+	}
+	if (e.quality.outage)
+	{
+		o << " outage nan nan nan nan nan nan nan nan nan\n";
+		return;
+	}
+	o << " " << mvsim::GNSS::fixTypeName(e.quality.fix_type);
+	for (const auto& v : {e.total(), e.correlated, e.offset})
+	{
+		for (const double x : {v.x, v.y, v.z})
+		{
+			o << " " << (x == 0 ? 0.0 : x);	 // no "-0"
+		}
+	}
+	o << "\n";
 }
 }  // namespace
 
@@ -703,6 +734,7 @@ int main(int argc, char** argv)
 		}
 
 		size_t nGnss = 0;
+		std::vector<std::pair<std::string, std::shared_ptr<std::ofstream>>> epochFiles;
 		for (size_t gnssIdx = 0; gnssIdx < gnssSensors.size(); gnssIdx++)
 		{
 			const auto& gnss = gnssSensors[gnssIdx];
@@ -710,20 +742,73 @@ int main(int argc, char** argv)
 			gnssRng->randomize(seed ^ (0x85EBCA6Bu * static_cast<unsigned>(gnssIdx + 1)));
 			const double gnssNoiseScale = noiseless ? 0.0 : noiseScale;
 
+			// The sky directions to cast, if the sky visibility model is on:
+			const auto& sky = gnss->skyVisibility();
+			auto skyDirs = std::make_shared<std::vector<mrpt::math::TVector3D>>();
+			if (sky.enabled)
+			{
+				*skyDirs =
+					mvsim::rt::skyDirections(sky.rays, mrpt::DEG2RAD(sky.elevation_mask_deg));
+			}
+			const double skyMaxRange = sky.max_range;
+			auto skyWarned = std::make_shared<bool>(false);
+
 			GnssGroundTruth gnssGt;
 			gnssGt.label = gnss->getName();
 			gnssGt.sensor = gnss.get();
 			gnssGt.clockOffset = clockOffsetOf(gnssGt.label);
 			gnssGt.noiseScale = gnssNoiseScale;
+
+			// The quality and errors of every epoch:
+			const std::string epochsPath =
+				mrpt::system::fileNameChangeExtension(outputPath, gnssGt.label + ".gnss.txt");
+			auto epochsOut = std::make_shared<std::ofstream>(epochsPath);
+			if (!epochsOut->is_open())
+			{
+				THROW_EXCEPTION("Cannot write '" + epochsPath + "'");
+			}
+			epochFiles.emplace_back(epochsPath, epochsOut);
+			*epochsOut << "# t visible_fraction quality error_e error_n error_u correlated_e "
+						  "correlated_n correlated_u offset_e offset_n offset_u\n"
+						  "# Each epoch at its sampling time [s]: visible sky fraction (nan "
+						  "without sky visibility model), quality in effect or outage, and ENU "
+						  "error added to the reading [m]: total, its correlated part and its "
+						  "event offset part (the rest is white noise)\n";
+			gnssGt.epochsFile = fileNameOf(epochsPath);
 			groundTruth.gnss.push_back(gnssGt);
 
 			gens.push_back(
 				{gnssGt.label, t0, gnss->sensor_period(),
-				 [&, gnss, gnssRng, gnssNoiseScale](double t) -> mrpt::obs::CObservation::Ptr
+				 [&, gnss, gnssRng, gnssNoiseScale, skyDirs, skyMaxRange, skyWarned,
+				  epochsOut](double t) -> mrpt::obs::CObservation::Ptr
 				 {
+					 const mrpt::poses::CPose3D vehiclePose = traj.poseAt(t);
+					 double skyFraction = std::numeric_limits<double>::quiet_NaN();
+					 std::optional<mvsim::GNSS::Quality> baseQuality;
+					 if (!skyDirs->empty())
+					 {
+						 const auto antenna =
+							 (vehiclePose + gnss->sensorPoseOnVehicle()).translation();
+						 skyFraction =
+							 mvsim::rt::openSkyFraction(scene, antenna, *skyDirs, skyMaxRange);
+						 baseQuality = gnss->skyVisibilityQuality(skyFraction);
+						 if (!*skyWarned && !mvsim::rt::isAboveSurface(scene, antenna))
+						 {
+							 *skyWarned = true;
+							 std::cerr
+								 << "[mvsim-dataset-gen] Warning: at t=" << mrpt::format("%.3f", t)
+								 << ", the antenna of '" << gnss->getName()
+								 << "': no surface found below it, or it is on or inside "
+									"some geometry (inside a solid or below the ground, its "
+									"sky visibility is wrong).\n";
+						 }
+					 }
 					 // The degradation events are timed from the trajectory start:
+					 mvsim::GNSS::ReadingError error;
 					 auto obs = gnss->simulateReading(
-						 traj.poseAt(t), t - t0, timeFromSeconds(t), *gnssRng, gnssNoiseScale);
+						 vehiclePose, t - t0, timeFromSeconds(t), *gnssRng, gnssNoiseScale,
+						 baseQuality, &error);
+					 writeGnssEpoch(*epochsOut, t, skyFraction, error);
 					 if (obs)
 					 {
 						 nGnss++;
@@ -815,6 +900,18 @@ int main(int argc, char** argv)
 				m.rollingShutterLineTime = cam->imageOptions().rollingShutterLineTime;
 				m.rollingShutterBands = cam->imageOptions().rollingShutterBands;
 				m.imageCircleFovDeg = cam->imageOptions().imageCircleFovDeg;
+				const auto& io = cam->imageOptions();
+				ASSERTMSG_(
+					io.exposureTime <= cam->sensor_period(),
+					"Camera '" + label + "': <exposure_time> must not exceed the sensor period");
+				// Deterministic image formation, also off in ideal (noiseless) data:
+				if (!noiseless)
+				{
+					m.exposureTime = io.exposureTime;
+					m.exposureMaxSamples = io.exposureMaxSamples;
+					m.vignetting = {io.vignettingV1, io.vignettingV2, io.vignettingV3};
+					m.responseGamma = io.responseGamma;
+				}
 				auto sim = std::make_shared<RgbCameraSim>(
 					m, label, imagesDir, imageWriter, cameraNoiseSeed(seed, label), firstRenderer);
 				firstRenderer = false;
@@ -841,14 +938,30 @@ int main(int argc, char** argv)
 				im.rollingShutterLineTime = sm.rollingShutterLineTime;
 				im.rollingShutterBands = sm.rollingShutterBands;
 				im.imageCircleFovDeg = sm.imageCircleFovDeg;
+				im.cpuImageFormation = sm.needsCpuImageFormation();
+				im.exposureTime = sm.exposureTime;
+				im.exposureMaxSamples = sm.exposureMaxSamples;
+				im.vignetting = sm.vignetting;
+				im.responseGamma = sm.responseGamma;
 				im.files = imagesDirName + "/" + label + "_%06d.png";
 				camGt.rgb = im;
 				groundTruth.cameras.push_back(camGt);
 
+				// Frames are at t0 + k T whatever the noise options, so that runs with
+				// and without an exposure (or --noiseless) pair frame by frame. With an
+				// exposure (as configured), a frame whose exposure (its last row, with
+				// a rolling shutter) is not within [t0, t1] is not generated.
+				const double halfExposure = 0.5 * io.exposureTime;
+				const double lastRowDelay = sm.rollingShutterLineTime * (sm.camera.nrows - 1);
 				gens.push_back(
 					{label, t0, cam->sensor_period(),
-					 [&, sim](double t) -> mrpt::obs::CObservation::Ptr
+					 [&, sim, halfExposure, lastRowDelay](double t) -> mrpt::obs::CObservation::Ptr
 					 {
+						 if (halfExposure > 0 && (t - halfExposure < t0 - 1e-9 ||
+												  t + lastRowDelay + halfExposure > t1 + 1e-9))
+						 {
+							 return nullptr;
+						 }
 						 nImages++;
 						 return sim->simulate(*cameraScene, traj, t);
 					 },
@@ -992,6 +1105,14 @@ int main(int argc, char** argv)
 		{
 			imageWriter->finish();
 		}
+		for (const auto& [path, f] : epochFiles)
+		{
+			f->close();
+			if (f->fail())
+			{
+				THROW_EXCEPTION("Error writing '" + path + "'");
+			}
+		}
 
 		std::cout << "[mvsim-dataset-gen] Wrote " << nSweeps << " lidar sweep(s) from "
 				  << lidars.size() << " sensor(s), " << nImuSamples << " IMU sample(s) from "
@@ -1039,6 +1160,15 @@ int main(int argc, char** argv)
 				"[mvsim-dataset-gen] Camera '%s': %zu frames, %.1f ms rendering and %.1f ms "
 				"writing per frame.\n",
 				label.c_str(), tm.frames, 1e3 * tm.render / n, 1e3 * tm.write / n);
+			if (tm.maxExposureStep > 0)
+			{
+				std::cout << mrpt::format(
+					"[mvsim-dataset-gen] Camera '%s': camera motion between exposure renders up to "
+					"%.2f px%s\n",
+					label.c_str(), tm.maxExposureStep,
+					tm.maxExposureStep > 1.0 ? " (gaps in the blur: raise <exposure_max_samples>)"
+											 : ".");
+			}
 		};
 		for (size_t i = 0; i < rgbSims.size(); i++)
 		{

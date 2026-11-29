@@ -6,6 +6,13 @@
     <horizontal_std_noise>${sensor_horizontal_std_noise|2.0}</horizontal_std_noise>
     <vertical_std_noise>${sensor_vertical_std_noise|4.0}</vertical_std_noise>
 
+    <!-- Time-correlated error (first-order Gauss-Markov per ENU axis), added to
+         the white noise: stationary 1-sigma [meters] (0: disabled) and time
+         constant [seconds] -->
+    <correlated_horizontal_std>${sensor_correlated_horizontal_std|0}</correlated_horizontal_std>
+    <correlated_vertical_std>${sensor_correlated_vertical_std|0}</correlated_vertical_std>
+    <correlated_time_constant>${sensor_correlated_time_constant|60}</correlated_time_constant>
+
     <!-- Reported fix type: no_fix, single, dgps, rtk_float, rtk_fixed -->
     <fix_type>${sensor_fix_type|dgps}</fix_type>
 
