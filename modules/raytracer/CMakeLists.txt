@@ -6,6 +6,7 @@ set(RayTracer_SRCS
 	src/Lidar3DModel.cpp
 	src/Primitive.cpp
 	src/RayScene.cpp
+	src/SkyVisibility.cpp
 	src/VecOps.h
 	include/mvsim/raytracer/AABB.h
 	include/mvsim/raytracer/BVH.h
@@ -13,6 +14,7 @@ set(RayTracer_SRCS
 	include/mvsim/raytracer/Primitive.h
 	include/mvsim/raytracer/Ray.h
 	include/mvsim/raytracer/RayScene.h
+	include/mvsim/raytracer/SkyVisibility.h
 )
 
 # Declare the target (a library). No Box2D, no GUI, no ZMQ, no Protobuf:
