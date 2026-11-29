@@ -8,6 +8,12 @@ World elements define the static and dynamic components of the simulation enviro
 These elements provide visual references, terrain data, collision geometry, and logical regions
 for robot simulation scenarios.
 
+.. note::
+   Texture and normal map images are read once per file (and again if the file changes), and
+   their pixel data is shared by all the world elements and blocks using them, so MRPT uploads
+   each file to the GPU once per OpenGL context and texture options, instead of once per element
+   (details in :ref:`block textures <world_blocks_textures>`).
+
 
 .. contents::
    :depth: 1
@@ -94,7 +100,9 @@ ground floor or ceiling. Supports textures, collision detection, and shadow rend
 * **<cull_face>** - Face culling mode: NONE, FRONT, or BACK
 * **<texture>** - Optional texture image path (local or remote URL)
 * **<normal_map>** - Optional normal map for the texture (OpenGL convention: green points to the image top)
-* **<texture_size_x>, <texture_size_y>** - Texture tiling size in world units
+* **<texture_size_x>, <texture_size_y>** - Texture tiling size in world units. The texture starts
+  at ``(x_min, y_min)``; seen from above, the image is flipped vertically (its top row towards -Y),
+  unless it is georeferenced (see below).
 * **<geo_corner_sw>, <geo_corner_ne>** - Optional ``latitude longitude`` (degrees) of the
   south-west and north-east corners of a **north-up** texture image, such as an orthophoto. They
   replace ``x_min``... ``y_max``, the texture sizes and the plane horizontal position and
@@ -147,7 +155,10 @@ for perimeter walls, barriers, and indoor partitions.
 * **<cull_face>** - Face culling mode: NONE, FRONT, or BACK
 * **<texture>** - Optional texture image path
 * **<normal_map>** - Optional normal map for the texture (OpenGL convention: green points to the image top)
-* **<texture_size_x>, <texture_size_y>** - Texture tiling size
+* **<texture_size_x>, <texture_size_y>** - Texture tiling size. Horizontally, the texture starts
+  at ``(x0, y0)`` and runs towards ``(x1, y1)``; vertically, the image top row is at the bottom.
+  Seen from the left of the segment from ``(x0, y0)`` to ``(x1, y1)``, the image is rotated 180
+  degrees; seen from its right, it is upside down.
 
 -------
 

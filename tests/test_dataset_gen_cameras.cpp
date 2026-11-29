@@ -34,6 +34,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <optional>
@@ -741,6 +742,347 @@ void test_determinism()
 	std::remove(traj.c_str());
 }
 
+/** Mass, mean and variance of the column of the linear "redness" (R - G of
+ * the decoded sRGB intensities, minus its mean on the window border, so that
+ * it is linear in the landmark coverage of each pixel) within `half` pixels
+ * of (u0, v0). */
+struct RedStats
+{
+	double mass = 0;
+	double mean = 0;
+	double var = 0;
+};
+
+double srgbDecode(uint8_t level)
+{
+	const double c = level / 255.0;
+	return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+}
+
+RedStats redStats(const mrpt::img::CImage& img, double u0, double v0, int half)
+{
+	const size_t nCh = img.channels();
+	const int uc = static_cast<int>(u0);
+	const int vc = static_cast<int>(v0);
+	const auto redness = [&](int u, int v)
+	{
+		const uint8_t* px = img.ptrLine<uint8_t>(v) + u * nCh;
+		return srgbDecode(px[0]) - srgbDecode(px[1]);
+	};
+	double border = 0;
+	int nBorder = 0;
+	for (int k = -half; k <= half; k++)
+	{
+		border += redness(uc + k, vc - half) + redness(uc + k, vc + half) +
+				  redness(uc - half, vc + k) + redness(uc + half, vc + k);
+		nBorder += 4;
+	}
+	border /= nBorder;
+
+	double sw = 0;
+	double su = 0;
+	double suu = 0;
+	for (int v = vc - half; v <= vc + half; v++)
+	{
+		for (int u = uc - half; u <= uc + half; u++)
+		{
+			const double w = redness(u, v) - border;
+			sw += w;
+			su += w * u;
+			suu += w * u * u;
+		}
+	}
+	RedStats st;
+	st.mass = sw;
+	if (sw > 0)
+	{
+		st.mean = su / sw;
+		st.var = suu / sw - st.mean * st.mean;
+	}
+	return st;
+}
+
+std::vector<mrpt::obs::CObservationImage::Ptr> loadImages(const std::string& out)
+{
+	mrpt::img::CImage::setImagesPathBase(imagesDirOf(out));
+	std::vector<mrpt::obs::CObservationImage::Ptr> images;
+	for (const auto& o : loadObservations(out))
+	{
+		if (auto im = std::dynamic_pointer_cast<mrpt::obs::CObservationImage>(o); im)
+		{
+			im->load();
+			images.push_back(im);
+		}
+	}
+	return images;
+}
+
+/** The landmark statistics over all frames of a camera run: the largest
+ * error of its column mean against `expectedU(t)`, the mean variance and
+ * the mean redness mass. */
+struct BlurStats
+{
+	int frames = 0;
+	double maxCenterError = 0;
+	double meanVar = 0;
+	double meanMass = 0;
+};
+
+BlurStats blurStats(
+	const std::string& out, const std::function<mrpt::math::TPoint2D(double)>& expected)
+{
+	BlurStats bs;
+	for (const auto& im : loadImages(out))
+	{
+		const auto p = expected(mrpt::Clock::toDouble(im->timestamp));
+		const auto st = redStats(im->image, p.x, p.y, 40);
+		bs.maxCenterError = std::max(bs.maxCenterError, std::abs(st.mean - p.x));
+		bs.meanVar += st.var;
+		bs.meanMass += st.mass;
+		bs.frames++;
+	}
+	if (bs.frames > 0)
+	{
+		bs.meanVar /= bs.frames;
+		bs.meanMass /= bs.frames;
+	}
+	return bs;
+}
+
+/** Lateral motion: the landmark moves L = f v T / depth pixels during the
+ * exposure. Its blurred image is the mean of n copies spread over L, which
+ * adds L^2/12 (1 - 1/n^2) to the variance of its columns and leaves its
+ * center (at the frame time, mid exposure) and total irradiance unchanged.
+ * `movingBlock`: the landmark moves instead of the camera. */
+void checkMotionBlur(bool movingBlock)
+{
+	constexpr double speed = 3.0;
+	constexpr double exposure = 0.04;
+	constexpr int n = 4;
+	const std::string traj = writeTrajectory(movingBlock ? 0.0 : speed);
+	std::string extraArgs = "--duration 0.5 --seed 3";
+	std::string blockTraj;
+	if (movingBlock)
+	{
+		// The landmark (pitched 90 deg) moves along +Y at `speed`:
+		blockTraj = tempPath("landmark.tum");
+		std::ofstream f(blockTraj);
+		f << std::fixed;
+		for (int i = 0; i <= 40; i++)
+		{
+			const double t = 0.1 * i;
+			f << kT0 + t << " " << kLandmark.x << " " << kLandmark.y + speed * t << " "
+			  << kLandmark.z << " 0 0.7071067811865476 0 0.7071067811865476\n";
+		}
+		extraArgs += " --moving-block \"landmark=" + blockTraj + "\"";
+	}
+	// The camera moves at +speed, or the landmark (projected as the camera
+	// moving at -speed):
+	const double relSpeed = movingBlock ? -speed : speed;
+	const auto expected = [&](double t)
+	{ return project(t, kLandmark.z, 500, 320, 240, relSpeed); };
+
+	const std::string outSharp = tempPath("sharp.rawlog");
+	const std::string outBlur = tempPath("blur.rawlog");
+	std::string world = writeWorld("", "");
+	EXPECT_TRUE(runDatasetGen(world, traj, outSharp, extraArgs) == 0);
+	world = writeWorld(
+		"<exposure_time>" + std::to_string(exposure) + "</exposure_time><exposure_max_samples>" +
+			std::to_string(n) + "</exposure_max_samples>",
+		"");
+	EXPECT_TRUE(runDatasetGen(world, traj, outBlur, extraArgs) == 0);
+
+	const auto sharp = blurStats(outSharp, expected);
+	const auto blur = blurStats(outBlur, expected);
+	EXPECT_GT(sharp.frames, 5);
+	EXPECT_GT(blur.frames, 5);
+	const double L = 500 * speed * exposure / (kLandmark.x - kCamX);
+	const double ratio = (blur.meanVar - sharp.meanVar) / (L * L / 12 * (1 - 1.0 / (n * n)));
+	const double massChange = std::abs(blur.meanMass / sharp.meanMass - 1);
+	EXPECT_GT(ratio, 0.85);
+	EXPECT_LT(ratio, 1.15);
+	EXPECT_LT(blur.maxCenterError, 0.15);
+	EXPECT_LT(massChange, 0.05);
+	std::cout << "Motion blur of " << L << " px (" << (movingBlock ? "moving block" : "camera")
+			  << "): added variance " << ratio << " of the expected, center error "
+			  << blur.maxCenterError << " px (sharp: " << sharp.maxCenterError
+			  << "), irradiance change " << massChange << "\n";
+
+	removeOutputs(outSharp);
+	removeOutputs(outBlur);
+	std::remove(world.c_str());
+	std::remove(traj.c_str());
+	if (!blockTraj.empty())
+	{
+		std::remove(blockTraj.c_str());
+	}
+}
+
+void test_motion_blur()
+{
+	checkMotionBlur(false);
+	checkMotionBlur(true);
+}
+
+void test_vignetting_and_response()
+{
+	// Without noise, each pixel is 255 (gain E)^(1 / gamma), with E the
+	// irradiance of the plain (sRGB) image:
+	constexpr double v1 = -0.3;
+	constexpr double v2 = 0.05;
+	constexpr double gamma = 1.8;
+	const std::string traj = writeTrajectory();
+	const std::string outPlain = tempPath("plain.rawlog");
+	const std::string outPhoto = tempPath("photo.rawlog");
+	std::string world = writeWorld("", "");
+	EXPECT_TRUE(runDatasetGen(world, traj, outPlain, "--duration 0.2 --seed 3") == 0);
+	world = writeWorld(
+		"<vignetting_v1>" + std::to_string(v1) + "</vignetting_v1><vignetting_v2>" +
+			std::to_string(v2) + "</vignetting_v2><response_gamma>" + std::to_string(gamma) +
+			"</response_gamma>",
+		"");
+	EXPECT_TRUE(runDatasetGen(world, traj, outPhoto, "--duration 0.2 --seed 3") == 0);
+
+	const auto plain = loadImages(outPlain);
+	const auto photo = loadImages(outPhoto);
+	EXPECT_TRUE(!plain.empty() && plain.size() == photo.size());
+	int maxErr = 0;
+	for (size_t i = 0; i < std::min(plain.size(), photo.size()); i++)
+	{
+		const auto& a = plain[i]->image;
+		const auto& b = photo[i]->image;
+		for (int v = 0; v < static_cast<int>(a.getHeight()); v++)
+		{
+			const uint8_t* ra = a.ptrLine<uint8_t>(v);
+			const uint8_t* rb = b.ptrLine<uint8_t>(v);
+			for (int u = 0; u < static_cast<int>(a.getWidth()); u++)
+			{
+				const double r2 = ((u - 320.0) * (u - 320.0) + (v - 240.0) * (v - 240.0)) /
+								  (0.25 * (640.0 * 640.0 + 480.0 * 480.0));
+				const double gain = 1 + r2 * (v1 + r2 * v2);
+				for (int c = 0; c < 3; c++)
+				{
+					const double e = std::clamp(gain * srgbDecode(ra[3 * u + c]), 0.0, 1.0);
+					const int expected = static_cast<int>(std::round(255 * std::pow(e, 1 / gamma)));
+					maxErr = std::max(maxErr, std::abs(expected - rb[3 * u + c]));
+				}
+			}
+		}
+	}
+	EXPECT_TRUE(maxErr <= 1);
+	std::cout << "Vignetting and response: max error " << maxErr << " levels\n";
+
+	removeOutputs(outPlain);
+	removeOutputs(outPhoto);
+	std::remove(world.c_str());
+	std::remove(traj.c_str());
+}
+
+void test_cpu_image_formation()
+{
+	// A still camera with an exposure gives the image of an instantaneous one
+	// (the sRGB response undoes the decoding exactly); its pixel noise has the
+	// given std and depends only on the seed.
+	const std::string traj = writeTrajectory(0.0);
+	const std::string outPlain = tempPath("still_plain.rawlog");
+	const std::string outExposed = tempPath("still_exposed.rawlog");
+	const std::string outNoisyA = tempPath("still_noisyA.rawlog");
+	const std::string outNoisyB = tempPath("still_noisyB.rawlog");
+	const std::string args = "--duration 0.2 --seed 3";
+	std::string world = writeWorld("", "");
+	EXPECT_TRUE(runDatasetGen(world, traj, outPlain, args) == 0);
+	world = writeWorld("<exposure_time>0.01</exposure_time>", "");
+	EXPECT_TRUE(runDatasetGen(world, traj, outExposed, args) == 0);
+	world =
+		writeWorld("<exposure_time>0.01</exposure_time><image_noise_std>3</image_noise_std>", "");
+	EXPECT_TRUE(runDatasetGen(world, traj, outNoisyA, args) == 0);
+	EXPECT_TRUE(runDatasetGen(world, traj, outNoisyB, args) == 0);
+	// --noiseless turns the exposure off but keeps the frame times:
+	const std::string outIdeal = tempPath("still_ideal.rawlog");
+	EXPECT_TRUE(runDatasetGen(world, traj, outIdeal, args + " --noiseless") == 0);
+
+	const auto plain = loadImages(outPlain);
+	const auto exposed = loadImages(outExposed);
+	const auto noisyA = loadImages(outNoisyA);
+	const auto noisyB = loadImages(outNoisyB);
+	const auto ideal = loadImages(outIdeal);
+	bool sameTimes = ideal.size() == noisyA.size();
+	for (size_t i = 0; sameTimes && i < ideal.size(); i++)
+	{
+		sameTimes = ideal[i]->timestamp == noisyA[i]->timestamp;
+	}
+	EXPECT_TRUE(sameTimes);
+	// Frames keep their times; with an exposure the first and last ones
+	// (exposed before the start and after the end of the interval) are not
+	// generated. The camera does not move, so frames are compared in order.
+	EXPECT_GT(plain.size(), 3U);
+	EXPECT_TRUE(exposed.size() + 2 == plain.size());
+	EXPECT_TRUE(noisyA.size() == exposed.size() && noisyA.size() == noisyB.size());
+	EXPECT_TRUE(
+		!exposed.empty() && plain.size() > 1 && exposed[0]->timestamp == plain[1]->timestamp);
+	// The noise changes from frame to frame:
+	const auto sameImage = [](const mrpt::img::CImage& a, const mrpt::img::CImage& b)
+	{
+		const size_t rowBytes = a.getWidth() * a.channels();
+		for (int r = 0; r < static_cast<int>(a.getHeight()); r++)
+		{
+			if (!std::equal(
+					a.ptrLine<uint8_t>(r), a.ptrLine<uint8_t>(r) + rowBytes, b.ptrLine<uint8_t>(r)))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	EXPECT_TRUE(noisyA.size() > 1 && !sameImage(noisyA[0]->image, noisyA[1]->image));
+	bool same = true;
+	bool repeatable = true;
+	double sum2 = 0;
+	size_t n = 0;
+	for (size_t i = 0;
+		 i < std::min({plain.size() - 1, exposed.size(), noisyA.size(), noisyB.size()}); i++)
+	{
+		const auto& p = plain[i + 1]->image;
+		const auto& e = exposed[i]->image;
+		const auto& a = noisyA[i]->image;
+		const auto& b = noisyB[i]->image;
+		const size_t rowBytes = p.getWidth() * p.channels();
+		for (int r = 0; r < static_cast<int>(p.getHeight()); r++)
+		{
+			const uint8_t* rp = p.ptrLine<uint8_t>(r);
+			const uint8_t* re = e.ptrLine<uint8_t>(r);
+			const uint8_t* ra = a.ptrLine<uint8_t>(r);
+			const uint8_t* rb = b.ptrLine<uint8_t>(r);
+			same = same && std::equal(rp, rp + rowBytes, re);
+			repeatable = repeatable && std::equal(ra, ra + rowBytes, rb);
+			for (size_t j = 0; j < rowBytes; j++)
+			{
+				// Away from saturation, the noise is not clipped:
+				if (re[j] > 20 && re[j] < 235)
+				{
+					const double d = static_cast<double>(ra[j]) - re[j];
+					sum2 += d * d;
+					n++;
+				}
+			}
+		}
+	}
+	const double noiseStd = n > 0 ? std::sqrt(sum2 / static_cast<double>(n)) : 0.0;
+	EXPECT_TRUE(same);
+	EXPECT_TRUE(repeatable);
+	// Rounding adds 1/12 to the variance:
+	EXPECT_NEAR(noiseStd, std::sqrt(9.0 + 1.0 / 12), 0.1);
+	std::cout << "CPU image formation: still camera identical " << same << ", noise std "
+			  << noiseStd << ", repeatable " << repeatable << "\n";
+
+	for (const auto& out : {outPlain, outExposed, outNoisyA, outNoisyB, outIdeal})
+	{
+		removeOutputs(out);
+	}
+	std::remove(world.c_str());
+	std::remove(traj.c_str());
+}
+
 void test_depth_error_model()
 {
 	// Depths beyond the range stay out of it, those that become non-positive
@@ -859,6 +1201,9 @@ int main()
 		test_fisheye();
 		test_determinism();
 		test_depth_errors();
+		test_motion_blur();
+		test_vignetting_and_response();
+		test_cpu_image_formation();
 	}
 	catch (const std::exception& e)
 	{
