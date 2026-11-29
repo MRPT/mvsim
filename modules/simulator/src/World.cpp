@@ -87,6 +87,11 @@ void World::clear_all()
 	}
 
 	obstacles_for_each_obj_.clear();  // their bodies belonged to the old b2World
+	{
+		// Image files may have changed before loading another world:
+		auto lckTex = mrpt::lockHelper(textureCacheMtx_);
+		textureCache_.clear();
+	}
 	nextVehicleIndex_ = 0;
 	nextBlockIndex_ = 0;
 	nextRuntimeElementId_ = 0;
@@ -119,6 +124,25 @@ std::string World::xmlPathToActualPath(const std::string& modelURI) const
 {
 	std::string actualFileName = remoteResources_.resolve_path(modelURI);
 	return local_to_abs_path(actualFileName);
+}
+
+mrpt::img::CImage World::getTextureImage(const std::string& xmlPath) const
+{
+	const std::string fileName = xmlPathToActualPath(xmlPath);
+
+	auto lck = mrpt::lockHelper(textureCacheMtx_);
+	if (auto it = textureCache_.find(fileName); it != textureCache_.end())
+	{
+		return it->second;	// shallow copy: shares the pixel data
+	}
+
+	mrpt::img::CImage img;
+	if (!img.loadFromFile(fileName))
+	{
+		THROW_EXCEPTION_FMT("Cannot read image file '%s'", fileName.c_str());
+	}
+	textureCache_[fileName] = img;
+	return img;
 }
 
 /** Replace macros, prefix the base_path if input filename is relative, etc.

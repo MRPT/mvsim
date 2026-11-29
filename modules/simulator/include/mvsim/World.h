@@ -626,6 +626,13 @@ class World : public mrpt::system::COutputLogger
 	 */
 	std::string xmlPathToActualPath(const std::string& modelURI) const;
 
+	/** Returns the image (e.g. a texture) in a file given as in XML files
+	 * (resolved with xmlPathToActualPath()). Each file is read only once, and
+	 * the returned images share its pixel data, so all the visual objects
+	 * using it share one GPU texture. Thread safe. Throws if it cannot be read.
+	 */
+	mrpt::img::CImage getTextureImage(const std::string& xmlPath) const;
+
 	/** @} */
 
 	/** \name Visitors API
@@ -1538,6 +1545,10 @@ class World : public mrpt::system::COutputLogger
 	// ======== end of XML parser tags ========
 
 	mutable RemoteResourcesManager remoteResources_;
+
+	/** Images loaded by getTextureImage(), by their actual file path */
+	mutable std::map<std::string, mrpt::img::CImage> textureCache_;
+	mutable std::mutex textureCacheMtx_;
 
 	void internalOnObservation(const Simulable& veh, const mrpt::obs::CObservation::Ptr& obs);
 

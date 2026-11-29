@@ -8,6 +8,10 @@ World elements define the static and dynamic components of the simulation enviro
 These elements provide visual references, terrain data, collision geometry, and logical regions
 for robot simulation scenarios.
 
+.. note::
+   Texture and normal map images are loaded once per file and shared by all the world elements
+   and blocks using them, so many elements with the same image file use a single GPU texture.
+
 
 .. contents::
    :depth: 1

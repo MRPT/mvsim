@@ -103,12 +103,7 @@ mrpt::viz::CVisualObject::Ptr buildGlObject(const RuntimeObjectDescription& d, c
 			if (!d.texture.empty())
 			{
 				auto o = mrpt::viz::CTexturedPlane::Create(-hx, hx, -hy, hy);
-				mrpt::img::CImage img;
-				const auto path = world.xmlPathToActualPath(d.texture);
-				ASSERTMSG_(
-					img.loadFromFile(path),
-					mrpt::format("Cannot load texture image '%s'", path.c_str()));
-				o->assignImage(img);
+				o->assignImage(world.getTextureImage(d.texture));
 				return o;
 			}
 			auto o = mrpt::viz::CSetOfTriangles::Create();
