@@ -110,7 +110,7 @@ struct Primitive
 
 	/** Share of the GNSS signal that gets through the source world entity,
 	 * for the sky visibility model: 0 (the default) is opaque, 1 fully
-	 * transparent. */
+	 * transparent. The same for all the primitives of one entity. */
 	double gnssTransmission = 0;
 
 	/** Identity of the source world entity (nullptr: unknown), to tell apart

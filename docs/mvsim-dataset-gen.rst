@@ -366,10 +366,11 @@ At each reading, ``rays`` rays (default 400) are cast from the antenna, in
 the world frame, over the sky above ``elevation_mask_deg`` (default 15),
 along a fixed Fibonacci spiral (each ray stands for the same solid angle). A
 ray sees open sky if it hits nothing within ``max_range`` [m] (default
-1000), or sees it partly through transparent objects (see below). The visible fraction of the rays selects the first ``<level>`` (in
-strictly decreasing ``min_fraction``) whose ``min_fraction`` it meets
-(within 1e-9, for rounding); its
-attributes (``fix_type``, ``horizontal_std_noise``, ``vertical_std_noise``,
+1000), or sees it partly through transparent objects (see below). The
+visible fraction of the rays selects the first ``<level>`` (in strictly
+decreasing ``min_fraction``) whose ``min_fraction`` it meets (within 1e-9,
+for rounding); its attributes (``fix_type``, ``horizontal_std_noise``,
+``vertical_std_noise``,
 ``correlated_horizontal_std``, ``correlated_vertical_std``, all optional)
 replace the sensor defaults. A level that does not set the correlated sigmas
 keeps those of the sensor (0 by default), so give each level its own, or set

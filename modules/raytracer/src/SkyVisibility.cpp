@@ -46,9 +46,9 @@ double transmissionAlong(
 	ray.dir = dir;
 	ray.tMax = maxRange;
 	double transmission = 1;
-	// The transparent primitives crossed so far are ignored from then on (a
-	// solid would be hit again at once from inside), and so each cast
-	// finds a new one: the walk ends. Their entities count once.
+	// The transparent primitives crossed so far are ignored from then on, so
+	// each cast finds a new one and the walk ends. Their entities count
+	// once.
 	std::vector<uint32_t> crossed;
 	std::vector<const void*> counted;
 	for (;;)
