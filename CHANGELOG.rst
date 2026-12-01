@@ -2,8 +2,8 @@
 Changelog for package mvsim
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.3.0 (2026-12-01)
+------------------
 * mvsim-dataset-gen: RGB and depth cameras rendered at the exact trajectory times, with optional rolling shutter and ground truth of their poses and intrinsics (`#190 <https://github.com/MRPT/mvsim/issues/190>`_)
 * mvsim-dataset-gen: fisheye cameras of any field of view (`kannala_brandt` model, optional image circle) (`#193 <https://github.com/MRPT/mvsim/issues/193>`_)
 * mvsim-dataset-gen: camera exposure time (motion blur), vignetting and response curve (`#195 <https://github.com/MRPT/mvsim/issues/195>`_)
