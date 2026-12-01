@@ -374,10 +374,13 @@ GNSS::Quality GNSS::nominalQuality() const
 
 GNSS::Quality GNSS::skyVisibilityQuality(double fraction) const
 {
+	// The mean of many rays' transmissions may fall just below an exact
+	// threshold by rounding:
+	constexpr double kTolerance = 1e-9;
 	Quality q = nominalQuality();
 	for (const auto& level : sky_visibility_.levels)
 	{
-		if (fraction >= level.min_fraction)
+		if (fraction + kTolerance >= level.min_fraction)
 		{
 			applyQualityChange(q, level);
 			return q;

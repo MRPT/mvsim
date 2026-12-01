@@ -331,7 +331,7 @@ bool Simulable::parseSimulable(const JointXMLnode<>& rootNode, const ParseSimula
 		initial_q_ = *initPose;	 // save it for later usage in some animations, etc.
 	}
 
-	parseSemanticLabels(rootNode);
+	parseRayTracingTags(rootNode);
 
 	// -------------------------------------
 	// (Optional) initial vel:
@@ -463,7 +463,7 @@ bool Simulable::parseSimulable(const JointXMLnode<>& rootNode, const ParseSimula
 	MRPT_END
 }
 
-void Simulable::parseSemanticLabels(const JointXMLnode<>& node)
+void Simulable::parseRayTracingTags(const JointXMLnode<>& node)
 {
 	const auto parseId = [&](const char* tag, uint16_t& out)
 	{
@@ -494,6 +494,29 @@ void Simulable::parseSemanticLabels(const JointXMLnode<>& node)
 	};
 	parseId("semantic_class", semanticClass_);
 	parseId("instance_id", instanceId_);
+
+	if (const rapidxml::xml_node<>* n = node.first_node("gnss_transmission"); n)
+	{
+		const std::string s = mrpt::system::trim(
+			mvsim::parse(n->value(), getSimulableWorldObject()->user_defined_variables()));
+		size_t used = 0;
+		double v = -1;
+		try
+		{
+			v = std::stod(s, &used);
+		}
+		catch (const std::exception&)
+		{
+			used = 0;
+		}
+		if (used != s.size() || !(v >= 0 && v <= 1))
+		{
+			THROW_EXCEPTION_FMT(
+				"Object '%s': <gnss_transmission> must be a number in [0, 1], got '%s'",
+				name_.c_str(), s.c_str());
+		}
+		gnssTransmission_ = v;
+	}
 }
 
 void Simulable::internalHandlePublish(const TSimulContext& context)

@@ -20,10 +20,15 @@ namespace mvsim::rt
  * stands for the same solid angle. Always the same for the same arguments. */
 std::vector<mrpt::math::TVector3D> skyDirections(int n, double elevationMask);
 
-/** The fraction of `dirs` along which a ray from `org` hits nothing in
- * `scene` up to `maxRange` [m]: with skyDirections(), the open fraction of
- * the sky solid angle above the mask. 1 if `dirs` is empty. `org` must be
- * above all the geometry (see isAboveSurface()). */
+/** The visible fraction of the sky from `org`: the mean over `dirs` of the
+ * share of the signal that gets through along each one, up to `maxRange`
+ * [m]. A ray that hits nothing in `scene` counts 1, one that hits an opaque
+ * primitive 0, and one that only crosses partly transparent ones the product
+ * of their Primitive::gnssTransmission, once per crossed entity (by
+ * Primitive::source, whatever its surfaces or parts). Without transparent
+ * geometry and with skyDirections(), the open fraction of the sky solid
+ * angle above the mask. 1 if `dirs` is empty. `org` must be above all the
+ * geometry (see isAboveSurface()). */
 double openSkyFraction(
 	const RayScene& scene, const mrpt::math::TPoint3D& org,
 	const std::vector<mrpt::math::TVector3D>& dirs, double maxRange);

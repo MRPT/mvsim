@@ -220,7 +220,7 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 	{
 		JointXMLnode<> jnode;
 		jnode.add(root);
-		parseSemanticLabels(jnode);
+		parseRayTracingTags(jnode);
 	}
 
 	// Other general params:

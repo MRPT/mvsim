@@ -46,8 +46,9 @@ namespace mvsim
  * plus the correlated error.
  *
  * A `<sky_visibility>` tag (quality from the visible fraction of the sky at
- * each reading, from ray casting) is parsed here, but only mvsim-dataset-gen
- * uses it.
+ * each reading, from ray casting; world objects may let part of the signal
+ * through, see Simulable::gnssTransmission()) is parsed here, but only
+ * mvsim-dataset-gen uses it.
  *
  * \sa See the property `gps_no_coverage` in `property_region` world elements.
  *
@@ -153,8 +154,8 @@ class GNSS : public SensorBase
 	Quality nominalQuality() const;
 
 	/** The quality for a visible sky fraction (0 to 1): the sensor defaults
-	 * changed by the first sky visibility level whose `min_fraction` is met,
-	 * or an outage if none is. */
+	 * changed by the first sky visibility level whose `min_fraction` is met
+	 * (within 1e-9, for rounding), or an outage if none is. */
 	Quality skyVisibilityQuality(double fraction) const;
 
 	/** The quality at simulation time `t` [s]: `base` (by default, the

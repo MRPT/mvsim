@@ -36,6 +36,10 @@ class RayScene
 	 * state). */
 	std::optional<Hit> castRay(const Ray& ray) const;
 
+	/** Like castRay(), ignoring the primitives whose indices are in
+	 * `excluded`. */
+	std::optional<Hit> castRay(const Ray& ray, const std::vector<uint32_t>& excluded) const;
+
    private:
 	std::vector<Primitive> primitives_;
 	BVH bvh_;

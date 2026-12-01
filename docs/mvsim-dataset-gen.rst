@@ -366,16 +366,34 @@ At each reading, ``rays`` rays (default 400) are cast from the antenna, in
 the world frame, over the sky above ``elevation_mask_deg`` (default 15),
 along a fixed Fibonacci spiral (each ray stands for the same solid angle). A
 ray sees open sky if it hits nothing within ``max_range`` [m] (default
-1000). The visible fraction of the rays selects the first ``<level>`` (in
-strictly decreasing ``min_fraction``) whose ``min_fraction`` it meets; its
-attributes (``fix_type``, ``horizontal_std_noise``, ``vertical_std_noise``,
-``correlated_horizontal_std``, ``correlated_vertical_std``, all optional)
-replace the sensor defaults. A level that does not set the correlated sigmas
-keeps those of the sensor (0 by default), so give each level its own, or set
+1000), or sees it partly through transparent objects (see below). The
+visible fraction of the rays selects the first ``<level>`` (in strictly
+decreasing ``min_fraction``) whose ``min_fraction`` it meets (within 1e-9,
+for rounding); its attributes (``fix_type``, ``horizontal_std_noise``,
+``vertical_std_noise``, ``correlated_horizontal_std``,
+``correlated_vertical_std``, all optional) replace the sensor defaults. A
+level that does not set the correlated sigmas keeps those of the sensor (0 by default), so give each level its own, or set
 them on the sensor. Below all levels, there is no reading (outage).
 ``enabled="false"`` disables it. Rays only see the static scene, not the
 moving blocks. The cost is negligible next to a LiDAR sweep (some tens of
 microseconds per reading).
+
+A block or world element (``horizontal_plane``, ``vertical_plane``,
+``elevation_map``) may let part of the signal through, e.g. a plastic or
+glass greenhouse cover, with an optional ``<gnss_transmission>`` tag in
+``[0, 1]`` (0, the default: opaque; in a ``<block:class>``, for all its
+blocks). A ray then counts by the share of the signal it keeps: the product
+of the transmissions of the objects it crosses, each one once however many
+of its surfaces or parts the ray crosses, or 0 if it hits an opaque one. The
+visible fraction is the mean over the rays, so a cover lowers it, and with it
+the level, without hiding the sky:
+
+.. code-block:: xml
+
+   <element class="horizontal_plane">
+     <x_min>-20</x_min> <x_max>20</x_max> <y_min>-10</y_min> <y_max>10</y_max> <z>4.5</z>
+     <gnss_transmission>0.7</gnss_transmission>
+   </element>
 
 The antenna must be above all the geometry: inside a solid or below the
 ground, its sky fraction is wrong (usually 0, an outage). A warning is printed

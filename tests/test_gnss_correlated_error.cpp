@@ -382,6 +382,9 @@ void testSkyVisibilityParsing()
 	using mrpt::obs::GnssFixType;
 	EXPECT_TRUE(gnss->skyVisibilityQuality(1.0).fix_type == GnssFixType::RTK_FIXED);
 	EXPECT_TRUE(gnss->skyVisibilityQuality(0.7).fix_type == GnssFixType::RTK_FIXED);
+	// Rounding below a threshold (the mean of 400 rays under a 0.7 cover):
+	EXPECT_TRUE(gnss->skyVisibilityQuality(0.69999999999999474).fix_type == GnssFixType::RTK_FIXED);
+	EXPECT_TRUE(gnss->skyVisibilityQuality(0.6999).fix_type == GnssFixType::RTK_FLOAT);
 	const auto fl = gnss->skyVisibilityQuality(0.5);
 	EXPECT_TRUE(fl.fix_type == GnssFixType::RTK_FLOAT && !fl.outage);
 	EXPECT_NEAR(fl.horizontal_std_noise, 0.2, 0);

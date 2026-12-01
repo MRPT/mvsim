@@ -34,6 +34,50 @@ std::vector<mrpt::math::TVector3D> mvsim::rt::skyDirections(int n, double elevat
 	return dirs;
 }
 
+namespace
+{
+/** The share of the signal from direction `dir` that reaches `org`. */
+double transmissionAlong(
+	const mvsim::rt::RayScene& scene, const mrpt::math::TPoint3D& org,
+	const mrpt::math::TVector3D& dir, double maxRange)
+{
+	mvsim::rt::Ray ray;
+	ray.org = org;
+	ray.dir = dir;
+	ray.tMax = maxRange;
+	double transmission = 1;
+	// The transparent primitives crossed so far are ignored from then on, so
+	// each cast finds a new one and the walk ends. Their entities count
+	// once.
+	std::vector<uint32_t> crossed;
+	std::vector<const void*> counted;
+	for (;;)
+	{
+		const auto hit = scene.castRay(ray, crossed);
+		if (!hit)
+		{
+			return transmission;
+		}
+		const auto& prim = scene.primitive(hit->primIndex);
+		if (prim.gnssTransmission <= 0)
+		{
+			return 0;
+		}
+		const bool seen = prim.source != nullptr &&
+						  std::find(counted.begin(), counted.end(), prim.source) != counted.end();
+		if (!seen)
+		{
+			transmission *= std::min(prim.gnssTransmission, 1.0);
+			counted.push_back(prim.source);
+		}
+		// The next cast finds the next primitive along the ray, from the
+		// same origin: advancing tMin could miss another one at this range
+		// by rounding.
+		crossed.push_back(hit->primIndex);
+	}
+}
+}  // namespace
+
 double mvsim::rt::openSkyFraction(
 	const RayScene& scene, const mrpt::math::TPoint3D& org,
 	const std::vector<mrpt::math::TVector3D>& dirs, double maxRange)
@@ -42,19 +86,12 @@ double mvsim::rt::openSkyFraction(
 	{
 		return 1.0;
 	}
-	Ray ray;
-	ray.org = org;
-	ray.tMax = maxRange;
-	size_t open = 0;
+	double visible = 0;
 	for (const auto& d : dirs)
 	{
-		ray.dir = d;
-		if (!scene.castRay(ray))
-		{
-			open++;
-		}
+		visible += transmissionAlong(scene, org, d, maxRange);
 	}
-	return static_cast<double>(open) / static_cast<double>(dirs.size());
+	return visible / static_cast<double>(dirs.size());
 }
 
 bool mvsim::rt::isAboveSurface(const RayScene& scene, const mrpt::math::TPoint3D& org)

@@ -1969,6 +1969,10 @@ void test_gnss_sky_visibility()
 		{"wall",
 		 R"(<block name="wall"> <geometry type="box" lx="0.3" ly="4000" lz="11.5" /> <init_pose>3 -2000 0</init_pose> </block>)",
 		 wallOpenSkyFraction(3.0, 10.0, 15.0), 0.01, "rtk_float"},
+		// A roof that lets most of the signal through, e.g. a plastic film:
+		{"film",
+		 R"(<element class="horizontal_plane"> <x_min>-50</x_min> <y_min>-50</y_min> <x_max>50</x_max> <y_max>50</y_max> <z>4</z> <gnss_transmission>0.6</gnss_transmission> </element>)",
+		 0.6, 1e-9, "rtk_float"},
 	};
 	for (const auto& c : cases)
 	{
@@ -2041,6 +2045,17 @@ void test_gnss_sky_visibility()
 		EXPECT_NEAR(ev["vertical_std"].as<double>(), 0.7, 0);
 		EXPECT_TRUE(!ev.has("horizontal_std") && !ev.has("injected_error_m"));
 
+		removeOutputs(out);
+		std::remove(world.c_str());
+	}
+
+	// The transmission must be in [0, 1]:
+	{
+		const std::string world = writeGnssWorld(
+			"gnsssky_bad", gnssTags,
+			R"(<element class="horizontal_plane"> <x_min>-5</x_min> <y_min>-5</y_min> <x_max>5</x_max> <y_max>5</y_max> <z>4</z> <gnss_transmission>1.5</gnss_transmission> </element>)");
+		const std::string out = tempPath("gnsssky_bad.rawlog");
+		EXPECT_TRUE(runDatasetGen(world, traj, out, "--duration 1 --seed 3") != 0);
 		removeOutputs(out);
 		std::remove(world.c_str());
 	}

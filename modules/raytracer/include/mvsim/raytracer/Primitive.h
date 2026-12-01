@@ -107,6 +107,15 @@ struct Primitive
 	 * unlabeled / none), for labeled sensor data. */
 	uint16_t semanticClass = 0;
 	uint16_t instanceId = 0;
+
+	/** Share of the GNSS signal that gets through the source world entity,
+	 * for the sky visibility model: 0 (the default) is opaque, 1 fully
+	 * transparent. The same for all the primitives of one entity. */
+	double gnssTransmission = 0;
+
+	/** Identity of the source world entity (nullptr: unknown), to tell apart
+	 * the primitives of different entities. Never dereferenced. */
+	const void* source = nullptr;
 };
 
 /** Axis-aligned bounding box enclosing `prim`. Infinite/unbounded planes are
