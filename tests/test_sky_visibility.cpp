@@ -214,6 +214,12 @@ int main()
 				fractionUnder({Primitive{trunk, "trunk"}, cover(canopy, 1.0, &coverA)}), trunkOnly,
 				1e-9);
 		}
+		// An opaque surface at the range of a transparent one:
+		EXPECT_NEAR(
+			fractionUnder(
+				{cover(horizontalPlane(4, 300), 0.5, &coverA),
+				 Primitive{horizontalPlane(4, 300), "same height"}}),
+			0.0, 0);
 		// No maximum range:
 		{
 			RayScene scene;

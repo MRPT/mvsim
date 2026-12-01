@@ -70,8 +70,10 @@ double transmissionAlong(
 			transmission *= std::min(prim.gnssTransmission, 1.0);
 			counted.push_back(prim.source);
 		}
+		// The next cast finds the next primitive along the ray, from the
+		// same origin: advancing tMin could miss another one at this range
+		// by rounding.
 		crossed.push_back(hit->primIndex);
-		ray.tMin = hit->t;
 	}
 }
 }  // namespace
