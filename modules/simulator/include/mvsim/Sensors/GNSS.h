@@ -154,8 +154,8 @@ class GNSS : public SensorBase
 	Quality nominalQuality() const;
 
 	/** The quality for a visible sky fraction (0 to 1): the sensor defaults
-	 * changed by the first sky visibility level whose `min_fraction` is met,
-	 * or an outage if none is. */
+	 * changed by the first sky visibility level whose `min_fraction` is met
+	 * (within 1e-9, for rounding), or an outage if none is. */
 	Quality skyVisibilityQuality(double fraction) const;
 
 	/** The quality at simulation time `t` [s]: `base` (by default, the

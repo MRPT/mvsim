@@ -24,8 +24,8 @@ std::vector<mrpt::math::TVector3D> skyDirections(int n, double elevationMask);
  * share of the signal that gets through along each one, up to `maxRange`
  * [m]. A ray that hits nothing in `scene` counts 1, one that hits an opaque
  * primitive 0, and one that only crosses partly transparent ones the product
- * of their Primitive::gnssTransmission, once per crossed entity (one solid
- * crossed in a row counts once, whatever its surfaces). Without transparent
+ * of their Primitive::gnssTransmission, once per crossed entity (by
+ * Primitive::source, whatever its surfaces or parts). Without transparent
  * geometry and with skyDirections(), the open fraction of the sky solid
  * angle above the mask. 1 if `dirs` is empty. `org` must be above all the
  * geometry (see isAboveSurface()). */

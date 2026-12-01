@@ -41,20 +41,19 @@ double transmissionAlong(
 	const mvsim::rt::RayScene& scene, const mrpt::math::TPoint3D& org,
 	const mrpt::math::TVector3D& dir, double maxRange)
 {
-	// Beyond this many crossed surfaces, the signal is taken as lost:
-	constexpr int kMaxCrossings = 32;
-	// Step past each crossed surface, so the next cast does not hit it again:
-	constexpr double kStep = 1e-4;	// [m]
-
 	mvsim::rt::Ray ray;
 	ray.org = org;
 	ray.dir = dir;
 	ray.tMax = maxRange;
 	double transmission = 1;
-	const void* lastSource = nullptr;
-	for (int i = 0; i < kMaxCrossings; i++)
+	// The transparent primitives crossed so far are ignored from then on (a
+	// solid would be hit again at once from inside), and so each cast
+	// finds a new one: the walk ends. Their entities count once.
+	std::vector<uint32_t> crossed;
+	std::vector<const void*> counted;
+	for (;;)
 	{
-		const auto hit = scene.castRay(ray);
+		const auto hit = scene.castRay(ray, crossed);
 		if (!hit)
 		{
 			return transmission;
@@ -64,27 +63,16 @@ double transmissionAlong(
 		{
 			return 0;
 		}
-		if (prim.source == nullptr || prim.source != lastSource)
+		const bool seen = prim.source != nullptr &&
+						  std::find(counted.begin(), counted.end(), prim.source) != counted.end();
+		if (!seen)
 		{
 			transmission *= std::min(prim.gnssTransmission, 1.0);
+			counted.push_back(prim.source);
 		}
-		lastSource = prim.source;
-		// Continue where the ray leaves this primitive: a solid is hit at
-		// once from inside, so its exit is found by the reversed ray from
-		// the far end (exact for convex primitives).
-		mvsim::rt::Ray back;
-		back.org = ray.at(ray.tMax);
-		back.dir = -dir;
-		back.tMax = ray.tMax - hit->t;
-		mvsim::rt::Hit exit;
-		double tNext = hit->t;
-		if (mvsim::rt::intersectPrimitive(prim, back, exit))
-		{
-			tNext = std::max(tNext, ray.tMax - exit.t);
-		}
-		ray.tMin = tNext + kStep;
+		crossed.push_back(hit->primIndex);
+		ray.tMin = hit->t;
 	}
-	return 0;
 }
 }  // namespace
 

@@ -2053,7 +2053,7 @@ void test_gnss_sky_visibility()
 	{
 		const std::string world = writeGnssWorld(
 			"gnsssky_bad", gnssTags,
-			R"(<block name="cover"> <geometry type="box" lx="1" ly="1" lz="0.1" /> <init_pose>0 0 4</init_pose> <gnss_transmission>1.5</gnss_transmission> </block>)");
+			R"(<element class="horizontal_plane"> <x_min>-5</x_min> <y_min>-5</y_min> <x_max>5</x_max> <y_max>5</y_max> <z>4</z> <gnss_transmission>1.5</gnss_transmission> </element>)");
 		const std::string out = tempPath("gnsssky_bad.rawlog");
 		EXPECT_TRUE(runDatasetGen(world, traj, out, "--duration 1 --seed 3") != 0);
 		removeOutputs(out);

@@ -8,6 +8,8 @@
 
 #include <mvsim/raytracer/RayScene.h>
 
+#include <algorithm>
+
 using namespace mvsim::rt;
 
 void RayScene::build()
@@ -37,6 +39,27 @@ std::optional<Hit> RayScene::castRay(const Ray& ray) const
 		ray,
 		[this](uint32_t primIndex, const Ray& r, Hit& outHit)
 		{ return intersectPrimitive(primitives_[primIndex], r, outHit); },
+		hit);
+	if (!found)
+	{
+		return std::nullopt;
+	}
+	return hit;
+}
+
+std::optional<Hit> RayScene::castRay(const Ray& ray, const std::vector<uint32_t>& excluded) const
+{
+	Hit hit;
+	const bool found = bvh_.traverse(
+		ray,
+		[this, &excluded](uint32_t primIndex, const Ray& r, Hit& outHit)
+		{
+			if (std::find(excluded.begin(), excluded.end(), primIndex) != excluded.end())
+			{
+				return false;
+			}
+			return intersectPrimitive(primitives_[primIndex], r, outHit);
+		},
 		hit);
 	if (!found)
 	{

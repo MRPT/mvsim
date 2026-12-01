@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 
 #include "test_utils.h"
 
@@ -175,6 +176,53 @@ int main()
 			fractionUnder(
 				{cover(slab(4), 0.5, &coverA), Primitive{horizontalPlane(6, 300), "roof"}}),
 			0.0, 0);
+		// Objects inside a transparent solid still count:
+		EXPECT_NEAR(
+			fractionUnder(
+				{cover(box(-200, -200, 200, 200, 4, 10), 0.5, &coverA),
+				 Primitive{horizontalPlane(7, 300), "inner roof"}}),
+			0.0, 0);
+		EXPECT_NEAR(
+			fractionUnder(
+				{cover(box(-200, -200, 200, 200, 4, 10), 0.5, &coverA),
+				 cover(horizontalPlane(7, 300), 0.5, &coverB)}),
+			0.25, 1e-9);
+		// An entity counts once, also around another one (two surfaces of A
+		// with B between them):
+		EXPECT_NEAR(
+			fractionUnder(
+				{cover(horizontalPlane(4, 300), 0.5, &coverA),
+				 cover(horizontalPlane(5, 300), 0.8, &coverB),
+				 cover(horizontalPlane(6, 300), 0.5, &coverA)}),
+			0.4, 1e-9);
+		// A transparent cylinder (a tree canopy) does not hide an opaque one
+		// inside it (its trunk):
+		{
+			Cylinder trunk;
+			trunk.pose = mrpt::poses::CPose3D(4, 0, 0, 0, 0, 0);
+			trunk.radius = 0.5;
+			trunk.length = 5;
+			trunk.cappedBottom = true;
+			trunk.cappedTop = true;
+			Cylinder canopy = trunk;
+			canopy.pose = mrpt::poses::CPose3D(4, 0, 3, 0, 0, 0);
+			canopy.radius = 2;
+			canopy.length = 4;
+			const double trunkOnly = fractionUnder({Primitive{trunk, "trunk"}});
+			EXPECT_LT(trunkOnly, 1.0);
+			EXPECT_NEAR(
+				fractionUnder({Primitive{trunk, "trunk"}, cover(canopy, 1.0, &coverA)}), trunkOnly,
+				1e-9);
+		}
+		// No maximum range:
+		{
+			RayScene scene;
+			scene.addPrimitive(cover(box(-200, -200, 200, 200, 4, 4.2), 0.5, &coverA));
+			scene.build();
+			EXPECT_NEAR(
+				openSkyFraction(scene, antenna, dirs, std::numeric_limits<double>::infinity()), 0.5,
+				1e-9);
+		}
 		// Next to the long wall above, now transparent:
 		const double open = wallOpenFraction(3, 10, mask);
 		EXPECT_NEAR(
