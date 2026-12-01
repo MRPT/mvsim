@@ -370,10 +370,9 @@ ray sees open sky if it hits nothing within ``max_range`` [m] (default
 visible fraction of the rays selects the first ``<level>`` (in strictly
 decreasing ``min_fraction``) whose ``min_fraction`` it meets (within 1e-9,
 for rounding); its attributes (``fix_type``, ``horizontal_std_noise``,
-``vertical_std_noise``,
-``correlated_horizontal_std``, ``correlated_vertical_std``, all optional)
-replace the sensor defaults. A level that does not set the correlated sigmas
-keeps those of the sensor (0 by default), so give each level its own, or set
+``vertical_std_noise``, ``correlated_horizontal_std``,
+``correlated_vertical_std``, all optional) replace the sensor defaults. A
+level that does not set the correlated sigmas keeps those of the sensor (0 by default), so give each level its own, or set
 them on the sensor. Below all levels, there is no reading (outage).
 ``enabled="false"`` disables it. Rays only see the static scene, not the
 moving blocks. The cost is negligible next to a LiDAR sweep (some tens of
