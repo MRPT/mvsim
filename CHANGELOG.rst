@@ -2,6 +2,30 @@
 Changelog for package mvsim
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* mvsim-dataset-gen: RGB and depth cameras rendered at the exact trajectory times, with optional rolling shutter and ground truth of their poses and intrinsics (`#190 <https://github.com/MRPT/mvsim/issues/190>`_)
+* mvsim-dataset-gen: fisheye cameras of any field of view (`kannala_brandt` model, optional image circle) (`#193 <https://github.com/MRPT/mvsim/issues/193>`_)
+* mvsim-dataset-gen: camera exposure time (motion blur), vignetting and response curve (`#195 <https://github.com/MRPT/mvsim/issues/195>`_)
+* mvsim-dataset-gen: optional grayscale (mono8) camera images (`#203 <https://github.com/MRPT/mvsim/issues/203>`_)
+* mvsim-dataset-gen: calibration ground truth file (`<output>.gt.yaml`), per-stream clock offsets (`--clock-offset`), and GNSS sensors with events (`#188 <https://github.com/MRPT/mvsim/issues/188>`_)
+* mvsim-dataset-gen: LiDAR beam model with sub-rays and merged echoes (`echo_separation`), and a detection range (`#185 <https://github.com/MRPT/mvsim/issues/185>`_)
+* IMU: optional constant bias, scale factors and axis misalignment (`#188 <https://github.com/MRPT/mvsim/issues/188>`_)
+* GNSS: optional time-correlated error; sky visibility by ray tracing in mvsim-dataset-gen (`#196 <https://github.com/MRPT/mvsim/issues/196>`_)
+* RGB-D cameras: optional systematic depth errors (`#190 <https://github.com/MRPT/mvsim/issues/190>`_)
+* Blocks: optional visual textures, also separate ones for top and bottom faces; texture images are shared across the world (`#197 <https://github.com/MRPT/mvsim/issues/197>`_, `#202 <https://github.com/MRPT/mvsim/issues/202>`_)
+* Elevation maps: optional tiled detail texture and detail normal map (requires MRPT >= 3.8.0) (`#199 <https://github.com/MRPT/mvsim/issues/199>`_)
+* Fix: block instance parameters now override those of their class, as documented (`#197 <https://github.com/MRPT/mvsim/issues/197>`_)
+* Fix: texture orientation and normals of vertical and horizontal planes; asymmetric textures (text, signs) now appear upright and unmirrored, and vertical planes default to `cull_face` BACK (`#201 <https://github.com/MRPT/mvsim/issues/201>`_)
+* Fix: plain-color vertical planes along Y rendered black (`#194 <https://github.com/MRPT/mvsim/issues/194>`_)
+* Fix: red and blue channels swapped in elevation maps loaded from DEM files (`#200 <https://github.com/MRPT/mvsim/issues/200>`_)
+* Fix: odometry multipliers ignored, and chassis damping values parsed with the wrong format from XML (`#189 <https://github.com/MRPT/mvsim/issues/189>`_)
+* Fix: GNSS `gps_no_coverage` regions tested in the wrong frame in rotated or UTM worlds (`#191 <https://github.com/MRPT/mvsim/issues/191>`_)
+* Fix: mvsim-dataset-gen ray tracing of `semi_cylinder_bump` blocks did not match their visual model (`#198 <https://github.com/MRPT/mvsim/issues/198>`_)
+* Build with newer protobuf versions that return string_view (`#186 <https://github.com/MRPT/mvsim/issues/186>`_)
+* Silence the CMake deprecation warning about cmake_minimum_required()
+* Contributors: Dhruv Patel, Jose Luis Blanco-Claraco
+
 2.2.0 (2026-11-14)
 ------------------
 * mvsim-dataset-gen: per-point semantic and instance labels in LiDAR observations.
