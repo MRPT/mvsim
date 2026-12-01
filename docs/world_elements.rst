@@ -101,6 +101,10 @@ ground floor or ceiling. Supports textures, collision detection, and shadow rend
   hides the plane seen from below (e.g. a floor), FRONT seen from above (e.g. a ceiling).
 * **<texture>** - Optional texture image path (local or remote URL)
 * **<normal_map>** - Optional normal map for the texture (OpenGL convention: green points to the image top)
+* **<grid_cell_size>** - The plane is drawn as a grid of cells of at most this size, in meters
+  (default: 10; 0 draws it as a single quad). Very large triangles get wrong shadows with some
+  OpenGL implementations (e.g. Mesa's software renderer, llvmpipe); the texture is continuous
+  across cells.
 * **<texture_size_x>, <texture_size_y>** - Meters per texture repeat along X and Y. Seen from above,
   the image is upright and not mirrored: its width along +X and its top towards +Y, repeated from
   ``(x_min, y_min)`` (the bottom-left corner of a repeat). Seen from below, the plane shows the

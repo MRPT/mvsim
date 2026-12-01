@@ -254,17 +254,24 @@ bool checkTriangle(const mrpt::viz::TTriangle& t, const Expected& e)
 }
 
 /** A georeferenced plane covers its image once, north up, with the same
- * texture coordinates as before planes were fixed: v from 1 to 0 northwards */
+ * texture coordinates as before planes were fixed: v from 1 to 0 northwards.
+ * It is larger than a grid cell (10 m), so it is drawn as a grid of cells
+ * that covers it exactly. */
 bool checkGeoreferenced(
 	const mrpt::viz::CSetOfTexturedTriangles& obj, const mvsim::HorizontalPlane& hp)
 {
-	bool ok = obj.getTrianglesCount() == 2;
+	const float w = hp.xMax() - hp.xMin();
+	const float h = hp.yMax() - hp.yMin();
+	const auto cells = static_cast<size_t>(std::ceil(w / 10.0f) * std::ceil(h / 10.0f));
+	bool ok = cells > 1 && obj.getTrianglesCount() == 2 * cells;
+	double area = 0;
 	for (size_t i = 0; i < obj.getTrianglesCount(); i++)
 	{
 		const auto& t = obj.getTriangle(i);
 		const auto& p0 = t.vertices[0].xyzrgba.pt;
 		const auto n = (t.vertices[1].xyzrgba.pt - p0).cross(t.vertices[2].xyzrgba.pt - p0);
 		ok = ok && n.z > 0;
+		area += 0.5 * n.z;
 		for (int k = 0; k < 3; k++)
 		{
 			const auto& p = t.vertices[k].xyzrgba.pt;
@@ -273,7 +280,7 @@ bool checkGeoreferenced(
 			ok = ok && std::abs(t.u(k) - u) < 1e-6f && std::abs(t.v(k) - v) < 1e-6f;
 		}
 	}
-	return ok;
+	return ok && std::abs(area - w * h) < 1e-3 * w * h;
 }
 
 void test_planes()
