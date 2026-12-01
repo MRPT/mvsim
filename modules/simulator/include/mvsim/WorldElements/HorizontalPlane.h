@@ -12,7 +12,6 @@
 #include <mrpt/img/TColor.h>
 #include <mrpt/viz/CSetOfObjects.h>
 #include <mrpt/viz/CSetOfTexturedTriangles.h>
-#include <mrpt/viz/CTexturedPlane.h>
 #include <mvsim/WorldElements/WorldElementBase.h>
 
 namespace mvsim
@@ -60,6 +59,9 @@ class HorizontalPlane : public WorldElementBase
 
 	float z_ = .0f;
 	std::string cull_faces_ = "NONE";
+	/** The plane is drawn as a grid of cells of at most this size [m] (0: a
+	 * single cell), and at most 256 cells per axis. */
+	float gridCellSize_ = 10.0f;
 
 	void notifySimulableSetPose(const mrpt::math::TPose3D& newPose) override;
 
@@ -74,7 +76,6 @@ class HorizontalPlane : public WorldElementBase
 	void setGeoreferencedCorners(const std::string& sw, const std::string& ne);
 	bool georeferencedTexture_ = false;
 
-	mrpt::viz::CTexturedPlane::Ptr gl_plane_;
 	mrpt::viz::CSetOfTexturedTriangles::Ptr gl_plane_text_;
 	mrpt::viz::CSetOfObjects::Ptr glGroup_;
 };

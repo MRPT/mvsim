@@ -14,6 +14,8 @@
 #include <mvsim/World.h>
 #include <mvsim/WorldElements/HorizontalPlane.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <rapidxml.hpp>
 #include <sstream>
@@ -63,6 +65,7 @@ void HorizontalPlane::loadConfigFrom(const rapidxml::xml_node<char>* root)
 	params["texture_size_x"] = TParamEntry("%lf", &textureSizeX_);
 	params["texture_size_y"] = TParamEntry("%lf", &textureSizeY_);
 	params["normal_map"] = TParamEntry("%s", &normalMapFileName_);
+	params["grid_cell_size"] = TParamEntry("%f", &gridCellSize_);
 
 	std::string geoCornerSW;
 	std::string geoCornerNE;
@@ -89,35 +92,30 @@ void HorizontalPlane::internalGuiUpdate(
 
 	if (!glGroup_) glGroup_ = mrpt::viz::CSetOfObjects::Create();
 
-	// 1st call? (w/o texture)
-	if (!gl_plane_ && textureFileName_.empty() && viz && physical)
+	// 1st call?
+	if (!gl_plane_text_ && viz && physical)
 	{
-		gl_plane_ = mrpt::viz::CTexturedPlane::Create();
-		gl_plane_->setPlaneCorners(x_min_, x_max_, y_min_, y_max_);
-		gl_plane_->setLocation(0, 0, z_);
-		gl_plane_->setName("HorizontalPlane_"s + getName());
-
-		gl_plane_->enableLighting(enableShadows_);
-		gl_plane_->setColor_u8(color_);
-		gl_plane_->cullFaces(
-			mrpt::typemeta::TEnumType<mrpt::viz::TCullFace>::name2value(cull_faces_));
-		glGroup_->insert(gl_plane_);
-		insertIntoScene(viz->get(), glGroup_);
-		insertIntoScene(physical->get(), glGroup_);
-	}
-	// 1st call? (with texture)
-	if (!gl_plane_text_ && !textureFileName_.empty() && viz && physical)
-	{
-		const mrpt::img::CImage texture = world_->getTextureImage(textureFileName_);
+		// Images first: if one cannot be loaded, the next call tries again.
+		const bool hasTexture = !textureFileName_.empty();
+		mrpt::img::CImage texture;
+		mrpt::img::CImage normalMap;
+		if (hasTexture)
+		{
+			texture = world_->getTextureImage(textureFileName_);
+			if (!normalMapFileName_.empty())
+			{
+				normalMap = world_->getTextureImage(normalMapFileName_);
+			}
+		}
 
 		// Compute (U,V) texture coordinates. Seen from above, the image is
 		// upright (its top towards +Y) and not mirrored, starting at
 		// (x_min,y_min). The first image row is at v=0, so v decreases
 		// towards +Y:
 		const float u_min = 0;
-		const float u_max = (x_max_ - x_min_) / textureSizeX_;
+		const float u_max = static_cast<float>((x_max_ - x_min_) / textureSizeX_);
 		float v_min = 0;
-		float v_max = -(y_max_ - y_min_) / textureSizeY_;
+		float v_max = static_cast<float>(-(y_max_ - y_min_) / textureSizeY_);
 		if (georeferencedTexture_)
 		{
 			// The image covers the plane once: the same, shifted to [0,1]:
@@ -132,44 +130,81 @@ void HorizontalPlane::internalGuiUpdate(
 
 		gl_plane_text_->enableLight(enableShadows_);
 
+		// The plane is drawn as a grid of cells: very large triangles get
+		// wrong shadows with some OpenGL implementations (e.g. Mesa's
+		// software renderer). The texture coordinates are those of the
+		// whole plane, so the grid does not show. At most kMaxCellsPerAxis
+		// cells per axis, so that huge planes keep a bounded triangle count
+		// (with larger cells).
+		constexpr double kMaxCellsPerAxis = 256;
+		bool capped = false;
+		const auto cellCount = [&](float length)
 		{
-			mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-			t.vertices[0].xyzrgba.pt = {x_min_, y_min_, z_};
-			t.vertices[1].xyzrgba.pt = {x_max_, y_min_, z_};
-			t.vertices[2].xyzrgba.pt = {x_max_, y_max_, z_};
-
-			t.vertices[0].uv = {u_min, v_min};
-			t.vertices[1].uv = {u_max, v_min};
-			t.vertices[2].uv = {u_max, v_max};
-
-			// Set vertex colors to white so texture is not darkened:
-			t.setColor(mrpt::img::TColor(0xff, 0xff, 0xff, 0xff));
-
-			t.computeNormals();
-			gl_plane_text_->insertTriangle(t);
+			const double cells = std::ceil(std::abs(length) / gridCellSize_);
+			if (!(gridCellSize_ > 0) || !std::isfinite(cells) || cells <= 1)
+			{
+				return 1;
+			}
+			if (cells > kMaxCellsPerAxis)
+			{
+				capped = true;
+				return static_cast<int>(kMaxCellsPerAxis);
+			}
+			return static_cast<int>(cells);
+		};
+		const int nx = cellCount(x_max_ - x_min_);
+		const int ny = cellCount(y_max_ - y_min_);
+		if (capped)
+		{
+			parent()->logFmt(
+				mrpt::system::LVL_WARN,
+				"[HorizontalPlane] '%s': more than %.0f cells of %.3f m per axis; drawn with %dx%d "
+				"cells.",
+				getName().c_str(), kMaxCellsPerAxis, gridCellSize_, nx, ny);
 		}
+		// Texture coordinates also without a texture, as for vertical planes.
+		const auto vertex = [&](int ix, int iy)
 		{
-			mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
-			t.vertices[0].xyzrgba.pt = {x_min_, y_min_, z_};
-			t.vertices[1].xyzrgba.pt = {x_max_, y_max_, z_};
-			t.vertices[2].xyzrgba.pt = {x_min_, y_max_, z_};
-
-			t.vertices[0].uv = {u_min, v_min};
-			t.vertices[1].uv = {u_max, v_max};
-			t.vertices[2].uv = {u_min, v_max};
-
-			// Set vertex colors to white so texture is not darkened:
-			t.setColor(mrpt::img::TColor(0xff, 0xff, 0xff, 0xff));
-
-			t.computeNormals();
-			gl_plane_text_->insertTriangle(t);
+			const float fx = static_cast<float>(ix) / static_cast<float>(nx);
+			const float fy = static_cast<float>(iy) / static_cast<float>(ny);
+			mrpt::viz::TTriangle::Vertex v;
+			v.xyzrgba.pt = {x_min_ + fx * (x_max_ - x_min_), y_min_ + fy * (y_max_ - y_min_), z_};
+			v.uv = {u_min + fx * (u_max - u_min), v_min + fy * (v_max - v_min)};
+			return v;
+		};
+		// White vertices with a texture, so it is not darkened:
+		const auto vertexColor = hasTexture ? mrpt::img::TColor(0xff, 0xff, 0xff, 0xff) : color_;
+		for (int ix = 0; ix < nx; ix++)
+		{
+			for (int iy = 0; iy < ny; iy++)
+			{
+				const auto c00 = vertex(ix, iy);
+				const auto c10 = vertex(ix + 1, iy);
+				const auto c11 = vertex(ix + 1, iy + 1);
+				const auto c01 = vertex(ix, iy + 1);
+				// Two triangles, counterclockwise seen from above:
+				for (const auto& tri : {std::array{c00, c10, c11}, std::array{c00, c11, c01}})
+				{
+					mrpt::viz::CSetOfTexturedTriangles::TTriangle t;
+					for (int i = 0; i < 3; i++)
+					{
+						t.vertices[i] = tri[i];
+					}
+					t.setColor(vertexColor);
+					t.computeNormals();
+					gl_plane_text_->insertTriangle(t);
+				}
+			}
 		}
 
-		gl_plane_text_->assignImage(texture);
-
-		if (!normalMapFileName_.empty())
+		if (hasTexture)
 		{
-			gl_plane_text_->assignNormalMap(world_->getTextureImage(normalMapFileName_));
+			gl_plane_text_->assignImage(texture);
+
+			if (!normalMapFileName_.empty())
+			{
+				gl_plane_text_->assignNormalMap(normalMap);
+			}
 		}
 
 		gl_plane_text_->cullFaces(

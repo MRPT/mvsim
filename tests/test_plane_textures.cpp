@@ -86,11 +86,13 @@ std::string worldXml(const std::string& tex)
   <thickness>0.3</thickness>)" +
 		   texTag + sizes + R"(</element>
 <element class="horizontal_plane"><x_min>-3</x_min><y_min>1</y_min><x_max>5</x_max><y_max>4.5</y_max>
-  <z>0.1</z>)" +
+  <z>0.1</z><grid_cell_size>2</grid_cell_size>)" +
 		   texTag + sizes + R"(</element>
 <element class="horizontal_plane"><geo_corner_sw>35.9999 -2.0001</geo_corner_sw>
   <geo_corner_ne>36.0001 -1.9998</geo_corner_ne>)" +
 		   texTag + R"(</element>
+<element class="horizontal_plane"><x_min>-4</x_min><y_min>-9</y_min><x_max>23</x_max><y_max>3</y_max>
+  <z>-0.2</z><color>#806040</color></element>
 </mvsim_world>)";
 	return xml;
 }
@@ -253,24 +255,84 @@ bool checkTriangle(const mrpt::viz::TTriangle& t, const Expected& e)
 	return ok;
 }
 
+/** A horizontal plane is a grid of ceil(size / cellSize) cells per axis, of
+ * two triangles each, counterclockwise seen from above, that covers it exactly
+ * once: sample points off the cell edges are each in one triangle. */
+bool checkGrid(
+	const mrpt::viz::CSetOfTexturedTriangles& obj, const mvsim::HorizontalPlane& hp, float cellSize)
+{
+	const float w = hp.xMax() - hp.xMin();
+	const float h = hp.yMax() - hp.yMin();
+	const auto nx = static_cast<size_t>(std::ceil(w / cellSize));
+	const auto ny = static_cast<size_t>(std::ceil(h / cellSize));
+	bool ok = obj.getTrianglesCount() == 2 * nx * ny;
+	const auto side = [](const TPoint3Df& a, const TPoint3Df& b, float x, float y)
+	{ return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x); };
+	constexpr int kSamples = 23;
+	for (int i = 0; i < kSamples; i++)
+	{
+		for (int j = 0; j < kSamples; j++)
+		{
+			const float x = hp.xMin() + w * (static_cast<float>(i) + 0.37f) / kSamples;
+			const float y = hp.yMin() + h * (static_cast<float>(j) + 0.61f) / kSamples;
+			int inside = 0;
+			for (size_t k = 0; k < obj.getTrianglesCount(); k++)
+			{
+				const auto& t = obj.getTriangle(k);
+				const auto& a = t.vertices[0].xyzrgba.pt;
+				const auto& b = t.vertices[1].xyzrgba.pt;
+				const auto& c = t.vertices[2].xyzrgba.pt;
+				if (side(a, b, x, y) > 0 && side(b, c, x, y) > 0 && side(c, a, x, y) > 0)
+				{
+					inside++;
+				}
+			}
+			ok = ok && inside == 1;
+		}
+	}
+	for (size_t k = 0; k < obj.getTrianglesCount(); k++)
+	{
+		const auto& t = obj.getTriangle(k);
+		for (int v = 0; v < 3; v++)
+		{
+			ok = ok && t.vertices[v].xyzrgba.pt.z == hp.z();
+		}
+	}
+	return ok;
+}
+
 /** A georeferenced plane covers its image once, north up, with the same
- * texture coordinates as before planes were fixed: v from 1 to 0 northwards */
+ * texture coordinates as before planes were fixed: v from 1 to 0 northwards.
+ * It is larger than a grid cell (10 m), so it is a grid of cells. */
 bool checkGeoreferenced(
 	const mrpt::viz::CSetOfTexturedTriangles& obj, const mvsim::HorizontalPlane& hp)
 {
-	bool ok = obj.getTrianglesCount() == 2;
+	bool ok = checkGrid(obj, hp, 10.0f) && obj.getTrianglesCount() > 2;
 	for (size_t i = 0; i < obj.getTrianglesCount(); i++)
 	{
 		const auto& t = obj.getTriangle(i);
-		const auto& p0 = t.vertices[0].xyzrgba.pt;
-		const auto n = (t.vertices[1].xyzrgba.pt - p0).cross(t.vertices[2].xyzrgba.pt - p0);
-		ok = ok && n.z > 0;
 		for (int k = 0; k < 3; k++)
 		{
 			const auto& p = t.vertices[k].xyzrgba.pt;
 			const float u = (p.x - hp.xMin()) / (hp.xMax() - hp.xMin());
 			const float v = (hp.yMax() - p.y) / (hp.yMax() - hp.yMin());
 			ok = ok && std::abs(t.u(k) - u) < 1e-6f && std::abs(t.v(k) - v) < 1e-6f;
+		}
+	}
+	return ok;
+}
+
+/** A plain (untextured) plane: its color at every vertex. */
+bool checkPlain(const mrpt::viz::CSetOfTexturedTriangles& obj, const mvsim::HorizontalPlane& hp)
+{
+	bool ok = checkGrid(obj, hp, 10.0f) && obj.getTrianglesCount() == 12;
+	for (size_t i = 0; i < obj.getTrianglesCount(); i++)
+	{
+		const auto& t = obj.getTriangle(i);
+		for (int k = 0; k < 3; k++)
+		{
+			const auto& p = t.vertices[k].xyzrgba;
+			ok = ok && p.r == 0x80 && p.g == 0x60 && p.b == 0x40 && p.a == 0xff;
 		}
 	}
 	return ok;
@@ -304,9 +366,19 @@ void test_planes()
 		}
 		walls += vp ? 1 : 0;
 		floors += hp ? 1 : 0;
+		if (hp && floors == 1)
+		{
+			// 8 x 3.5 m in cells of 2 m:
+			EXPECT_TRUE(checkGrid(*obj, *hp, 2.0f) && obj->getTrianglesCount() == 16);
+		}
 		if (hp && floors == 2)
 		{
 			EXPECT_TRUE(checkGeoreferenced(*obj, *hp));
+			continue;
+		}
+		if (hp && floors == 3)
+		{
+			EXPECT_TRUE(checkPlain(*obj, *hp));
 			continue;
 		}
 		for (size_t i = 0; i < obj->getTrianglesCount(); i++)
@@ -325,7 +397,7 @@ void test_planes()
 		}
 	}
 	EXPECT_TRUE(walls == 13);
-	EXPECT_TRUE(floors == 2);
+	EXPECT_TRUE(floors == 3);
 	EXPECT_TRUE(bad == 0);
 	EXPECT_TRUE(faces.count("unknown") == 0);
 	// All kinds of faces were checked:
