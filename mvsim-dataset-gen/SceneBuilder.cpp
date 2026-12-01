@@ -40,7 +40,7 @@ TPoint2D toWorldXY(const mrpt::poses::CPose3D& pose, double lx, double ly)
 }
 
 /** A primitive of the given geometry, traced back to the world entity `src`
- * (its name and semantic labels). */
+ * (its name, semantic labels and GNSS transmission). */
 mvsim::rt::Primitive primitiveOf(mvsim::rt::PrimitiveGeometry geometry, const mvsim::Simulable& src)
 {
 	mvsim::rt::Primitive p;
@@ -48,6 +48,8 @@ mvsim::rt::Primitive primitiveOf(mvsim::rt::PrimitiveGeometry geometry, const mv
 	p.objectName = src.getName();
 	p.semanticClass = src.semanticClass();
 	p.instanceId = src.instanceId();
+	p.gnssTransmission = src.gnssTransmission();
+	p.source = &src;
 	return p;
 }
 

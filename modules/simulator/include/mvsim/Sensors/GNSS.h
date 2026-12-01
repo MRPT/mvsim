@@ -46,8 +46,9 @@ namespace mvsim
  * plus the correlated error.
  *
  * A `<sky_visibility>` tag (quality from the visible fraction of the sky at
- * each reading, from ray casting) is parsed here, but only mvsim-dataset-gen
- * uses it.
+ * each reading, from ray casting; world objects may let part of the signal
+ * through, see Simulable::gnssTransmission()) is parsed here, but only
+ * mvsim-dataset-gen uses it.
  *
  * \sa See the property `gps_no_coverage` in `property_region` world elements.
  *

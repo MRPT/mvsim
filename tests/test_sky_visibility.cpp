@@ -7,7 +7,8 @@
   +-------------------------------------------------------------------------+ */
 
 // Sky visibility: the pattern of sky directions, and the open sky fraction
-// in the open, under a roof, inside a box and next to a wall (analytic).
+// in the open, under a roof, inside a box and next to a wall (analytic), and
+// under partly transparent covers.
 
 #include <mrpt/core/bits_math.h>
 #include <mvsim/raytracer/RayScene.h>
@@ -134,6 +135,51 @@ int main()
 		EXPECT_NEAR(fractionWith(wall, skyDirections(4000, mask), maxRange), expected, 0.002);
 		// Obstacles beyond the maximum range do not count:
 		EXPECT_NEAR(fractionWith(wall, dirs, 2.9), 1.0, 0);
+	}
+
+	// Partly transparent covers: each ray keeps the product of the
+	// transmissions of the entities it crosses, once per entity:
+	{
+		const char coverA = 'a';
+		const char coverB = 'b';
+		const auto cover = [](PrimitiveGeometry g, double transmission, const void* source)
+		{
+			Primitive p{std::move(g), "cover"};
+			p.gnssTransmission = transmission;
+			p.source = source;
+			return p;
+		};
+		const auto fractionUnder = [&](const std::vector<Primitive>& prims)
+		{
+			RayScene scene;
+			scene.addPrimitive(Primitive{horizontalPlane(0, 100), "ground"});
+			for (const auto& p : prims)
+			{
+				scene.addPrimitive(p);
+			}
+			scene.build();
+			return openSkyFraction(scene, antenna, dirs, maxRange);
+		};
+		// A thin roof, whose edges are seen below the mask:
+		EXPECT_NEAR(fractionUnder({cover(horizontalPlane(4, 50), 0.7, &coverA)}), 0.7, 1e-9);
+		EXPECT_NEAR(fractionUnder({cover(horizontalPlane(4, 50), 1.0, &coverA)}), 1.0, 1e-9);
+		// A thick slab: two surfaces of one entity count once:
+		const auto slab = [](double z) { return box(-200, -200, 200, 200, z, z + 0.2); };
+		EXPECT_NEAR(fractionUnder({cover(slab(4), 0.5, &coverA)}), 0.5, 1e-9);
+		// Two slabs, one above the other:
+		EXPECT_NEAR(
+			fractionUnder({cover(slab(4), 0.5, &coverA), cover(slab(6), 0.5, &coverB)}), 0.25,
+			1e-9);
+		// Opaque geometry beyond a transparent cover hides the sky:
+		EXPECT_NEAR(
+			fractionUnder(
+				{cover(slab(4), 0.5, &coverA), Primitive{horizontalPlane(6, 300), "roof"}}),
+			0.0, 0);
+		// Next to the long wall above, now transparent:
+		const double open = wallOpenFraction(3, 10, mask);
+		EXPECT_NEAR(
+			fractionUnder({cover(box(3, -2000, 3.3, 2000, 0, antenna.z + 10), 0.6, &coverA)}),
+			open + 0.6 * (1 - open), 0.01);
 	}
 
 	// The antenna must be above the geometry:

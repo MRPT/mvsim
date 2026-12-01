@@ -34,6 +34,60 @@ std::vector<mrpt::math::TVector3D> mvsim::rt::skyDirections(int n, double elevat
 	return dirs;
 }
 
+namespace
+{
+/** The share of the signal from direction `dir` that reaches `org`. */
+double transmissionAlong(
+	const mvsim::rt::RayScene& scene, const mrpt::math::TPoint3D& org,
+	const mrpt::math::TVector3D& dir, double maxRange)
+{
+	// Beyond this many crossed surfaces, the signal is taken as lost:
+	constexpr int kMaxCrossings = 32;
+	// Step past each crossed surface, so the next cast does not hit it again:
+	constexpr double kStep = 1e-4;	// [m]
+
+	mvsim::rt::Ray ray;
+	ray.org = org;
+	ray.dir = dir;
+	ray.tMax = maxRange;
+	double transmission = 1;
+	const void* lastSource = nullptr;
+	for (int i = 0; i < kMaxCrossings; i++)
+	{
+		const auto hit = scene.castRay(ray);
+		if (!hit)
+		{
+			return transmission;
+		}
+		const auto& prim = scene.primitive(hit->primIndex);
+		if (prim.gnssTransmission <= 0)
+		{
+			return 0;
+		}
+		if (prim.source == nullptr || prim.source != lastSource)
+		{
+			transmission *= std::min(prim.gnssTransmission, 1.0);
+		}
+		lastSource = prim.source;
+		// Continue where the ray leaves this primitive: a solid is hit at
+		// once from inside, so its exit is found by the reversed ray from
+		// the far end (exact for convex primitives).
+		mvsim::rt::Ray back;
+		back.org = ray.at(ray.tMax);
+		back.dir = -dir;
+		back.tMax = ray.tMax - hit->t;
+		mvsim::rt::Hit exit;
+		double tNext = hit->t;
+		if (mvsim::rt::intersectPrimitive(prim, back, exit))
+		{
+			tNext = std::max(tNext, ray.tMax - exit.t);
+		}
+		ray.tMin = tNext + kStep;
+	}
+	return 0;
+}
+}  // namespace
+
 double mvsim::rt::openSkyFraction(
 	const RayScene& scene, const mrpt::math::TPoint3D& org,
 	const std::vector<mrpt::math::TVector3D>& dirs, double maxRange)
@@ -42,19 +96,12 @@ double mvsim::rt::openSkyFraction(
 	{
 		return 1.0;
 	}
-	Ray ray;
-	ray.org = org;
-	ray.tMax = maxRange;
-	size_t open = 0;
+	double visible = 0;
 	for (const auto& d : dirs)
 	{
-		ray.dir = d;
-		if (!scene.castRay(ray))
-		{
-			open++;
-		}
+		visible += transmissionAlong(scene, org, d, maxRange);
 	}
-	return static_cast<double>(open) / static_cast<double>(dirs.size());
+	return visible / static_cast<double>(dirs.size());
 }
 
 bool mvsim::rt::isAboveSurface(const RayScene& scene, const mrpt::math::TPoint3D& org)

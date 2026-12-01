@@ -154,6 +154,11 @@ class Simulable
 	 * (0: none). Several objects may share one, e.g. the parts of a tree. */
 	uint16_t instanceId() const { return instanceId_; }
 
+	/** Share of the GNSS signal that gets through this object, from its
+	 * optional XML tag `<gnss_transmission>` in [0, 1] (0, the default:
+	 * opaque), for the GNSS sky visibility model of mvsim-dataset-gen. */
+	double gnssTransmission() const { return gnssTransmission_; }
+
 	/** Whether is is in collision right now. \sa  */
 	bool isInCollision() const;
 
@@ -205,9 +210,10 @@ class Simulable
 
 	bool parseSimulable(const JointXMLnode<>& node, const ParseSimulableParams& p = {});
 
-	/** Parses the optional `<semantic_class>` and `<instance_id>` tags. Called
-	 * by parseSimulable(), and by objects that do not use it. */
-	void parseSemanticLabels(const JointXMLnode<>& node);
+	/** Parses the optional tags for ray-traced sensors: `<semantic_class>`,
+	 * `<instance_id>` and `<gnss_transmission>`. Called by parseSimulable(),
+	 * and by objects that do not use it. */
+	void parseRayTracingTags(const JointXMLnode<>& node);
 
 	void internalHandlePublish(const TSimulContext& context);
 
@@ -249,6 +255,7 @@ class Simulable
 
 	uint16_t semanticClass_ = 0;
 	uint16_t instanceId_ = 0;
+	double gnssTransmission_ = 0;
 
 	/** Whether is is in collision right now */
 	bool isInCollision_ = false;
