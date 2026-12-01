@@ -60,7 +60,7 @@ class HorizontalPlane : public WorldElementBase
 	float z_ = .0f;
 	std::string cull_faces_ = "NONE";
 	/** The plane is drawn as a grid of cells of at most this size [m] (0: a
-	 * single cell). */
+	 * single cell), and at most 256 cells per axis. */
 	float gridCellSize_ = 10.0f;
 
 	void notifySimulableSetPose(const mrpt::math::TPose3D& newPose) override;

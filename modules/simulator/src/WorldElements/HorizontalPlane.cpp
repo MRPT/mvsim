@@ -95,7 +95,18 @@ void HorizontalPlane::internalGuiUpdate(
 	// 1st call?
 	if (!gl_plane_text_ && viz && physical)
 	{
+		// Images first: if one cannot be loaded, the next call tries again.
 		const bool hasTexture = !textureFileName_.empty();
+		mrpt::img::CImage texture;
+		mrpt::img::CImage normalMap;
+		if (hasTexture)
+		{
+			texture = world_->getTextureImage(textureFileName_);
+			if (!normalMapFileName_.empty())
+			{
+				normalMap = world_->getTextureImage(normalMapFileName_);
+			}
+		}
 
 		// Compute (U,V) texture coordinates. Seen from above, the image is
 		// upright (its top towards +Y) and not mirrored, starting at
@@ -122,19 +133,36 @@ void HorizontalPlane::internalGuiUpdate(
 		// The plane is drawn as a grid of cells: very large triangles get
 		// wrong shadows with some OpenGL implementations (e.g. Mesa's
 		// software renderer). The texture coordinates are those of the
-		// whole plane, so the grid does not show.
-		const auto cellCount = [this](float length)
+		// whole plane, so the grid does not show. At most kMaxCellsPerAxis
+		// cells per axis, so that huge planes keep a bounded triangle count
+		// (with larger cells).
+		constexpr double kMaxCellsPerAxis = 256;
+		bool capped = false;
+		const auto cellCount = [&](float length)
 		{
-			if (gridCellSize_ <= 0)
+			const double cells = std::ceil(std::abs(length) / gridCellSize_);
+			if (!(gridCellSize_ > 0) || !std::isfinite(cells) || cells <= 1)
 			{
 				return 1;
 			}
-			return std::max(1, static_cast<int>(std::ceil(length / gridCellSize_)));
+			if (cells > kMaxCellsPerAxis)
+			{
+				capped = true;
+				return static_cast<int>(kMaxCellsPerAxis);
+			}
+			return static_cast<int>(cells);
 		};
 		const int nx = cellCount(x_max_ - x_min_);
 		const int ny = cellCount(y_max_ - y_min_);
-		// Texture coordinates are needed even without a texture: equal UVs at
-		// all vertices make the shading tangents degenerate.
+		if (capped)
+		{
+			parent()->logFmt(
+				mrpt::system::LVL_WARN,
+				"[HorizontalPlane] '%s': more than %.0f cells of %.3f m per axis; drawn with %dx%d "
+				"cells.",
+				getName().c_str(), kMaxCellsPerAxis, gridCellSize_, nx, ny);
+		}
+		// Texture coordinates also without a texture, as for vertical planes.
 		const auto vertex = [&](int ix, int iy)
 		{
 			const float fx = static_cast<float>(ix) / static_cast<float>(nx);
@@ -171,11 +199,11 @@ void HorizontalPlane::internalGuiUpdate(
 
 		if (hasTexture)
 		{
-			gl_plane_text_->assignImage(world_->getTextureImage(textureFileName_));
+			gl_plane_text_->assignImage(texture);
 
 			if (!normalMapFileName_.empty())
 			{
-				gl_plane_text_->assignNormalMap(world_->getTextureImage(normalMapFileName_));
+				gl_plane_text_->assignNormalMap(normalMap);
 			}
 		}
 
