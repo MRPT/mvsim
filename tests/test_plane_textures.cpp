@@ -55,8 +55,8 @@ std::string makeTexture()
 }
 
 // Walls along +Y, -X and a diagonal, thin and thick, plain and textured, all
-// with a door and a window; a raised wall with a door and a window; and a
-// textured floor:
+// with a door and a window; a raised wall with a door, a window, windows past
+// its top and its bottom, and one above it; and a textured floor:
 std::string worldXml(const std::string& tex)
 {
 	const std::string sizes = mrpt::format(
@@ -86,7 +86,10 @@ std::string worldXml(const std::string& tex)
 <element class="vertical_plane"><x0>-2</x0><y0>8</y0><x1>2</x1><y1>9</y1><z>1.2</z><height>1.7</height>
   <thickness>0.3</thickness>)" +
 		   texTag + sizes + R"(<door position="0.3" width="0.8" z_max="1.2"/>
-  <window position="0.7" width="1.0" z_min="0.5" z_max="1.3"/></element>
+  <window position="0.7" width="1.0" z_min="0.5" z_max="1.3"/>
+  <window position="0.06" width="0.3" z_min="1.0" z_max="2.5"/>
+  <window position="0.16" width="0.2" z_min="2.0" z_max="2.5"/>
+  <window position="0.9" width="0.4" z_min="-0.5" z_max="0.6"/></element>
 <element class="horizontal_plane"><x_min>-3</x_min><y_min>1</y_min><x_max>5</x_max><y_max>4.5</y_max>
   <z>0.1</z><grid_cell_size>2</grid_cell_size>)" +
 		   texTag + sizes + R"(</element>

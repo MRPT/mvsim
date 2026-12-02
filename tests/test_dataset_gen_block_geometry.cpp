@@ -349,6 +349,27 @@ void test_block_geometry()
 		checkBlock(world, bc);
 	}
 }
+/** Openings of a raised wall are cut above its base, and one above its top
+ * leaves the wall as it is. */
+void test_wall_openings()
+{
+	mvsim::World world;
+	world.load_from_XML(R"(<mvsim_world version="1.0">
+  <element class="vertical_plane"><x0>0</x0><y0>0</y0><x1>4</x1><y1>0</y1><z>3</z>
+    <height>2.75</height><thickness>0.2</thickness><door position="0.25" width="1.0"/>
+    <window position="0.75" width="1.0" z_min="3.0" z_max="3.5"/></element>
+</mvsim_world>)");
+	const auto scene = mvsim_dataset_gen::SceneBuilder::build(world, "", {});
+	// Whether a ray across the wall (along +y) at (x, z) hits it:
+	const auto hits = [&](double x, double z)
+	{ return castScene(scene, TPoint3D(x, -2, z), TPoint3D(0, 1, 0)) < kNoHit; };
+	EXPECT_TRUE(!hits(1.0, 4.0));  // through the door, from 3 to 5.1 m
+	EXPECT_TRUE(hits(1.0, 5.4));  // above the door
+	EXPECT_TRUE(hits(3.0, 4.0));  // under the window above the top
+	EXPECT_TRUE(!hits(3.0, 5.9));  // above the top (5.75 m)
+	EXPECT_TRUE(!hits(1.0, 2.9));  // under the wall
+	std::cout << "Ray-traced wall openings checked.\n";
+}
 }  // namespace
 
 int main()
@@ -356,6 +377,7 @@ int main()
 	try
 	{
 		test_block_geometry();
+		test_wall_openings();
 	}
 	catch (const std::exception& e)
 	{
