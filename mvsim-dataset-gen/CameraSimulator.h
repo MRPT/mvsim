@@ -84,7 +84,9 @@ class RenderContext
 	}
 
    private:
-	void create();
+	/** Creates the context and makes it current. Returns false if it was
+	 * lost meanwhile. */
+	bool create();
 	void release();
 
 	/** Whether the context is lost after a first render. */

@@ -30,7 +30,7 @@ target_link_libraries(
 	${CMAKE_THREAD_LIBS_INIT}
 )
 
-if(OpenGL_EGL_FOUND)
+if(OpenGL_EGL_FOUND AND TARGET OpenGL::EGL)
 	target_link_libraries(${PROJECT_NAME} OpenGL::EGL)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE MVSIM_DATASET_GEN_HAS_EGL)
 else()

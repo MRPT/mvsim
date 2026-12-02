@@ -557,18 +557,25 @@ using ResetStatusFn = unsigned int (*)();
 /** The reset status query that the current context supports, or nullptr: an
  * address from eglGetProcAddress() does not imply support. The core name
  * comes with OpenGL 4.5 and GL_KHR_robustness (unsuffixed in OpenGL
- * contexts), the ARB one with GL_ARB_robustness. */
-ResetStatusFn supportedResetStatus()
+ * contexts), the ARB one with GL_ARB_robustness. `lost` tells whether the
+ * context was lost before or during these queries (their results are then
+ * meaningless). */
+ResetStatusFn supportedResetStatus(bool& lost)
 {
 	using GetIntegervFn = void (*)(unsigned int, int*);
 	using GetStringiFn = const unsigned char* (*)(unsigned int, unsigned int);
+	using GetErrorFn = unsigned int (*)();
 	constexpr unsigned int kGlExtensions = 0x1F03;
 	constexpr unsigned int kGlMajorVersion = 0x821B;
 	constexpr unsigned int kGlMinorVersion = 0x821C;
 	constexpr unsigned int kGlNumExtensions = 0x821D;
+	constexpr unsigned int kGlNoError = 0;
+	constexpr unsigned int kGlContextLost = 0x0507;
+	lost = false;
 	const auto getIntegerv = reinterpret_cast<GetIntegervFn>(eglGetProcAddress("glGetIntegerv"));
 	const auto getStringi = reinterpret_cast<GetStringiFn>(eglGetProcAddress("glGetStringi"));
-	if (!getIntegerv || !getStringi)
+	const auto getError = reinterpret_cast<GetErrorFn>(eglGetProcAddress("glGetError"));
+	if (!getIntegerv || !getStringi || !getError)
 	{
 		return nullptr;
 	}
@@ -590,6 +597,15 @@ ResetStatusFn supportedResetStatus()
 		core = core || std::strcmp(ext, "GL_KHR_robustness") == 0;
 		arb = arb || std::strcmp(ext, "GL_ARB_robustness") == 0;
 	}
+	// A lost context reports GL_CONTEXT_LOST once, among any other errors:
+	for (unsigned int err = getError(); err != kGlNoError; err = getError())
+	{
+		if (err == kGlContextLost)
+		{
+			lost = true;
+			return nullptr;
+		}
+	}
 	const char* name =
 		core ? "glGetGraphicsResetStatus" : (arb ? "glGetGraphicsResetStatusARB" : nullptr);
 	return name ? reinterpret_cast<ResetStatusFn>(eglGetProcAddress(name)) : nullptr;
@@ -603,8 +619,7 @@ RenderContext::RenderContext()
 	constexpr int kAttempts = 3;
 	for (int attempt = 1;; attempt++)
 	{
-		create();
-		if (!lostAfterProbe())
+		if (create() && !lostAfterProbe())
 		{
 			return;
 		}
@@ -616,8 +631,9 @@ RenderContext::RenderContext()
 	}
 }
 
-void RenderContext::create()
+bool RenderContext::create()
 {
+	bool lost = false;
 	try
 	{
 		const auto queryDevices =
@@ -676,7 +692,7 @@ void RenderContext::create()
 			"Cannot make the OpenGL context current");
 		if (robust)
 		{
-			resetStatus_ = supportedResetStatus();
+			resetStatus_ = supportedResetStatus(lost);
 		}
 	}
 	catch (...)
@@ -684,6 +700,7 @@ void RenderContext::create()
 		release();
 		throw;
 	}
+	return !lost;
 }
 
 bool RenderContext::lostAfterProbe() const
