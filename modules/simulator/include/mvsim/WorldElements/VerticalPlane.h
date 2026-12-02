@@ -50,8 +50,8 @@ class VerticalPlane : public WorldElementBase
 		Type type = Type::DOOR;
 		float position = 0.0f;	//!< Position along wall length [0,1] (0=start, 1=end)
 		float width = 1.0f;	 //!< Width of opening in meters
-		float z_min = 0.0f;	 //!< Bottom height of opening (meters)
-		float z_max = 2.1f;	 //!< Top height of opening (meters)
+		float z_min = 0.0f;	 //!< Bottom of the opening above the wall base (meters)
+		float z_max = 2.1f;	 //!< Top of the opening above the wall base (meters)
 		std::string name;  //!< Optional name for the opening
 
 		/** Check if this opening overlaps with a given position range */
