@@ -43,6 +43,61 @@ class CameraSensor;
 
 namespace mvsim_dataset_gen
 {
+/** The OpenGL context of all camera renderers, current in the thread that
+ * creates it: off-screen (EGL), on the first EGL device, as MRPT renderers
+ * use. Robust if the driver allows it: GPU faults (the GPU resetting the
+ * context) are then reported, instead of silently giving wrong images (e.g.
+ * missing objects) from then on, and a context lost right after its creation
+ * is created again. */
+class RenderContext
+{
+   public:
+	RenderContext();
+	~RenderContext();
+	RenderContext(const RenderContext&) = delete;
+	RenderContext& operator=(const RenderContext&) = delete;
+
+	/** Whether GPU faults are detected. */
+	bool robust() const { return resetStatus_ != nullptr; }
+
+	/** Throws if a GPU fault lost the context: images rendered since its
+	 * creation cannot be trusted. */
+	void checkNotLost() const;
+
+	/** Runs `f` (rendering), and throws if the context was lost meanwhile,
+	 * also if `f` failed because of it. */
+	template <typename F>
+	auto checked(const F& f) const
+	{
+		decltype(f()) result;
+		try
+		{
+			result = f();
+		}
+		catch (...)
+		{
+			checkNotLost();
+			throw;
+		}
+		checkNotLost();
+		return result;
+	}
+
+   private:
+	/** Creates the context and makes it current. Returns false if it was
+	 * lost meanwhile. */
+	bool create();
+	void release();
+
+	/** Whether the context is lost after a first render. */
+	bool lostAfterProbe() const;
+
+	void* display_ = nullptr;
+	void* surface_ = nullptr;
+	void* context_ = nullptr;
+	unsigned int (*resetStatus_)() = nullptr;
+};
+
 /** The world as cameras see it: its world elements and blocks (never the
  * vehicle carrying the sensors), lit as the world XML says. Blocks that move
  * during the run follow their own trajectories. */
@@ -154,7 +209,7 @@ const std::array<float, 256>& srgbToLinear();
 class CubeFisheyeRenderer
 {
    public:
-	CubeFisheyeRenderer(const CameraImageModel& model, bool createEglContext, uint32_t noiseSeed);
+	CubeFisheyeRenderer(const CameraImageModel& model, uint32_t noiseSeed);
 
 	/** Renders the image of the camera on the vehicle following `traj` at
 	 * `tEpochSeconds`. */
@@ -277,7 +332,7 @@ class RgbCameraSim
    public:
 	RgbCameraSim(
 		const CameraImageModel& model, const std::string& label, const std::string& imagesDir,
-		std::shared_ptr<ImageWriter> writer, uint32_t noiseSeed, bool createEglContext);
+		std::shared_ptr<ImageWriter> writer, uint32_t noiseSeed);
 
 	/** The observation of the frame sampled at `tEpochSeconds` (the time
 	 * of the first row with a rolling shutter), with the vehicle following
@@ -309,8 +364,7 @@ class DepthCameraSim
 	 * systematic depth errors. */
 	DepthCameraSim(
 		const mvsim::DepthCameraSensor& sensor, const std::string& imagesDir,
-		std::shared_ptr<ImageWriter> writer, uint32_t noiseSeed, double noiseScale,
-		bool createEglContext);
+		std::shared_ptr<ImageWriter> writer, uint32_t noiseSeed, double noiseScale);
 
 	/** The observation of the frame sampled at `tEpochSeconds`, with its
 	 * images written to files: the RGB image as PNG, the range image in

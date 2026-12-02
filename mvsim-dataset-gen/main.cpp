@@ -851,10 +851,11 @@ int main(int argc, char** argv)
 		}
 
 		// Cameras: rendered with OpenGL (EGL) from a scene of the world,
-		// images in files in <output name>_Images/. The first renderer owns the
-		// OpenGL context, so renderers are released in reverse order, on every
-		// exit path (the generators hold them too):
+		// images in files in <output name>_Images/. The renderers are released
+		// before their OpenGL context, on every exit path (the generators hold
+		// them too):
 		size_t nImages = 0;
+		std::unique_ptr<RenderContext> renderContext;
 		std::unique_ptr<CameraScene> cameraScene;
 		std::vector<std::shared_ptr<RgbCameraSim>> rgbSims;
 		std::vector<std::shared_ptr<DepthCameraSim>> depthSims;
@@ -872,6 +873,7 @@ int main(int argc, char** argv)
 					rgbSims.pop_back();
 				}
 				cameraScene.reset();
+				renderContext.reset();
 			});
 		const std::string imagesDirName =
 			mrpt::system::extractFileName(outputPath) + std::string("_Images");
@@ -884,10 +886,15 @@ int main(int argc, char** argv)
 			{
 				THROW_EXCEPTION("Cannot create the images directory '" + imagesDir + "'");
 			}
+			renderContext = std::make_unique<RenderContext>();
+			if (!renderContext->robust())
+			{
+				std::cerr << "[mvsim-dataset-gen] Warning: no robust OpenGL context: a GPU fault "
+							 "could corrupt camera images unnoticed.\n";
+			}
 			cameraScene = std::make_unique<CameraScene>(world, movingBlocksForCameras);
 			imageWriter = std::make_shared<ImageWriter>(imageThreads);
 			const double camNoiseScale = noiseless ? 0.0 : noiseScale;
-			bool firstRenderer = true;
 			for (const auto& cam : cameras)
 			{
 				const std::string label = cam->getName();
@@ -914,9 +921,12 @@ int main(int argc, char** argv)
 					m.vignetting = {io.vignettingV1, io.vignettingV2, io.vignettingV3};
 					m.responseGamma = io.responseGamma;
 				}
-				auto sim = std::make_shared<RgbCameraSim>(
-					m, label, imagesDir, imageWriter, cameraNoiseSeed(seed, label), firstRenderer);
-				firstRenderer = false;
+				auto sim = renderContext->checked(
+					[&]()
+					{
+						return std::make_shared<RgbCameraSim>(
+							m, label, imagesDir, imageWriter, cameraNoiseSeed(seed, label));
+					});
 				rgbSims.push_back(sim);
 				if (const auto* fe = sim->fisheye(); fe)
 				{
@@ -966,17 +976,21 @@ int main(int argc, char** argv)
 							 return nullptr;
 						 }
 						 nImages++;
-						 return sim->simulate(*cameraScene, traj, t);
+						 return renderContext->checked(
+							 [&]() { return sim->simulate(*cameraScene, traj, t); });
 					 },
 					 camGt.clockOffset});
 			}
 			for (const auto& cam : depthCameras)
 			{
 				const std::string label = cam->getName();
-				auto sim = std::make_shared<DepthCameraSim>(
-					*cam, imagesDir, imageWriter, cameraNoiseSeed(seed, label), camNoiseScale,
-					firstRenderer);
-				firstRenderer = false;
+				auto sim = renderContext->checked(
+					[&]()
+					{
+						return std::make_shared<DepthCameraSim>(
+							*cam, imagesDir, imageWriter, cameraNoiseSeed(seed, label),
+							camNoiseScale);
+					});
 				depthSims.push_back(sim);
 
 				CameraGroundTruth camGt;
@@ -1019,7 +1033,8 @@ int main(int argc, char** argv)
 					 [&, sim](double t) -> mrpt::obs::CObservation::Ptr
 					 {
 						 nImages++;
-						 return sim->simulate(*cameraScene, traj, t);
+						 return renderContext->checked(
+							 [&]() { return sim->simulate(*cameraScene, traj, t); });
 					 },
 					 camGt.clockOffset});
 			}
