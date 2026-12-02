@@ -8,8 +8,10 @@
 
 #include "CameraSimulator.h"
 
+#if defined(MVSIM_DATASET_GEN_HAS_EGL)
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#endif
 #include <mrpt/core/exceptions.h>
 #include <mrpt/system/CTicTac.h>
 #include <mrpt/system/os.h>
@@ -547,6 +549,53 @@ void ImageFormation::form(
 }
 
 // ---------------------------------------------------------------------------
+#if defined(MVSIM_DATASET_GEN_HAS_EGL)
+namespace
+{
+using ResetStatusFn = unsigned int (*)();
+
+/** The reset status query that the current context supports, or nullptr: an
+ * address from eglGetProcAddress() does not imply support. The core name
+ * comes with OpenGL 4.5 and GL_KHR_robustness (unsuffixed in OpenGL
+ * contexts), the ARB one with GL_ARB_robustness. */
+ResetStatusFn supportedResetStatus()
+{
+	using GetIntegervFn = void (*)(unsigned int, int*);
+	using GetStringiFn = const unsigned char* (*)(unsigned int, unsigned int);
+	constexpr unsigned int kGlExtensions = 0x1F03;
+	constexpr unsigned int kGlMajorVersion = 0x821B;
+	constexpr unsigned int kGlMinorVersion = 0x821C;
+	constexpr unsigned int kGlNumExtensions = 0x821D;
+	const auto getIntegerv = reinterpret_cast<GetIntegervFn>(eglGetProcAddress("glGetIntegerv"));
+	const auto getStringi = reinterpret_cast<GetStringiFn>(eglGetProcAddress("glGetStringi"));
+	if (!getIntegerv || !getStringi)
+	{
+		return nullptr;
+	}
+	int major = 0;
+	int minor = 0;
+	int nExtensions = 0;
+	getIntegerv(kGlMajorVersion, &major);
+	getIntegerv(kGlMinorVersion, &minor);
+	getIntegerv(kGlNumExtensions, &nExtensions);
+	bool core = major > 4 || (major == 4 && minor >= 5);
+	bool arb = false;
+	for (int i = 0; i < nExtensions; i++)
+	{
+		const auto* ext = reinterpret_cast<const char*>(getStringi(kGlExtensions, i));
+		if (!ext)
+		{
+			continue;
+		}
+		core = core || std::strcmp(ext, "GL_KHR_robustness") == 0;
+		arb = arb || std::strcmp(ext, "GL_ARB_robustness") == 0;
+	}
+	const char* name =
+		core ? "glGetGraphicsResetStatus" : (arb ? "glGetGraphicsResetStatusARB" : nullptr);
+	return name ? reinterpret_cast<ResetStatusFn>(eglGetProcAddress(name)) : nullptr;
+}
+}  // namespace
+
 RenderContext::RenderContext()
 {
 	// Under heavy GPU load from several processes, a GPU fault may lose a new
@@ -627,16 +676,7 @@ void RenderContext::create()
 			"Cannot make the OpenGL context current");
 		if (robust)
 		{
-			for (const char* name :
-				 {"glGetGraphicsResetStatus", "glGetGraphicsResetStatusKHR",
-				  "glGetGraphicsResetStatusARB"})
-			{
-				resetStatus_ = reinterpret_cast<unsigned int (*)()>(eglGetProcAddress(name));
-				if (resetStatus_)
-				{
-					break;
-				}
-			}
+			resetStatus_ = supportedResetStatus();
 		}
 	}
 	catch (...)
@@ -706,6 +746,16 @@ void RenderContext::checkNotLost() const
 			status);
 	}
 }
+#else
+RenderContext::RenderContext()
+{
+	THROW_EXCEPTION("Cameras need EGL, and mvsim-dataset-gen was built without it");
+}
+
+RenderContext::~RenderContext() = default;
+
+void RenderContext::checkNotLost() const {}
+#endif
 
 // ---------------------------------------------------------------------------
 CameraScene::CameraScene(mvsim::World& world, std::vector<MovingBlock> movingBlocks)
