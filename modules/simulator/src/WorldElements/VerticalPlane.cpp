@@ -496,20 +496,22 @@ void VerticalPlane::renderWallFace(
 	// Start with full wall
 	segments.push_back({0.0f, wall_length, z_, z_ + height_});
 
-	// Subtract each opening
+	// Subtract each opening (its heights are above the wall base)
 	for (const auto& opening : openings_)
 	{
 		const float opening_pos = opening.position * wall_length;
 		const float half_width = opening.width * 0.5f;
 		const float opening_start = opening_pos - half_width;
 		const float opening_end = opening_pos + half_width;
+		const float opening_bottom = z_ + opening.z_min;
+		const float opening_top = z_ + opening.z_max;
 
 		std::vector<WallSegment> new_segments;
 
 		for (const auto& seg : segments)
 		{
 			// Check if opening intersects this segment vertically
-			if (opening.z_max <= seg.z_start || opening.z_min >= seg.z_end)
+			if (opening_top <= seg.z_start || opening_bottom >= seg.z_end)
 			{
 				new_segments.push_back(seg);
 				continue;
@@ -539,19 +541,19 @@ void VerticalPlane::renderWallFace(
 			}
 
 			// Bottom segment
-			if (seg.z_start < opening.z_min)
+			if (seg.z_start < opening_bottom)
 			{
 				new_segments.push_back(
 					{std::max(seg.pos_start, opening_start), std::min(seg.pos_end, opening_end),
-					 seg.z_start, std::min(opening.z_min, seg.z_end)});
+					 seg.z_start, std::min(opening_bottom, seg.z_end)});
 			}
 
 			// Top segment
-			if (seg.z_end > opening.z_max)
+			if (seg.z_end > opening_top)
 			{
 				new_segments.push_back(
 					{std::max(seg.pos_start, opening_start), std::min(seg.pos_end, opening_end),
-					 std::max(opening.z_max, seg.z_start), seg.z_end});
+					 std::max(opening_top, seg.z_start), seg.z_end});
 			}
 		}
 
@@ -647,8 +649,8 @@ void VerticalPlane::renderOpeningReveals(
 		const auto opening_p1_inner = opening_p1 + w_inner;
 		const auto opening_p1_outer = opening_p1 + w_outer;
 
-		const float z_bottom = opening.z_min;
-		const float z_top = opening.z_max;
+		const float z_bottom = z_ + opening.z_min;
+		const float z_top = z_ + opening.z_max;
 
 		// Corners as seen from inside the opening: bottom-left first,
 		// counterclockwise. The top and bottom reveals run along p0->p1.
