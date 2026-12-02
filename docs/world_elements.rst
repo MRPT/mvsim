@@ -164,7 +164,9 @@ for perimeter walls, barriers, and indoor partitions.
 * **<door>, <window>** - Optional openings, with the attributes ``position`` (of their center,
   from 0 at ``(x0, y0)`` to 1 at ``(x1, y1)``; default: 0.5), ``width`` (default: 1.0), ``z_min``
   and ``z_max`` (default: 0 and 2.1), heights above the wall base ``<z>``. Windows keep their
-  collision shape.
+  collision shape. Older versions drew openings at absolute heights: to convert such a wall,
+  subtract its ``<z>`` from both (e.g. with ``<z>`` 1.2, a window from 1.3 to 2.1 becomes 0.1 to
+  0.9); walls at ``<z>`` 0 need no change.
 * **<cull_face>** - Face culling mode: BACK (default), NONE, or FRONT. Every face is a front face
   seen from outside the wall, so BACK only skips hidden faces (and avoids flickering between the
   two sides of very thin walls seen from far away), while FRONT shows each side through the other

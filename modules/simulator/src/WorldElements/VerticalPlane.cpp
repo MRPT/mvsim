@@ -602,19 +602,64 @@ void VerticalPlane::renderWallEdges(
 	const float z0 = z_;
 	const float z1 = z_ + height_;
 
+	// Spans along p0->p1 of the top (or bottom) edge: the wall length without
+	// the openings that cross that edge.
+	const auto edgeSpans = [&](bool top)
+	{
+		std::vector<std::pair<float, float>> cuts;
+		for (const auto& o : openings_)
+		{
+			const bool crosses =
+				top ? o.z_min < height_ && o.z_max > height_ : o.z_min < 0.0f && o.z_max > 0.0f;
+			if (crosses)
+			{
+				const float c = o.position * wall_length;
+				cuts.emplace_back(c - 0.5f * o.width, c + 0.5f * o.width);
+			}
+		}
+		std::sort(cuts.begin(), cuts.end());
+		std::vector<std::pair<float, float>> spans;
+		float from = 0.0f;
+		for (const auto& [a, b] : cuts)
+		{
+			const float end = std::min(a, wall_length);
+			if (end > from)
+			{
+				spans.emplace_back(from, end);
+			}
+			from = std::max(from, b);
+		}
+		if (from < wall_length)
+		{
+			spans.emplace_back(from, wall_length);
+		}
+		return spans;
+	};
+	const auto dir = (p1 - p0).unitarize();
+	const auto at = [&](float s)
+	{ return s <= 0.0f ? p0 : (s >= wall_length ? p1 : p0 + dir * s); };
+
 	// Corners as seen from outside: bottom-left first, counterclockwise. The
 	// top and bottom run from p0 to p1, with the image top towards the
 	// inner (top) or outer (bottom) side.
 
 	// Top edge (horizontal surface at top of wall)
-	addFaceQuad(
-		{withZ(p0_outer, z1), withZ(p1_outer, z1), withZ(p1_inner, z1), withZ(p0_inner, z1)}, 0,
-		wall_length, 0, thickness_, has_texture);
+	for (const auto& [a, b] : edgeSpans(true))
+	{
+		addFaceQuad(
+			{withZ(at(a) + w_outer, z1), withZ(at(b) + w_outer, z1), withZ(at(b) + w_inner, z1),
+			 withZ(at(a) + w_inner, z1)},
+			a, b, 0, thickness_, has_texture);
+	}
 
 	// Bottom edge (horizontal surface at bottom of wall)
-	addFaceQuad(
-		{withZ(p0_inner, z0), withZ(p1_inner, z0), withZ(p1_outer, z0), withZ(p0_outer, z0)}, 0,
-		wall_length, 0, thickness_, has_texture);
+	for (const auto& [a, b] : edgeSpans(false))
+	{
+		addFaceQuad(
+			{withZ(at(a) + w_inner, z0), withZ(at(b) + w_inner, z0), withZ(at(b) + w_outer, z0),
+			 withZ(at(a) + w_outer, z0)},
+			a, b, 0, thickness_, has_texture);
+	}
 
 	// Start edge (vertical surface at p0)
 	addFaceQuad(
@@ -649,8 +694,13 @@ void VerticalPlane::renderOpeningReveals(
 		const auto opening_p1_inner = opening_p1 + w_inner;
 		const auto opening_p1_outer = opening_p1 + w_outer;
 
-		const float z_bottom = z_ + opening.z_min;
-		const float z_top = z_ + opening.z_max;
+		// The part of the opening within the wall height (none: no reveals):
+		const float z_bottom = z_ + std::max(opening.z_min, 0.0f);
+		const float z_top = z_ + std::min(opening.z_max, height_);
+		if (z_top <= z_bottom)
+		{
+			continue;
+		}
 
 		// Corners as seen from inside the opening: bottom-left first,
 		// counterclockwise. The top and bottom reveals run along p0->p1.
@@ -669,17 +719,25 @@ void VerticalPlane::renderOpeningReveals(
 			 withZ(opening_p1_outer, z_top), withZ(opening_p1_inner, z_top)},
 			0, thickness_, z_bottom - z_, z_top - z_, has_texture);
 
-		// 3. TOP REVEAL (horizontal surface at top of opening, facing down)
-		addFaceQuad(
-			{withZ(opening_p0_inner, z_top), withZ(opening_p1_inner, z_top),
-			 withZ(opening_p1_outer, z_top), withZ(opening_p0_outer, z_top)},
-			opening_start, opening_end, 0, thickness_, has_texture);
+		// 3. TOP REVEAL (horizontal surface at top of opening, facing down),
+		// unless the opening goes past the top of the wall
+		if (opening.z_max <= height_)
+		{
+			addFaceQuad(
+				{withZ(opening_p0_inner, z_top), withZ(opening_p1_inner, z_top),
+				 withZ(opening_p1_outer, z_top), withZ(opening_p0_outer, z_top)},
+				opening_start, opening_end, 0, thickness_, has_texture);
+		}
 
-		// 4. BOTTOM REVEAL (horizontal surface at bottom of opening, facing up)
-		addFaceQuad(
-			{withZ(opening_p0_outer, z_bottom), withZ(opening_p1_outer, z_bottom),
-			 withZ(opening_p1_inner, z_bottom), withZ(opening_p0_inner, z_bottom)},
-			opening_start, opening_end, 0, thickness_, has_texture);
+		// 4. BOTTOM REVEAL (horizontal surface at bottom of opening, facing up),
+		// unless the opening goes past the bottom of the wall
+		if (opening.z_min >= 0.0f)
+		{
+			addFaceQuad(
+				{withZ(opening_p0_outer, z_bottom), withZ(opening_p1_outer, z_bottom),
+				 withZ(opening_p1_inner, z_bottom), withZ(opening_p0_inner, z_bottom)},
+				opening_start, opening_end, 0, thickness_, has_texture);
+		}
 	}
 }
 

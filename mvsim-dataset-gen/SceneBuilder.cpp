@@ -276,7 +276,7 @@ void addVerticalPlane(mvsim::rt::RayScene& scene, const mvsim::VerticalPlane& vp
 		{
 			mvsim::rt::Prism below = prism;
 			below.zMin = vp.z();
-			below.zMax = vp.z() + active->z_min;
+			below.zMax = vp.z() + std::min<double>(active->z_min, vp.height());
 			scene.addPrimitive(primitiveOf(below, vp));
 		}
 		if (active->z_max < vp.height() - 1e-4)
