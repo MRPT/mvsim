@@ -64,21 +64,15 @@ foreach(f ${PROTOBUF_FILE_NAMES})
   list(APPEND PROTOBUF_DEFINITION_FILES "${CMAKE_CURRENT_SOURCE_DIR}/proto/${f}")
 endforeach()
 protobuf_generate_cpp(PROTO_SRCS PROTO_HDRS ${PROTOBUF_DEFINITION_FILES})
-protobuf_generate_python(PROTO_PY_FILES ${PROTOBUF_DEFINITION_FILES})
-
-# Space-separated list for bash scripts:
-string (REPLACE ";" " " PROTOBUF_DEFINITION_FILES_FOR_BASH "${PROTOBUF_DEFINITION_FILES}")
 
 # Declare the target (a library)
 add_library(${PROJECT_NAME}
   ${PROTO_SRCS} ${PROTO_HDRS}
-  ${PROTO_PY_FILES}
   ${PROTOBUF_DEFINITION_FILES}
 )
 #mvsim_set_target_build_options(${PROJECT_NAME})
 source_group(ProtobufMessages FILES
   ${PROTO_SRCS} ${PROTO_HDRS}
-  ${PROTO_PY_FILES}
   ${PROTOBUF_DEFINITION_FILES}
 )
 set(PACKAGE_DEPENDENCIES Protobuf)
@@ -95,46 +89,31 @@ if (MVSIM_WITH_PROTOBUF)
 		COMMAND ${CMAKE_COMMAND} -E copy ${PROTO_HDRS} ${CMAKE_CURRENT_BINARY_DIR}/mvsim/mvsim-msgs/
 	)
 
-	# Python files:
+	# Python package "mvsim_msgs": the protoc-generated *_pb2.py modules.
 	if (MVSIM_WITH_PYTHON)
-		file(MAKE_DIRECTORY ${MVSIM_PYTHON_BUILD_DIRECTORY}/mvsim_msgs/)
-		file(COPY python/__init__.py DESTINATION ${MVSIM_PYTHON_BUILD_DIRECTORY}/mvsim_msgs/)
+		protobuf_generate_python(PROTO_PY_FILES ${PROTOBUF_DEFINITION_FILES})
 
-		add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-			COMMAND ${CMAKE_COMMAND} -E copy ${PROTO_PY_FILES} ${MVSIM_PYTHON_BUILD_DIRECTORY}/mvsim_msgs/
-			COMMENT "Copying protobuf python files to: ${MVSIM_PYTHON_BUILD_DIRECTORY}/mvsim_msgs/"
-		)
+		set(PY_PKG_DIR ${MVSIM_PYTHON_BUILD_DIRECTORY}/mvsim_msgs)
+		configure_file(python/__init__.py ${PY_PKG_DIR}/__init__.py COPYONLY)
+		set(PY_PKG_FILES ${PY_PKG_DIR}/__init__.py)
 
-		# We must fix protobuf broken code: 
-		# Read https://github.com/cpcloud/protoletariat
-		# and https://github.com/protocolbuffers/protobuf/issues/1491
-		
-		configure_file(
-			${mvsim_SOURCE_DIR}/cmake/create-venv.sh.in
-			${MVSIM_PYTHON_BUILD_DIRECTORY}/create-venv.sh
-			@ONLY
-		)
-
-		execute_process(
-			COMMAND ${MVSIM_PYTHON_BUILD_DIRECTORY}/create-venv.sh
-			RESULT_VARIABLE VENV_RESULT
-			OUTPUT_VARIABLE VENV_OUTPUT
-			ERROR_VARIABLE  VENV_OUTPUT
-		)
-		message(STATUS "Python3 venv creation: ${VENV_RESULT}.\nOutput:\n${VENV_OUTPUT}")
-
-		configure_file(
-			${mvsim_SOURCE_DIR}/cmake/apply-protol.sh.in
-			${MVSIM_PYTHON_BUILD_DIRECTORY}/apply-protol.sh
-			@ONLY
+		foreach(PY_IN ${PROTO_PY_FILES})
+			get_filename_component(PY_NAME ${PY_IN} NAME)
+			add_custom_command(
+				OUTPUT ${PY_PKG_DIR}/${PY_NAME}
+				COMMAND ${CMAKE_COMMAND}
+					-DIN=${PY_IN} -DOUT=${PY_PKG_DIR}/${PY_NAME}
+					-P ${mvsim_SOURCE_DIR}/cmake/fix-pb2-imports.cmake
+				DEPENDS ${PY_IN} ${mvsim_SOURCE_DIR}/cmake/fix-pb2-imports.cmake
+				VERBATIM
 			)
+			list(APPEND PY_PKG_FILES ${PY_PKG_DIR}/${PY_NAME})
+		endforeach()
+		add_custom_target(mvsim-msgs-python ALL DEPENDS ${PY_PKG_FILES})
 
-		add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-			COMMAND ${MVSIM_PYTHON_BUILD_DIRECTORY}/apply-protol.sh
-			COMMENT "Applying protoletariat protobuf broken code fix..."
+		install(FILES ${PY_PKG_FILES}
+			DESTINATION ${MVSIM_PYTHON_INSTALL_DIR}/mvsim_msgs
 		)
-
-		install(CODE "execute_process(COMMAND ${CMAKE_COMMAND} --build \"${mvsim_BINARY_DIR}\" --target python-install)")
 	endif()
 	
 	target_include_directories(${PROJECT_NAME}

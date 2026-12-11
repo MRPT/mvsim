@@ -8,8 +8,8 @@
 #   mvsim launch mvsim_tutorial/demo_warehouse.world.xml
 #   ./toggle-lights.py r1 headlights
 #
-# Install python3-mvsim, or test with a local build with:
-# export PYTHONPATH=$HOME/code/mvsim/build/:$PYTHONPATH
+# Install mvsim, or test with a local build with:
+# export PYTHONPATH=$HOME/code/mvsim/build/python:$PYTHONPATH
 # ---------------------------------------------------------------------
 
 from mvsim_comms import pymvsim_comms

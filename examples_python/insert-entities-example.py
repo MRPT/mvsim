@@ -8,8 +8,8 @@
 # Start a simulation first, e.g.:
 #   mvsim launch mvsim_tutorial/demo_empty.world.xml
 #
-# Install python3-mvsim, or test with a local build with:
-# export PYTHONPATH=$HOME/code/mvsim/build/:$PYTHONPATH
+# Install mvsim, or test with a local build with:
+# export PYTHONPATH=$HOME/code/mvsim/build/python:$PYTHONPATH
 # ---------------------------------------------------------------------
 
 from mvsim_comms import pymvsim_comms

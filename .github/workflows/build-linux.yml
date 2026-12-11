@@ -130,8 +130,7 @@ jobs:
             pybind11-dev \
             libpython3-dev \
             libtbb-dev \
-            python3-pip \
-            python3-virtualenv
+            python3-pip
 
           if [ -z "${{ matrix.protobuf_version }}" ]; then
             sudo apt install -y protobuf-compiler libprotobuf-dev python3-protobuf

@@ -78,14 +78,19 @@ if (MVSIM_WITH_PYTHON)
 		PYBIND11_PATCH_VERSION=${PYBIND11_PATCH_VERSION}
 		)
 
-	# Python files:
-	file(MAKE_DIRECTORY ${MVSIM_PYTHON_BUILD_DIRECTORY}/mvsim_${MODULE_NAME}/)
-	add_custom_command(TARGET pymvsim_${MODULE_NAME} POST_BUILD
-		COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:pymvsim_${MODULE_NAME}>
-		${MVSIM_PYTHON_BUILD_DIRECTORY}/mvsim_${MODULE_NAME}/
+	# Python package "mvsim_comms":
+	set(PY_PKG_DIR ${MVSIM_PYTHON_BUILD_DIRECTORY}/mvsim_${MODULE_NAME})
+	set_target_properties(pymvsim_${MODULE_NAME} PROPERTIES
+		LIBRARY_OUTPUT_DIRECTORY ${PY_PKG_DIR}
 	)
-	file(WRITE ${MVSIM_PYTHON_BUILD_DIRECTORY}/mvsim_${MODULE_NAME}/__init__.py
-		"from . import *")
+	configure_file(python/__init__.py ${PY_PKG_DIR}/__init__.py COPYONLY)
+
+	install(TARGETS pymvsim_${MODULE_NAME}
+		LIBRARY DESTINATION ${MVSIM_PYTHON_INSTALL_DIR}/mvsim_${MODULE_NAME}
+	)
+	install(FILES ${PY_PKG_DIR}/__init__.py
+		DESTINATION ${MVSIM_PYTHON_INSTALL_DIR}/mvsim_${MODULE_NAME}
+	)
   endif()
 
 endif()
