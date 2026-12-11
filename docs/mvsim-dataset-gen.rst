@@ -292,6 +292,14 @@ keep the XML sigmas), nor the camera image formation (also with ``k = 0``).
 ``--seed`` fixes the RNG seed; the same seed always produces a
 byte-identical ``.rawlog``.
 
+A 32-bit seed can be found by trying all of them, and with it the noise of
+every stream. When the noise must stay secret (e.g. a test set whose clean
+data should not be recoverable), ``--noise-key-file <file>`` gives a key of
+at least 32 hexadecimal digits (128 bits) that every noise stream (LiDAR,
+LiDAR per-beam errors, IMU, GNSS and the camera noise seeds) depends on,
+besides ``--seed``. It is read from a file so that it stays out of the
+command line and the outputs. Needs MRPT 3.8.2 or newer.
+
 Realistic LiDAR errors
 ----------------------
 

@@ -100,10 +100,11 @@ struct MovingObject
 };
 
 /** Draws the per-ring calibration errors of `opts` (left empty if every std
- * is zero), reproducibly from `seed`. */
+ * is zero), reproducibly from `seed`, and from `key` too if it is not empty
+ * (a secret noise key, see --noise-key-file). */
 void drawCalibrationErrors(
 	LidarSimOptions& opts, int nRings, double elevationStdDeg, double azimuthStdDeg,
-	double rangeBiasStd, int seed);
+	double rangeBiasStd, int seed, const std::vector<uint32_t>& key = {});
 
 /** Simulates one full 360-degree sweep of a 3D LiDAR via exact ray casting
  * against the static `scene` and the `movingObjects`, with the sensor rigidly

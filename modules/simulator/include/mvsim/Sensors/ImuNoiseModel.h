@@ -11,8 +11,13 @@
 #include <mrpt/math/CMatrixFixed.h>
 #include <mrpt/math/TPoint3D.h>
 #include <mrpt/random.h>
+#include <mrpt/version.h>
 
 #include <array>
+#include <vector>
+
+// MRPT version with CRandomGenerator::randomize() from a key of any length:
+#define MIN_MRPT_VERSION_RANDOM_KEY 0x030802
 
 namespace mvsim
 {
@@ -107,6 +112,12 @@ class ImuNoiseModel
 	 * mrpt::random::CRandomGenerator's default constructor), so results
 	 * differ run to run. */
 	void seed(uint32_t s) { rng_.randomize(s); }
+
+#if MRPT_VERSION >= MIN_MRPT_VERSION_RANDOM_KEY
+	/** \brief Seed the internal RNG from a key of any length, so that the
+	 * noise sequence cannot be found by trying every 32-bit seed. */
+	void seed(const std::vector<uint32_t>& key) { rng_.randomize(key); }
+#endif
 
 	/**
 	 * \brief Corrupt a true gyroscope reading with noise.
