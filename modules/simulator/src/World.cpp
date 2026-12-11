@@ -431,11 +431,7 @@ void World::internalOnObservation(const Simulable& veh, const mrpt::obs::CObserv
 
 		MRPT_LOG_INFO_STREAM("Creating dataset file: " << fileName);
 
-#if MRPT_VERSION >= 0x020f07
 		out = std::make_shared<mrpt::io::CCompressedOutputStream>(fileName);
-#else
-		out = std::make_shared<mrpt::io::CFileGZOutputStream>(fileName);
-#endif
 	}
 
 	// Store:

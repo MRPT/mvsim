@@ -635,7 +635,6 @@ void HumanActor::internalGuiUpdate(
 	(void)physical;
 	(void)childrenOnly;
 
-#if MRPT_VERSION >= MIN_MRPT_VERSION_ANIMATED_ASSIMP
 	// Apply animation state to the model on the GUI thread.
 	// This MUST happen here (GUI thread), not in the simulation thread, because
 	// setAnimationTime() calls rebuildSkinnedGeometry() which modifies CSetOfObjects
@@ -673,7 +672,6 @@ void HumanActor::internalGuiUpdate(
 		glModel_->setActiveAnimation(animNameSnapshot);
 		glModel_->setAnimationTime(animTimeSnapshot);
 	}
-#endif
 }
 
 // ============================================================================
@@ -727,11 +725,7 @@ void HumanActor::upgradeToAnimatedModel()
 	}
 
 	// Create a dedicated CAnimatedAssimpModel and load from file.
-#if MRPT_VERSION >= MIN_MRPT_VERSION_ANIMATED_ASSIMP
 	auto animModel = mrpt::viz::CAnimatedAssimpModel::Create();
-#else
-	auto animModel = mrpt::viz::CAssimpModel::Create();
-#endif
 	const int loadFlags = mrpt::viz::CAssimpModel::LoadFlags::RealTimeMaxQuality |
 						  mrpt::viz::CAssimpModel::LoadFlags::FlipUVs;
 
@@ -745,7 +739,6 @@ void HumanActor::upgradeToAnimatedModel()
 				  << "': " << e.what() << "\n";
 		return;
 	}
-#if MRPT_VERSION >= MIN_MRPT_VERSION_ANIMATED_ASSIMP
 	std::cout << "[HumanActor] Animations loaded: " << animModel->getAnimationCount() << ": ";
 	for (size_t animIdx = 0; animIdx < animModel->getAnimationCount(); animIdx++)
 	{
@@ -761,7 +754,6 @@ void HumanActor::upgradeToAnimatedModel()
 
 	// Carry over visual properties from the original model.
 	animModel->setColor_u8(foundModel->getColor_u8());
-#endif
 
 	// Preserve the wrapper group's pose and scale, then swap the model.
 	const auto savedPose = containingGroup->getPose();

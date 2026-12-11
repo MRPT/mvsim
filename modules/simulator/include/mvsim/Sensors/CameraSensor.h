@@ -18,7 +18,6 @@
 #include <string>
 
 /** Lens distortion and pixel noise are applied by the MRPT GPU renderer */
-#define MIN_MRPT_VERSION_CAMERA_DISTORTION 0x030600
 
 namespace mvsim
 {

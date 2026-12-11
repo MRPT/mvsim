@@ -28,7 +28,7 @@
   <depend>mrpt_imgui</depend>
   <depend>mrpt_imgui_vendor</depend>
   <depend>mrpt_libros_bridge</depend>
-  <depend>mrpt_maps</depend>
+  <depend version_gte="3.6.0">mrpt_maps</depend> <!-- camera lens distortion and noise in the MRPT renderer -->
   <depend>mrpt_topography</depend>
   <depend>mrpt_tfest</depend>
   <depend>nav_msgs</depend>

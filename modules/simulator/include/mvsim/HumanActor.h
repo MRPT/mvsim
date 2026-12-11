@@ -10,6 +10,7 @@
 
 #include <mrpt/poses/CPose3DInterpolator.h>
 #include <mrpt/version.h>
+#include <mrpt/viz/CAnimatedAssimpModel.h>
 #include <mrpt/viz/CCylinder.h>
 #include <mrpt/viz/CSetOfObjects.h>
 #include <mrpt/viz/CSphere.h>
@@ -18,17 +19,8 @@
 #include <mvsim/TParameterDefinitions.h>
 #include <mvsim/VisualObject.h>
 
-#include <mutex>
-
-#define MIN_MRPT_VERSION_ANIMATED_ASSIMP 0x020f08
-
-#if MRPT_VERSION >= MIN_MRPT_VERSION_ANIMATED_ASSIMP
-#include <mrpt/viz/CAnimatedAssimpModel.h>
-#else
-#include <mrpt/viz/CAssimpModel.h>
-#endif
-
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -231,11 +223,7 @@ class HumanActor : public CVisualObject, public Simulable
 	double currentMovementSpeed_ = 0.0;	 //!< actual speed for anim sync
 
 	// ==================== Rendering ====================
-#if MRPT_VERSION >= MIN_MRPT_VERSION_ANIMATED_ASSIMP
 	mrpt::viz::CAnimatedAssimpModel::Ptr glModel_;
-#else
-	mrpt::viz::CAssimpModel::Ptr glModel_;
-#endif
 	bool glInitialized_ = false;
 
 	/** Resolved filesystem path to the 3D model (used by

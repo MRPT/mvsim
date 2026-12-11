@@ -569,7 +569,6 @@ void test_rolling_shutter()
 
 void test_lens_distortion()
 {
-#if MRPT_VERSION >= 0x030600
 	// The landmark crosses the image from u = 70 to u = 590 (at 2 m/s):
 	const std::vector<double> dist = {-0.2, 0.05, 0.001, -0.001};
 	const std::string world = writeWorld(
@@ -621,7 +620,6 @@ void test_lens_distortion()
 	removeOutputs(out);
 	std::remove(world.c_str());
 	std::remove(traj.c_str());
-#endif
 }
 
 /** Red pixels centroid in a window of the image, if any. */
@@ -660,7 +658,6 @@ std::optional<mrpt::math::TPoint2D> redBlobNear(
 
 void test_fisheye()
 {
-#if MRPT_VERSION >= 0x030600
 	// A fisheye camera with a 200 deg image circle, at rest, sees red disks
 	// (30 cm wide, 3 m away, facing it, above the floor) at 0 to 97 deg from
 	// its optical axis: each is where the Kannala-Brandt projection of its
@@ -894,17 +891,12 @@ void test_fisheye()
 	std::remove(worldGray.c_str());
 	std::remove(worldCpu.c_str());
 	std::remove(traj.c_str());
-#endif
 }
 
 void test_determinism()
 {
 	// The same seed gives the same images, with depth and pixel noise:
-#if MRPT_VERSION >= 0x030600
 	const std::string rgbNoise = "<rgb_image_noise_std>3</rgb_image_noise_std>";
-#else
-	const std::string rgbNoise;
-#endif
 	const std::string world =
 		writeWorld("", "<depth_noise_sigma>0.003</depth_noise_sigma>" + rgbNoise);
 	const std::string traj = writeTrajectory();
@@ -1361,12 +1353,10 @@ void test_grayscale()
 	const std::string noisy = gray + "<image_noise_std>3</image_noise_std>";
 	EXPECT_TRUE(runWithTags("", "", traj, outRgb, args));
 	EXPECT_TRUE(runWithTags(gray, "", traj, outGray, args));
-#if MRPT_VERSION >= 0x030600
 	EXPECT_TRUE(runWithTags(noisy, "", traj, outNoisyA, args));
 	EXPECT_TRUE(runWithTags(noisy, "", traj, outNoisyB, args));
 	// --noiseless removes the noise, but images stay gray:
 	EXPECT_TRUE(runWithTags(noisy, "", traj, outIdeal, args + " --noiseless"));
-#endif
 
 	const auto [colorType, bitDepth] = pngFormat(imagesDirOf(outGray) + "/cam1_000000.png");
 	EXPECT_TRUE(colorType == 0 && bitDepth == 8);
@@ -1384,7 +1374,6 @@ void test_grayscale()
 	// three colors):
 	checkLuma(lumaError(rgb, g, 0.0), true, "still camera");
 
-#if MRPT_VERSION >= 0x030600
 	// Image noise (older MRPT versions reject it):
 	const auto noisyA = loadImages(outNoisyA);
 	const auto noisyB = loadImages(outNoisyB);
@@ -1425,7 +1414,6 @@ void test_grayscale()
 	EXPECT_NEAR(noiseStd, std::sqrt(9.0 + 1.0 / 12), 0.1);
 	std::cout << "Gray images: flat wall at level " << flatMin << " with noise std " << noiseStd
 			  << " (" << n << " pixels)\n";
-#endif
 
 	const auto gt =
 		mrpt::containers::yaml::FromFile(mrpt::system::fileNameChangeExtension(outGray, "gt.yaml"));
@@ -1434,7 +1422,6 @@ void test_grayscale()
 		mrpt::containers::yaml::FromFile(mrpt::system::fileNameChangeExtension(outRgb, "gt.yaml"));
 	EXPECT_TRUE(!gtRgb["sensors"]["cam1"]["intrinsics"].has("encoding"));
 
-#if MRPT_VERSION >= 0x030600
 	// Lens distortion (applied by the renderer, also for gray images):
 	const std::string dist =
 		"<distortion_model>plumb_bob</distortion_model><k1>-0.2</k1><k2>0.05</k2>"
@@ -1446,7 +1433,6 @@ void test_grayscale()
 	checkLuma(lumaError(loadImages(outRgbDist), loadImages(outGrayDist), 0.0), true, "plumb_bob");
 	removeOutputs(outRgbDist);
 	removeOutputs(outGrayDist);
-#endif
 
 	// Only simulated for camera sensors:
 	const std::string outRgbd = tempPath("mono_rgbd.rawlog");
