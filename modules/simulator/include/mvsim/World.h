@@ -41,12 +41,8 @@
 #include <mvsim/WorldElements/WorldElementBase.h>
 
 //
-#include <mrpt/version.h>
-#if MRPT_VERSION >= 0x020f07
 #include <mrpt/io/CCompressedOutputStream.h>
-#else
-#include <mrpt/io/CFileGZOutputStream.h>
-#endif
+#include <mrpt/version.h>
 
 #if defined(MVSIM_HAS_ZMQ) && defined(MVSIM_HAS_PROTOBUF)
 #include <mvsim/Comms/Client.h>
@@ -1274,11 +1270,6 @@ class World : public mrpt::system::COutputLogger
 		/// Mouse over the 3D view, and the ray (scene coordinates) under it:
 		bool scene_hovered() const;
 		std::optional<mrpt::math::TLine3D> scene_mouse_ray() const;
-		/// For MRPT versions without CImGuiSceneView::mouseRay(): the 3D view
-		/// widget, from the last frame.
-		bool legacySceneHovered = false;
-		float legacySceneX = 0;
-		float legacySceneY = 0;
 
 		/// Ground point under the mouse cursor:
 		mrpt::math::TPoint3D clickedPt{0, 0, 0};
@@ -1580,11 +1571,7 @@ class World : public mrpt::system::COutputLogger
 	void internalPostSimulStepForTrajectory();
 
 	std::mutex rawlog_io_mtx_;
-#if MRPT_VERSION >= 0x020f07
 	std::map<std::string, std::shared_ptr<mrpt::io::CCompressedOutputStream>> rawlog_io_per_veh_;
-#else
-	std::map<std::string, std::shared_ptr<mrpt::io::CFileGZOutputStream>> rawlog_io_per_veh_;
-#endif
 	std::optional<double> rawlog_last_odom_time_;
 
 	std::mutex gt_io_mtx_;

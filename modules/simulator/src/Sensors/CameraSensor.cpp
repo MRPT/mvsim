@@ -370,21 +370,13 @@ void CameraDistortionOptions::applyTo(mrpt::img::TCamera& cam) const
 	ASSERTMSG_(
 		imageCircleFovDeg == 0 || cam.distortion == mrpt::img::DistortionModel::kannala_brandt,
 		"<image_circle_fov_deg> is only valid with the kannala_brandt distortion model");
-
-#if MRPT_VERSION < MIN_MRPT_VERSION_CAMERA_DISTORTION
-	ASSERTMSG_(
-		cam.distortion == mrpt::img::DistortionModel::none && imageNoiseStd == 0,
-		"Camera lens distortion and image noise require MRPT >= 3.6.0");
-#endif
 }
 
 void CameraDistortionOptions::applyTo(
 	[[maybe_unused]] mrpt::opengl::CFBORender& renderer,
 	[[maybe_unused]] const mrpt::img::TCamera& cam, [[maybe_unused]] uint32_t noiseSeed) const
 {
-#if MRPT_VERSION >= MIN_MRPT_VERSION_CAMERA_DISTORTION
 	// Both are applied on the GPU:
 	renderer.setLensDistortion(cam);
 	renderer.setRGBNoise(static_cast<float>(imageNoiseStd), noiseSeed);
-#endif
 }

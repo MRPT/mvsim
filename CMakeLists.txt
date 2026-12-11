@@ -217,7 +217,7 @@ endif()
 # Dependency: MRPT
 # Use the first cmd to set the minimum required version
 # ----------------------------------------------------------
-find_package(mrpt_maps  REQUIRED)
+find_package(mrpt_maps 3.6 REQUIRED)
 find_package(mrpt_opengl REQUIRED)
 find_package(mrpt_imgui REQUIRED)
 find_package(mrpt_imgui_vendor REQUIRED)  # Dear ImGui + GLFW
@@ -409,11 +409,6 @@ if (BUILD_FOR_ROS)
       endif()
     else()
       message(STATUS "mvsim_node: ros2_control support disabled (needs controller_manager and hardware_interface 2.x, or a version with hardware_component_params.hpp)")
-    endif()
-
-    # We need this to handle this backwards-incompatible change: https://github.com/ros2/geometry2/pull/416
-    if("${tf2_geometry_msgs_VERSION}" VERSION_GREATER_EQUAL "0.18.0")
-      target_compile_definitions(mvsim_node PRIVATE MVSIM_HAS_TF2_GEOMETRY_MSGS_HPP)
     endif()
 
     if (simulation_interfaces_FOUND)

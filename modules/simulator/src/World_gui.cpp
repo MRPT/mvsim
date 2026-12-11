@@ -644,14 +644,7 @@ void World::internal_GUI_thread()
 	gui_thread_running_ = false;
 }
 
-bool World::GUI::scene_hovered() const
-{
-#if defined(MRPT_IMGUI_HAS_BACKGROUND_SCENE_VIEW)
-	return sceneView && sceneView->isHovered();
-#else
-	return legacySceneHovered;
-#endif
-}
+bool World::GUI::scene_hovered() const { return sceneView && sceneView->isHovered(); }
 
 std::optional<mrpt::math::TLine3D> World::GUI::scene_mouse_ray() const
 {
@@ -659,19 +652,7 @@ std::optional<mrpt::math::TLine3D> World::GUI::scene_mouse_ray() const
 	{
 		return std::nullopt;
 	}
-#if defined(MRPT_IMGUI_HAS_BACKGROUND_SCENE_VIEW)
 	return sceneView->mouseRay();
-#else
-	// The FBO image of render() has one pixel per ImGui unit:
-	auto scene = sceneView->scene();
-	if (!legacySceneHovered || !scene || !scene->getViewport())
-	{
-		return std::nullopt;
-	}
-	const ImVec2 m = ImGui::GetMousePos();
-	return scene->getViewport()->get3DRayForPixelCoord(
-		{static_cast<int>(m.x - legacySceneX), static_cast<int>(m.y - legacySceneY)});
-#endif
 }
 
 void World::GUI::handle_mouse_operations()

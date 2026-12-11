@@ -11,14 +11,12 @@
 // emissive models), without rendering.
 
 #include <mrpt/viz/CAssimpModel.h>
+#include <mrpt/viz/CLight.h>
 #include <mrpt/viz/CSetOfObjects.h>
 #include <mrpt/viz/Scene.h>
-#include <mrpt/viz/TLightParameters.h>	// MRPT_VIZ_HAS_CLIGHT
+#include <mrpt/viz/TLightParameters.h>
 #include <mvsim/VehicleBase.h>
 #include <mvsim/World.h>
-#if defined(MRPT_VIZ_HAS_CLIGHT)
-#include <mrpt/viz/CLight.h>
-#endif
 
 #include <iostream>
 #include <string>
@@ -86,13 +84,11 @@ void collect(mrpt::viz::CSetOfObjects& objs, bool parentVisible, SceneContents& 
 		{
 			out.models.push_back(m);
 		}
-#if defined(MRPT_VIZ_HAS_CLIGHT)
 		if (std::dynamic_pointer_cast<mrpt::viz::CLight>(o))
 		{
 			out.lights++;
 			out.lightsOn += visible ? 1 : 0;
 		}
-#endif
 	}
 }
 
@@ -153,7 +149,6 @@ void test_parse_and_switch()
 	v1->guiUpdate(viz, physical);
 	v2->guiUpdate(viz, physical);
 
-#if defined(MRPT_VIZ_HAS_CLIGHT)
 	// v1: 2 headlights + beacon on; v2: only its beacon. In both scenes, so
 	// camera sensors also see them:
 	for (auto* scene : {&viz, &physical})
@@ -162,12 +157,9 @@ void test_parse_and_switch()
 		EXPECT_TRUE(c.lights == 6);
 		EXPECT_TRUE(c.lightsOn == 4);
 	}
-#endif
 	world.setLightGroupState("v1", "beacon", false);
 	world.setLightGroupState("v2", "headlights", true);
-#if defined(MRPT_VIZ_HAS_CLIGHT)
 	EXPECT_TRUE(contentsOf(physical).lightsOn == 5);
-#endif
 
 	// The lamp models glow only while their group is on, each vehicle with
 	// its own model instance:

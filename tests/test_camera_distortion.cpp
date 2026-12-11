@@ -179,14 +179,6 @@ int main()
 	EXPECT_TRUE(loadFails("<image_noise_std>inf</image_noise_std>", "non-negative"));
 	EXPECT_TRUE(loadFails("<image_noise_std>-1</image_noise_std>", "non-negative"));
 
-#if MRPT_VERSION < MIN_MRPT_VERSION_CAMERA_DISTORTION
-	// Not supported: loading must fail with a clear error.
-	EXPECT_TRUE(
-		loadFails("<distortion_model>plumb_bob</distortion_model> <k1>-0.3</k1>", "require MRPT"));
-	EXPECT_TRUE(loadFails("<image_noise_std>2</image_noise_std>", "require MRPT"));
-	std::cout << "[SKIPPED] Camera distortion requires a newer MRPT.\n";
-	return g_failures ? 1 : 0;
-#else
 	try
 	{
 		const std::string distortion = R"(
@@ -272,5 +264,4 @@ int main()
 	}
 	std::cout << "All tests passed.\n";
 	return 0;
-#endif
 }

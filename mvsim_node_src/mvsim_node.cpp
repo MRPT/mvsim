@@ -22,11 +22,6 @@
 #include <mvsim/mvsim_ros2_control.h>
 #endif
 
-#if MRPT_VERSION < 0x020f00	 // 2.15.0 support legacy classes
-#include <mrpt/maps/CPointsMapXYZI.h>
-#include <mrpt/maps/CPointsMapXYZIRT.h>
-#endif
-
 #include <cmath>
 #include <limits>
 
@@ -84,14 +79,7 @@ using Msg_Marker = visualization_msgs::Marker;
 #include <sensor_msgs/msg/laser_scan.hpp>
 #include <sensor_msgs/msg/nav_sat_fix.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
-
-// see: https://github.com/ros2/geometry2/pull/416
-#if defined(MVSIM_HAS_TF2_GEOMETRY_MSGS_HPP)
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
-#else
-#include <tf2_geometry_msgs/tf2_geometry_msgs.h>
-#endif
-
 #include <tf2_ros/qos.hpp>	// DynamicBroadcasterQoS(), etc.
 
 // usings:
@@ -2236,22 +2224,8 @@ void MVSimNode::internalOn(
 		msg_header.stamp = obsStamp;
 		msg_header.frame_id = lbPoints;
 
-#if MRPT_VERSION < 0x020f00	 // 2.15.0 support legacy classes
-		if (auto* xyzirt = dynamic_cast<const mrpt::maps::CPointsMapXYZIRT*>(obs.pointcloud.get());
-			xyzirt)
-		{
-			mrpt2ros::toROS(*xyzirt, msg_header, *msg_pts);
-		}
-		else if (auto* xyzi = dynamic_cast<const mrpt::maps::CPointsMapXYZI*>(obs.pointcloud.get());
-				 xyzi)
-		{
-			mrpt2ros::toROS(*xyzi, msg_header, *msg_pts);
-		}
-		else
-#endif
-			if (auto* sPts =
-					dynamic_cast<const mrpt::maps::CSimplePointsMap*>(obs.pointcloud.get());
-				sPts)
+		if (auto* sPts = dynamic_cast<const mrpt::maps::CSimplePointsMap*>(obs.pointcloud.get());
+			sPts)
 		{
 			mrpt2ros::toROS(*sPts, msg_header, *msg_pts);
 		}

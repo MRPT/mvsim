@@ -9,13 +9,11 @@
 
 #include <mrpt/core/lock_helper.h>
 #include <mrpt/version.h>
+#include <mrpt/viz/CLight.h>
 #include <mrpt/viz/CPolyhedron.h>
 #include <mrpt/viz/CSetOfObjects.h>
 #include <mrpt/viz/Scene.h>
-#include <mrpt/viz/TLightParameters.h>	// MRPT_VIZ_HAS_CLIGHT
-#if defined(MRPT_VIZ_HAS_CLIGHT)
-#include <mrpt/viz/CLight.h>
-#endif
+#include <mrpt/viz/TLightParameters.h>
 #include <mvsim/Block.h>
 #include <mvsim/CollisionShapeCache.h>
 #include <mvsim/Simulable.h>
@@ -506,26 +504,13 @@ void CVisualObject::implParseLightGroup(const rapidxml::xml_node<char>& node)
 		}
 	}
 
-#if !defined(MRPT_VIZ_HAS_CLIGHT)
-	if (!lights.empty() && world_)
-	{
-		world_->logFmt(
-			mrpt::system::LVL_WARN,
-			"The lights of light group '%s' are ignored: they need a newer MRPT version (only its "
-			"emissive models are switched)",
-			name.c_str());
-	}
-#endif
-
 	auto lck = mrpt::lockHelper(lightGroupsMtx_);
 	auto& g = lightGroup(name);
 	g.on = initiallyOn;
-#if defined(MRPT_VIZ_HAS_CLIGHT)
 	for (const auto& l : lights)
 	{
 		g.glLights->insert(mrpt::viz::CLight::Create(l));
 	}
-#endif
 	g.apply();
 }
 

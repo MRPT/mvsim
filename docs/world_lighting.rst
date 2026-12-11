@@ -75,8 +75,8 @@ Each ``<point_light>`` supports the following child tags (all optional, shown wi
 - ``<attenuation_linear>0.09</attenuation_linear>``: Linear attenuation factor.
 - ``<attenuation_quadratic>0.032</attenuation_quadratic>``: Quadratic attenuation factor.
 - ``<range>0</range>``: Maximum reach of the light, in meters. The intensity fades smoothly to
-  exactly zero at this distance. ``0`` (default) means unlimited reach (ignored by older MRPT versions).
-- ``<cast_shadows>false</cast_shadows>``: Whether the light casts shadows (ignored by older MRPT versions).
+  exactly zero at this distance. ``0`` (default) means unlimited reach.
+- ``<cast_shadows>false</cast_shadows>``: Whether the light casts shadows.
   Up to 7 point/spot lights can cast shadows (8 lights in total, including the
   directional one). Each one renders the scene six more times
   (a cube shadow map) whenever something within its reach moves, so enable it only for
@@ -118,8 +118,7 @@ Each ``<spot_light>`` supports the following child tags (all optional, shown wit
 .. note::
 
    Up to 8 simultaneous light sources are supported (including the primary directional light).
-   This limit is defined by the shader pipeline. With MRPT versions supporting lights in the
-   scene graph (``MRPT_VIZ_HAS_CLIGHT``), more lights can be defined: each rendered view
+   This limit is defined by the shader pipeline. More lights can be defined: each rendered view
    (the GUI or a camera sensor) uses the directional light and the point/spot lights closest
    to its camera.
 
@@ -174,11 +173,6 @@ Light groups can be switched:
 
 The lights are also seen by camera sensors. The Jackal vehicle definition has headlights,
 enabled with the include variable ``headlights="true"`` (see the warehouse demo world).
-
-.. note::
-
-   The lights of light groups need MRPT versions with ``MRPT_VIZ_HAS_CLIGHT``. With older
-   versions they are ignored with a warning, and only the emissive models are switched.
 
 
 Shadows control

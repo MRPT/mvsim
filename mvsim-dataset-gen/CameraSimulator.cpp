@@ -89,18 +89,12 @@ void setImageFormation(
 	[[maybe_unused]] mrpt::opengl::CFBORender& r, const CameraImageModel& m,
 	[[maybe_unused]] uint32_t noiseSeed)
 {
-#if MRPT_VERSION >= MIN_MRPT_VERSION_CAMERA_DISTORTION
 	if (m.camera.distortion != mrpt::img::DistortionModel::none)
 	{
 		r.setLensDistortion(renderCamera(m.camera));
 	}
 	// Images formed on the CPU get their noise there (ImageFormation):
 	r.setRGBNoise(m.needsCpuImageFormation() ? 0.0f : static_cast<float>(m.noiseStd), noiseSeed);
-#else
-	ASSERTMSG_(
-		m.camera.distortion == mrpt::img::DistortionModel::none && m.noiseStd == 0,
-		"Camera lens distortion and image noise require MRPT >= 3.6.0");
-#endif
 }
 
 /** Points the renderer camera from the optical frame at `opticalPoseOnVehicle`
