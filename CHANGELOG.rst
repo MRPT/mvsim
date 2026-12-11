@@ -2,8 +2,8 @@
 Changelog for package mvsim
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.3.1 (2026-12-11)
+------------------
 * GNSS sky visibility: partly transparent world objects (`<gnss_transmission>`) (`#205 <https://github.com/MRPT/mvsim/issues/205>`_)
 * HorizontalPlane: drawn as a grid of cells of at most grid_cell_size (default 10 m) (`#204 <https://github.com/MRPT/mvsim/issues/204>`_)
 * Vertical planes: doors and windows drawn at their heights above the wall base, including openings past the wall top or bottom (`#206 <https://github.com/MRPT/mvsim/issues/206>`_, `#207 <https://github.com/MRPT/mvsim/issues/207>`_)
