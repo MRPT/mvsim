@@ -2,6 +2,15 @@
 Changelog for package mvsim
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* GNSS sky visibility: partly transparent world objects (`<gnss_transmission>`) (`#205 <https://github.com/MRPT/mvsim/issues/205>`_)
+* HorizontalPlane: drawn as a grid of cells of at most grid_cell_size (default 10 m) (`#204 <https://github.com/MRPT/mvsim/issues/204>`_)
+* Vertical planes: doors and windows drawn at their heights above the wall base, including openings past the wall top or bottom (`#206 <https://github.com/MRPT/mvsim/issues/206>`_, `#207 <https://github.com/MRPT/mvsim/issues/207>`_)
+* mvsim-dataset-gen: robust OpenGL context for the cameras; EGL optional at build time (`#208 <https://github.com/MRPT/mvsim/issues/208>`_)
+* Remove MRPT 2.x and MRPT < 3.6.0 code paths, and the tf2_geometry_msgs.h fallback: requires MRPT >= 3.6 (`#209 <https://github.com/MRPT/mvsim/issues/209>`_)
+* Contributors: Jose Luis Blanco-Claraco
+
 2.3.0 (2026-12-01)
 ------------------
 * mvsim-dataset-gen: RGB and depth cameras rendered at the exact trajectory times, with optional rolling shutter and ground truth of their poses and intrinsics (`#190 <https://github.com/MRPT/mvsim/issues/190>`_)
