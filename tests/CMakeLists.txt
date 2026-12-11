@@ -7,9 +7,7 @@ set(MVSIM_MSGS_LIB_PATH $<TARGET_FILE_DIR:mvsim-msgs>)
 set(MVSIM_SIMULATOR_LIB_PATH $<TARGET_FILE_DIR:mvsim-simulator>)
 
 
-find_program(MVSIM_PYTHON3_EXE NAMES python3)
-
-if(MVSIM_WITH_PYTHON AND MVSIM_WITH_ZMQ AND MVSIM_PYTHON3_EXE)
+if(MVSIM_WITH_PYTHON AND MVSIM_WITH_ZMQ)
   # ----------------------------------------------------------
   # Python tests
   # ----------------------------------------------------------
@@ -22,7 +20,7 @@ if(MVSIM_WITH_PYTHON AND MVSIM_WITH_ZMQ AND MVSIM_PYTHON3_EXE)
           LD_LIBRARY_PATH=${MVSIM_COMMS_LIB_PATH}:${MVSIM_MSGS_LIB_PATH}:${MVSIM_SIMULATOR_LIB_PATH}:$ENV{LD_LIBRARY_PATH}
           TESTS_DIR=${TESTS_DIR}
           MVSIM_CLI_EXE_PATH=${MVSIM_CLI_EXE_PATH}
-          ${MVSIM_PYTHON3_EXE} ${TESTS_DIR}/test-still-lidar2d.py
+          ${MVSIM_PYTHON3_EXECUTABLE} ${TESTS_DIR}/test-still-lidar2d.py
   )
   # Fail instead of hanging forever if the server never comes up:
   set_tests_properties(Still2DLidarRanges PROPERTIES TIMEOUT 300)
@@ -31,6 +29,7 @@ if(MVSIM_WITH_PYTHON AND MVSIM_WITH_ZMQ AND MVSIM_PYTHON3_EXE)
 endif()
 
 # Python tool tests (no ZMQ needed):
+find_program(MVSIM_PYTHON3_EXE NAMES python3)
 if (MVSIM_PYTHON3_EXE)
   add_test(
     NAME test_urdf2xml

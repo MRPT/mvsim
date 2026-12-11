@@ -80,8 +80,10 @@ if (MVSIM_WITH_PYTHON)
 
 	# Python package "mvsim_comms":
 	set(PY_PKG_DIR ${MVSIM_PYTHON_BUILD_DIRECTORY}/mvsim_${MODULE_NAME})
+	# (The generator expression avoids a per-configuration subdirectory with
+	# multi-config generators, so the module stays next to __init__.py)
 	set_target_properties(pymvsim_${MODULE_NAME} PROPERTIES
-		LIBRARY_OUTPUT_DIRECTORY ${PY_PKG_DIR}
+		LIBRARY_OUTPUT_DIRECTORY $<1:${PY_PKG_DIR}>
 	)
 	configure_file(python/__init__.py ${PY_PKG_DIR}/__init__.py COPYONLY)
 

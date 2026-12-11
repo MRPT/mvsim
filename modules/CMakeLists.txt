@@ -88,6 +88,9 @@ if (MVSIM_WITH_PYTHON)
       "lib/python${Python3_VERSION_MAJOR}.${Python3_VERSION_MINOR}/site-packages")
   endif()
 
+  # The Python unit tests must run the interpreter the bindings are built for:
+  set(MVSIM_PYTHON3_EXECUTABLE ${Python3_EXECUTABLE} PARENT_SCOPE)
+
   if (pybind11_FOUND AND pybind11_VERSION VERSION_LESS 2.2)
 	message(STATUS "Warning: Disabling Python bindings since pybind11 >=2.2 is required but only found version ${pybind11_VERSION}")
 	set(MVSIM_WITH_PYTHON OFF CACHE BOOL "Build python wrappers" FORCE)
