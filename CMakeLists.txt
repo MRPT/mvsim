@@ -217,7 +217,7 @@ endif()
 # Dependency: MRPT
 # Use the first cmd to set the minimum required version
 # ----------------------------------------------------------
-find_package(mrpt_maps  REQUIRED)
+find_package(mrpt_maps 3.6 REQUIRED)
 find_package(mrpt_opengl REQUIRED)
 find_package(mrpt_imgui REQUIRED)
 find_package(mrpt_imgui_vendor REQUIRED)  # Dear ImGui + GLFW

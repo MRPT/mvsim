@@ -836,7 +836,6 @@ void World::GUI::draw_dockspace_and_background()
 									   ImGuiWindowFlags_NoScrollWithMouse;
 	ImGui::Begin("##mvsim_3d_view", nullptr, flags);
 	ImGui::PopStyleVar(2);
-#if defined(MRPT_IMGUI_HAS_BACKGROUND_SCENE_VIEW)
 	sceneView->renderAsBackground();
 	// ImGui samples texture unit 0, but does not reset the active unit after
 	// the scene callback, and older MRPT versions may leave another one
@@ -844,14 +843,6 @@ void World::GUI::draw_dockspace_and_background()
 	ImGui::GetBackgroundDrawList(ImGui::GetWindowViewport())
 		->AddCallback(
 			[](const ImDrawList*, const ImDrawCmd*) { glActiveTexture(GL_TEXTURE0); }, nullptr);
-#else
-	// Older MRPT: rendered into an FBO and shown as an image (an extra copy,
-	// and no multisampling). Its last item is the input-capturing button:
-	sceneView->render();
-	legacySceneHovered = ImGui::IsItemHovered();
-	legacySceneX = ImGui::GetItemRectMin().x;
-	legacySceneY = ImGui::GetItemRectMin().y;
-#endif
 	ImGui::End();
 }
 

@@ -1270,11 +1270,6 @@ class World : public mrpt::system::COutputLogger
 		/// Mouse over the 3D view, and the ray (scene coordinates) under it:
 		bool scene_hovered() const;
 		std::optional<mrpt::math::TLine3D> scene_mouse_ray() const;
-		/// For MRPT versions without CImGuiSceneView::mouseRay(): the 3D view
-		/// widget, from the last frame.
-		bool legacySceneHovered = false;
-		float legacySceneX = 0;
-		float legacySceneY = 0;
 
 		/// Ground point under the mouse cursor:
 		mrpt::math::TPoint3D clickedPt{0, 0, 0};
