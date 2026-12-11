@@ -4,8 +4,8 @@
 # This example shows how to:
 # - Subscribe to an MVSIM topic with a custom callback.
 #
-# Install python3-mvsim, or test with a local build with:
-# export PYTHONPATH=$HOME/code/mvsim/build/:$PYTHONPATH
+# Install mvsim, or test with a local build with:
+# export PYTHONPATH=$HOME/code/mvsim/build/python:$PYTHONPATH
 # ---------------------------------------------------------------------
 
 from mvsim_comms import pymvsim_comms

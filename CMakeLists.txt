@@ -300,6 +300,10 @@ if (box2d_FOUND)
   set(BOX2D_LIBRARIES box2d::box2d)
 endif()
 
+# Python packages (mvsim_comms, mvsim_msgs) are staged here, so they can be
+# imported from the build tree with PYTHONPATH=<build>/python:
+set(MVSIM_PYTHON_BUILD_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/python)
+
 # --------------------------
 #  Main library modules
 # --------------------------

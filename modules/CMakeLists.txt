@@ -77,11 +77,19 @@ if (MVSIM_WITH_PYTHON)
   set(Python_ADDITIONAL_VERSIONS ${Python3_VERSION_MAJOR}.${Python3_VERSION_MINOR})
   set(PYBIND11_PYTHON_VERSION ${Python3_VERSION_MAJOR}.${Python3_VERSION_MINOR})
   find_package(pybind11 CONFIG)
-  
-  # The PYTHON build dir must be exactly at the same level than the root binary dir
-  # in order for the different build tools (debuild,...) pass the correct relative 
-  # path where to install the built python packages (e.g. under <build>/debian/tmp )
-  set(MVSIM_PYTHON_BUILD_DIRECTORY ${mvsim_BINARY_DIR})
+
+  # Install directory, relative to CMAKE_INSTALL_PREFIX. The default is the one
+  # colcon and ROS add to PYTHONPATH. Override it if needed, e.g. for Debian
+  # packages: -DMVSIM_PYTHON_INSTALL_DIR=lib/python3/dist-packages
+  set(MVSIM_PYTHON_INSTALL_DIR "" CACHE STRING
+    "Install dir for Python packages, relative to CMAKE_INSTALL_PREFIX (empty: lib/pythonX.Y/site-packages)")
+  if (NOT MVSIM_PYTHON_INSTALL_DIR)
+    set(MVSIM_PYTHON_INSTALL_DIR
+      "lib/python${Python3_VERSION_MAJOR}.${Python3_VERSION_MINOR}/site-packages")
+  endif()
+
+  # The Python unit tests must run the interpreter the bindings are built for:
+  set(MVSIM_PYTHON3_EXECUTABLE ${Python3_EXECUTABLE} PARENT_SCOPE)
 
   if (pybind11_FOUND AND pybind11_VERSION VERSION_LESS 2.2)
 	message(STATUS "Warning: Disabling Python bindings since pybind11 >=2.2 is required but only found version ${pybind11_VERSION}")
@@ -215,76 +223,6 @@ add_subdirectory(raytracer)
 add_subdirectory(simulator)
 
 
-# From: https://github.com/ament/ament_cmake/blob/rolling/ament_cmake_python/ament_cmake_python-extras.cmake
-macro(mvsim_ament_cmake_python_get_python_install_dir)
-  if(NOT DEFINED PYTHON_INSTALL_DIR)
-    # avoid storing backslash in cached variable since CMake will interpret it as escape character
-    set(_python_code
-      "import os"
-      "import sysconfig"
-      "print(os.path.relpath(sysconfig.get_path('purelib', vars={'base': '${CMAKE_INSTALL_PREFIX}'}), start='${CMAKE_INSTALL_PREFIX}').replace(os.sep, '/'))"
-    )
-    # JL Was: get_executable_path(_python_interpreter Python3::Interpreter CONFIGURE)
-	set(_python_interpreter ${Python3_EXECUTABLE})
-    execute_process(
-      COMMAND
-      "${_python_interpreter}"
-      "-c"
-      "${_python_code}"
-      OUTPUT_VARIABLE _output
-      RESULT_VARIABLE _result
-      OUTPUT_STRIP_TRAILING_WHITESPACE
-    )
-    if(NOT _result EQUAL 0)
-      message(FATAL_ERROR
-        "execute_process(${_python_interpreter} -c '${_python_code}') returned "
-        "error code ${_result}")
-    endif()
-
-    set(PYTHON_INSTALL_DIR
-      "${_output}"
-      CACHE INTERNAL
-      "The directory for Python library installation. This needs to be in PYTHONPATH when 'setup.py install' is called.")
-  endif()
-endmacro()
-
-# ========================== Install Python libs ==========================
-if (pybind11_FOUND)
-  #set(MVSIM_PYTHON_VERSION "${Python3_VERSION_MAJOR}.${Python3_VERSION_MINOR}"
-	#    CACHE STRING "The version of Python to build MVSIM wrapper against."
-	#    FORCE)
-
-	# Generate setup.py.
-	configure_file(${mvsim_SOURCE_DIR}/modules/setup.py.in
-		${MVSIM_PYTHON_BUILD_DIRECTORY}/setup.py)
-
-	install(
-	FILES
-	  ${PROTO_PY_FILES}
-	DESTINATION
-	  ${CMAKE_INSTALL_INCLUDEDIR}/mvsim/mvsim-msgs/
-	)
-
-	if (NOT DEFINED PYTHON_INSTALL_DIRECTORY)
-		set(PYTHON_INSTALL_DIRECTORY ${CMAKE_INSTALL_PREFIX} CACHE PATH "Install prefix for python modules with 'make python-install'")
-	endif()
-
-	mvsim_ament_cmake_python_get_python_install_dir() # Gets PYTHON_INSTALL_DIR
-
-	# We need to do the install via a script run during "make install" so we can 
-	# catch the variable DESTDIR, used in debian builds:
-	configure_file(
-		${mvsim_SOURCE_DIR}/cmake/install-python.cmake.in
-		${mvsim_BINARY_DIR}/install-python.cmake
-		@ONLY
-	)
-
-	add_custom_target(python-install
-			COMMAND ${CMAKE_COMMAND} -P ${mvsim_BINARY_DIR}/install-python.cmake
-			DEPENDS mvsim-msgs pymvsim_comms
-			COMMENT "Running 'python-install'")
-endif()
-
 # ========================== Show results ====================================
 message(STATUS "----- Configured libmvsim (version ${PROJECT_VERSION}) ------")
 message(STATUS "MRPT version   : ${mrpt_maps_VERSION}")
@@ -301,14 +239,13 @@ message(STATUS "Protobuf                 : ${MVSIM_WITH_PROTOBUF} ${Protobuf_VER
 message(STATUS "ZeroMQ                   : ${MVSIM_WITH_ZMQ} ${ZeroMQ_VERSION}")
 message(STATUS "Python wrappers          : ${MVSIM_WITH_PYTHON} (pybind11: ${pybind11_VERSION})")
 message(STATUS "Python interp            : ${Python3_EXECUTABLE}")
+if (MVSIM_WITH_PYTHON)
+	message(STATUS "Python install dir       : ${MVSIM_PYTHON_INSTALL_DIR}")
+endif()
 message(STATUS "CMAKE_SYSTEM_PROCESSOR   : ${CMAKE_SYSTEM_PROCESSOR}")
 message(STATUS "CMAKE_SYSTEM_NAME        : ${CMAKE_SYSTEM_NAME}")
 message(STATUS "CMAKE_SYSTEM_VERSION     : ${CMAKE_SYSTEM_VERSION}")
 if ($ENV{VERBOSE})
 	message(STATUS "CMAKE_INSTALL_PREFIX     : ${CMAKE_INSTALL_PREFIX}")
-	message(STATUS "DESTDIR                  : ${DESTDIR}")
-	message(STATUS "Python3_SITELIB          : ${Python3_SITELIB}")
-	message(STATUS "PYTHON_INSTALL_DIRECTORY : ${PYTHON_INSTALL_DIRECTORY}")
-	message(STATUS "PYTHON_INSTALL_DIR       : ${PYTHON_INSTALL_DIR}")
 endif()
 message(STATUS "")

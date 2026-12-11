@@ -7,8 +7,8 @@
 #   controller.
 # - Subscribe to 2D lidar data
 #
-# Install python3-mvsim, or test with a local build with:
-# export PYTHONPATH=$HOME/code/mvsim/build/:$PYTHONPATH
+# Install mvsim, or test with a local build with:
+# export PYTHONPATH=$HOME/code/mvsim/build/python:$PYTHONPATH
 #
 # Demo with N robots:
 # for i in $(seq 1 25); do bash -c "examples_python/simple-obstacle-avoidance.py --vehicle veh${i} &"; done
