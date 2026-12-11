@@ -769,7 +769,7 @@ MovingObject::MovingObject(
 
 void mvsim_dataset_gen::drawCalibrationErrors(
 	LidarSimOptions& opts, int nRings, double elevationStdDeg, double azimuthStdDeg,
-	double rangeBiasStd, int seed)
+	double rangeBiasStd, int seed, const std::vector<uint32_t>& key)
 {
 	opts.beamElevOffset.clear();
 	opts.beamAzimOffset.clear();
@@ -779,6 +779,13 @@ void mvsim_dataset_gen::drawCalibrationErrors(
 		return;
 	}
 	std::mt19937 rng(static_cast<std::uint32_t>(seed));
+	if (!key.empty())
+	{
+		std::vector<uint32_t> words = key;
+		words.push_back(static_cast<std::uint32_t>(seed));
+		std::seed_seq seq(words.begin(), words.end());
+		rng.seed(seq);
+	}
 	std::normal_distribution<double> unit(0.0, 1.0);
 	for (int r = 0; r < nRings; r++)
 	{

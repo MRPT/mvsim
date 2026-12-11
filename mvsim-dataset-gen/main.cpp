@@ -34,6 +34,7 @@
 
 #include <CLI/CLI.hpp>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -194,6 +195,52 @@ uint32_t cameraNoiseSeed(unsigned seed, const std::string& label)
 	return h ^ (seed * 0x9E3779B9u);
 }
 
+/** Reads a secret noise key: hexadecimal digits, at least 32 (128 bits);
+ * whitespace is ignored. Returns it as 32-bit words. */
+std::vector<uint32_t> readNoiseKey(const std::string& path)
+{
+	std::ifstream f(path);
+	if (!f.is_open())
+	{
+		THROW_EXCEPTION("Cannot read the noise key file '" + path + "'");
+	}
+	std::string hex;
+	for (char c; f.get(c);)
+	{
+		if (std::isspace(static_cast<unsigned char>(c)))
+		{
+			continue;
+		}
+		if (!std::isxdigit(static_cast<unsigned char>(c)))
+		{
+			THROW_EXCEPTION("The noise key file must hold hexadecimal digits only");
+		}
+		hex.push_back(c);
+	}
+	if (hex.size() < 32)
+	{
+		THROW_EXCEPTION("The noise key must have at least 128 bits (32 hexadecimal digits)");
+	}
+	std::vector<uint32_t> key;
+	for (size_t i = 0; i < hex.size(); i += 8)
+	{
+		key.push_back(static_cast<uint32_t>(std::stoul(hex.substr(i, 8), nullptr, 16)));
+	}
+	return key;
+}
+
+/** The key words of one noise stream: the secret key, the run seed and the
+ * stream's own id, so that each stream has its own sequence. */
+std::vector<uint32_t> streamKey(
+	const std::vector<uint32_t>& key, unsigned seed, uint32_t streamTag, uint32_t index)
+{
+	std::vector<uint32_t> words = key;
+	words.push_back(seed);
+	words.push_back(streamTag);
+	words.push_back(index);
+	return words;
+}
+
 /** Calls a function when it goes out of scope, also during stack unwinding. */
 class AtScopeExit
 {
@@ -312,6 +359,13 @@ int main(int argc, char** argv)
 		->check(CLI::PositiveNumber);
 	cli.add_option("--noise-scale", noiseScale, "Scale every XML-configured noise sigma");
 	cli.add_option("--seed", seed, "RNG seed (default: 0, fully reproducible)");
+	std::string noiseKeyPath;
+	cli.add_option(
+		   "--noise-key-file", noiseKeyPath,
+		   "File with a secret key (at least 32 hexadecimal digits) that every noise stream "
+		   "depends on, besides --seed: the noise then cannot be reproduced, nor found by trying "
+		   "every 32-bit seed, without the key. Kept out of the command line and the outputs")
+		->check(CLI::ExistingFile);
 	cli.add_flag(
 		"--allow-unsupported", allowUnsupported,
 		"Skip unsupported world geometry with a warning instead of aborting");
@@ -348,6 +402,14 @@ int main(int argc, char** argv)
 		"Odometry rotation noise std.dev., as a fraction of |motion| (m+rad) per step");
 
 	CLI11_PARSE(cli, argc, argv);
+
+#if MRPT_VERSION < MIN_MRPT_VERSION_RANDOM_KEY
+	if (!noiseKeyPath.empty())
+	{
+		std::cerr << "Error: --noise-key-file needs MRPT 3.8.2 or newer.\n";
+		return 1;
+	}
+#endif
 
 	try
 	{
@@ -560,7 +622,36 @@ int main(int argc, char** argv)
 		simOpts.shutter = shutterStr == "rolling" ? ShutterMode::Rolling : ShutterMode::Global;
 		std::cout << "[mvsim-dataset-gen] LiDAR shutter mode: " << shutterStr << "\n";
 
+		const std::vector<uint32_t> noiseKey =
+			noiseKeyPath.empty() ? std::vector<uint32_t>() : readNoiseKey(noiseKeyPath);
+		// Stream tags of the keyed noise streams:
+		constexpr uint32_t kTagMain = 0x4d41494e;  // "MAIN"
+		[[maybe_unused]] constexpr uint32_t kTagImu = 0x494d5530;  // "IMU0"
+		[[maybe_unused]] constexpr uint32_t kTagGnss = 0x474e5353;	// "GNSS"
+		constexpr uint32_t kTagCamera = 0x43414d30;	 // "CAM0"
+		if (!noiseKey.empty())
+		{
+			std::cout << "[mvsim-dataset-gen] Noise key: " << 32 * noiseKey.size() << " bits\n";
+		}
+
 		std::mt19937 rng(seed);
+		if (!noiseKey.empty())
+		{
+			const auto words = streamKey(noiseKey, seed, kTagMain, 0);
+			std::seed_seq seq(words.begin(), words.end());
+			rng.seed(seq);
+		}
+		// Camera noise: one 32-bit seed per camera; with a key, it depends on
+		// the key too (image noise carries no information on the motion).
+		uint32_t cameraSeedBase = seed;
+		if (!noiseKey.empty())
+		{
+			std::mt19937 camSeedRng;
+			const auto words = streamKey(noiseKey, seed, kTagCamera, 0);
+			std::seed_seq seq(words.begin(), words.end());
+			camSeedRng.seed(seq);
+			cameraSeedBase = static_cast<uint32_t>(camSeedRng());
+		}
 
 		mrpt::io::CFileGZOutputStream rawlogStream(outputPath);
 		auto arch = mrpt::serialization::archiveFrom(rawlogStream);
@@ -608,7 +699,7 @@ int main(int argc, char** argv)
 				drawCalibrationErrors(
 					*opts, model->vertRays(), em.beamElevationStdDeg * noiseScale,
 					em.beamAzimuthStdDeg * noiseScale, em.beamRangeBiasStd * noiseScale,
-					em.calibrationSeed);
+					em.calibrationSeed, noiseKey);
 				lidarGt.beamElevationStdDeg = em.beamElevationStdDeg * noiseScale;
 				lidarGt.beamAzimuthStdDeg = em.beamAzimuthStdDeg * noiseScale;
 				lidarGt.beamRangeBiasStd = em.beamRangeBiasStd * noiseScale;
@@ -673,6 +764,12 @@ int main(int argc, char** argv)
 			// Each IMU has its own noise stream; the first one is seeded as in
 			// older versions, so their datasets reproduce:
 			noiseModel->seed(seed + 0x9E3779B9u * static_cast<unsigned>(imuIdx));
+#if MRPT_VERSION >= MIN_MRPT_VERSION_RANDOM_KEY
+			if (!noiseKey.empty())
+			{
+				noiseModel->seed(streamKey(noiseKey, seed, kTagImu, static_cast<uint32_t>(imuIdx)));
+			}
+#endif
 
 			const double period = imu->sensor_period();
 			const double diffStep = period / 10.0;
@@ -740,6 +837,13 @@ int main(int argc, char** argv)
 			const auto& gnss = gnssSensors[gnssIdx];
 			auto gnssRng = std::make_shared<mrpt::random::CRandomGenerator>();
 			gnssRng->randomize(seed ^ (0x85EBCA6Bu * static_cast<unsigned>(gnssIdx + 1)));
+#if MRPT_VERSION >= MIN_MRPT_VERSION_RANDOM_KEY
+			if (!noiseKey.empty())
+			{
+				gnssRng->randomize(
+					streamKey(noiseKey, seed, kTagGnss, static_cast<uint32_t>(gnssIdx)));
+			}
+#endif
 			const double gnssNoiseScale = noiseless ? 0.0 : noiseScale;
 
 			// The sky directions to cast, if the sky visibility model is on:
@@ -925,7 +1029,8 @@ int main(int argc, char** argv)
 					[&]()
 					{
 						return std::make_shared<RgbCameraSim>(
-							m, label, imagesDir, imageWriter, cameraNoiseSeed(seed, label));
+							m, label, imagesDir, imageWriter,
+							cameraNoiseSeed(cameraSeedBase, label));
 					});
 				rgbSims.push_back(sim);
 				if (const auto* fe = sim->fisheye(); fe)
@@ -988,7 +1093,7 @@ int main(int argc, char** argv)
 					[&]()
 					{
 						return std::make_shared<DepthCameraSim>(
-							*cam, imagesDir, imageWriter, cameraNoiseSeed(seed, label),
+							*cam, imagesDir, imageWriter, cameraNoiseSeed(cameraSeedBase, label),
 							camNoiseScale);
 					});
 				depthSims.push_back(sim);
