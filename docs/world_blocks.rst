@@ -75,6 +75,10 @@ Geometry properties
 - **texture_top_size_x**, **texture_top_size_y**, **texture_bottom_size_x**,
   **texture_bottom_size_y**: Meters per repeat of those textures (Default, or 0: those of
   ``texture``)
+- **normal_map**, **normal_map_top**, **normal_map_bottom**: Optional normal maps of
+  ``texture``, ``texture_top`` and ``texture_bottom`` (which they require), tiled as their
+  texture (OpenGL convention: green points to the image top), for relief under the lights:
+  brick joints, tile grout, screw heads...
 
 Visual properties
 ^^^^^^^^^^^^^^^^^^^^^
