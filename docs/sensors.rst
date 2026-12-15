@@ -257,9 +257,19 @@ the faces some ray goes through, e.g. 5 for a dome), for any ray direction;
 each face is sized so that its pixels, at its center, are at most as wide as
 the azimuth step at the horizon and the closest rings (``horz_resolution_factor``
 and ``vert_resolution_factor`` scale it), and they only get finer towards its
-edges. In this mode the points of a scan come grouped by cube face (front, left,
+edges. Faces are limited to 8192 pixels: e.g. rings 0.01 deg apart are refused.
+In this mode the points of a scan come grouped by cube face (front, left,
 back, right, up, down), not in azimuth order: use their ``ring`` field and
 azimuth to organize them.
+
+These render limits are checked at the first scan, not when loading the world,
+since ``mvsim-dataset-gen`` (exact ray tracing, no rendering) accepts any ray
+angles; the simulator then logs the error and closes.
+Whatever ``min_range``, the renders do not see surfaces closer than 1 cm to
+their image plane (a closer near clip plane would make all ranges coarser), so
+the shortest possible return is 1 cm along the axis of a render, and up to
+1.8 cm (cubemap) or 2 cm to 8 cm (cylinder, growing with the largest elevation)
+for its most oblique rays.
 
 |
 

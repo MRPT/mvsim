@@ -27,8 +27,10 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "test_utils.h"
@@ -100,10 +102,27 @@ std::string worldXml(const std::string& lidarOptions)
 	return ss.str();
 }
 
-mrpt::obs::CObservationPointCloud::Ptr getObservation(const std::string& xml)
+// The first scan of the lidar in a world (nullptr if none). Errors logged by the world (e.g. from
+// the render thread) are appended to `errors`, if given.
+mrpt::obs::CObservationPointCloud::Ptr getObservation(
+	const std::string& xml, std::string* errors = nullptr)
 {
+	std::mutex errorsMtx;
 	mvsim::World world;
 	world.headless(true);
+	if (errors)
+	{
+		world.logRegisterCallback(
+			[&](std::string_view msg, const mrpt::system::VerbosityLevel level, std::string_view,
+				const mrpt::Clock::time_point)
+			{
+				if (level == mrpt::system::LVL_ERROR)
+				{
+					std::lock_guard<std::mutex> lck(errorsMtx);
+					errors->append(msg);
+				}
+			});
+	}
 	world.load_from_XML(xml, ".");
 
 	std::mutex obsMtx;
@@ -264,32 +283,38 @@ int main()
 
 		constexpr int nHorz = 360;
 
-		// 1) A +-30 deg lidar, both modes: all rays hit the room
+		// 1) A +-30 deg lidar and an all-downward one (clear of the robot body), both modes: all
+		// rays hit the room
 		std::vector<double> ring30;
+		std::vector<double> ringDown;
 		for (int i = 0; i < 16; i++)
 		{
 			ring30.push_back(-30.0 + 4.0 * i);
+			ringDown.push_back(-44.0 + 2.0 * i);
 		}
-		for (const std::string mode : {"cylinder", "cubemap"})
+		for (const auto& rings : {ring30, ringDown})
 		{
-			const auto obs = getObservation(worldXml(
-				"<render_mode>" + mode + "</render_mode><vert_nrays>16</vert_nrays>" +
-				"<vertical_ray_angles>" + anglesStr(ring30) + "</vertical_ray_angles>" +
-				"<horz_nrays>" + std::to_string(nHorz) + "</horz_nrays>"));
-			EXPECT_TRUE(obs != nullptr);
-			if (!obs)
+			for (const std::string mode : {"cylinder", "cubemap"})
 			{
-				continue;
+				const auto obs = getObservation(worldXml(
+					"<render_mode>" + mode + "</render_mode><vert_nrays>16</vert_nrays>" +
+					"<vertical_ray_angles>" + anglesStr(rings) + "</vertical_ray_angles>" +
+					"<horz_nrays>" + std::to_string(nHorz) + "</horz_nrays>"));
+				EXPECT_TRUE(obs != nullptr);
+				if (!obs)
+				{
+					continue;
+				}
+				const auto s = checkAgainstRoom(*obs, rings);
+				std::cout << mode << ", rings from " << rings.front() << " deg: " << s.n
+						  << " points, range error median " << s.median << " m, p99 " << s.p99
+						  << " m, max elevation error " << s.maxElevationError << " deg\n";
+				EXPECT_TRUE(s.n == rings.size() * nHorz);
+				EXPECT_LT(s.median, 0.002);
+				// The largest errors: the floor seen at grazing angles next to the walls
+				EXPECT_LT(s.p99, 0.08);
+				EXPECT_LT(s.maxElevationError, 0.01);
 			}
-			const auto s = checkAgainstRoom(*obs, ring30);
-			std::cout << mode << ": " << s.n << " points, range error median " << s.median
-					  << " m, p99 " << s.p99 << " m, max elevation error " << s.maxElevationError
-					  << " deg\n";
-			EXPECT_TRUE(s.n == ring30.size() * nHorz);
-			EXPECT_LT(s.median, 0.002);
-			// The largest errors: the floor seen at grazing angles next to the walls
-			EXPECT_LT(s.p99, 0.08);
-			EXPECT_LT(s.maxElevationError, 0.01);
 		}
 
 		// 2) A dome lidar, up to 1 deg from the zenith (cubemap only)
@@ -317,23 +342,23 @@ int main()
 			EXPECT_GT(s.maxElevation, 88.5);
 		}
 
-		// 3) The cylinder mode refuses rays close to the zenith
-		bool refused = false;
-		try
+		// 3) Render limits: the cylinder mode refuses rays close to the zenith, and the cubemap
+		// mode too large faces (rings too close). The world loads (it may be used for offline ray
+		// tracing only), but its first scan fails.
+		for (const auto& [lidarOptions, expectedError] :
+			 std::vector<std::pair<std::string, std::string>>{
+				 {"<vert_nrays>45</vert_nrays><vertical_ray_angles>" + anglesStr(dome) +
+					  "</vertical_ray_angles><horz_nrays>360</horz_nrays>",
+				  "need <render_mode>cubemap</render_mode>"},
+				 {"<render_mode>cubemap</render_mode><vert_nrays>2</vert_nrays>"
+				  "<vertical_ray_angles>0 0.01</vertical_ray_angles><horz_nrays>180</horz_nrays>",
+				  "cubemap faces of"}})
 		{
-			mvsim::World world;
-			world.headless(true);
-			world.load_from_XML(
-				worldXml(
-					"<vert_nrays>45</vert_nrays><vertical_ray_angles>" + anglesStr(dome) +
-					"</vertical_ray_angles><horz_nrays>360</horz_nrays>"),
-				".");
+			std::string errors;
+			const auto refusedObs = getObservation(worldXml(lidarOptions), &errors);
+			EXPECT_TRUE(refusedObs == nullptr);
+			EXPECT_TRUE(errors.find(expectedError) != std::string::npos);
 		}
-		catch (const std::exception& e)
-		{
-			refused = std::string(e.what()).find("cubemap") != std::string::npos;
-		}
-		EXPECT_TRUE(refused);
 	}
 	catch (const std::exception& e)
 	{

@@ -126,32 +126,6 @@ void Lidar3D::loadConfigFrom(const rapidxml::xml_node<char>* root)
 		THROW_EXCEPTION_FMT(
 			"render_mode must be 'cylinder' or 'cubemap', not '%s'", renderMode_.c_str());
 	}
-	if (renderMode_ == "cylinder")
-	{
-		// Its depth images grow with tan(elevation): far from the zenith only.
-		std::vector<std::string> angles;
-		mrpt::system::tokenize(vertical_ray_angles_str_, " \t\r\n", angles);
-		double maxElevation = angles.empty() ? 0.5 * std::abs(vertical_fov_) : 0.0;
-		for (const auto& a : angles)
-		{
-			maxElevation = std::max(maxElevation, std::abs(std::stod(a)));
-		}
-		if (maxElevation >= 85.0)
-		{
-			THROW_EXCEPTION_FMT(
-				"Rays up to %.1f deg above or below the horizontal need "
-				"<render_mode>cubemap</render_mode>.",
-				maxElevation);
-		}
-		if (maxElevation > 75.0)
-		{
-			world_->logFmt(
-				mrpt::system::LVL_WARN,
-				"Lidar3D '%s': rays up to %.1f deg above or below the horizontal make very tall "
-				"depth images in the 'cylinder' render mode; 'cubemap' renders them faster.",
-				name_.c_str(), maxElevation);
-		}
-	}
 
 	// The error model must be finite and non-negative:
 	const auto& em = errorModel_;
@@ -392,11 +366,18 @@ float safeInterpolateRangeImage(
 
 	// map d in [-1.0f,+1.0f] ==> real depth values:
 
+	// The last entry is the background (no return): only raw depth 1 maps to it, and the other
+	// depths are rounded to the closest one of the rest.
 	const auto toIdx = [](float raw_d) -> depth_log2lin_t::lut_t::size_type
 	{
+		constexpr auto lastIdx = depth_log2lin_t::NUM_ENTRIES - 1;
+		if (raw_d >= 1.0f)
+		{
+			return lastIdx;
+		}
 		return static_cast<depth_log2lin_t::lut_t::size_type>(std::lround(std::clamp(
-			(raw_d + 1.0f) * (depth_log2lin_t::NUM_ENTRIES - 1) / 2.0f, 0.0f,
-			static_cast<float>(depth_log2lin_t::NUM_ENTRIES - 1))));
+			(raw_d + 1.0f) * static_cast<float>(lastIdx) / 2.0f, 0.0f,
+			static_cast<float>(lastIdx - 1))));
 	};
 	const float d00 = depth_log2lin_lut[toIdx(raw_d00)];
 	const float d01 = depth_log2lin_lut[toIdx(raw_d01)];
@@ -449,6 +430,26 @@ void Lidar3D::buildCylinderViews()
 {
 	using namespace mrpt;  // _deg
 
+	// The depth images grow with tan(elevation): far from the zenith only. Checked here, not when
+	// loading, since worlds loaded only for offline ray tracing never render.
+	const double maxElevation =
+		std::max(std::abs(vertical_ray_angles_.front()), std::abs(vertical_ray_angles_.back()));
+	if (maxElevation >= mrpt::DEG2RAD(85.0))
+	{
+		THROW_EXCEPTION_FMT(
+			"Lidar3D '%s': rays up to %.1f deg above or below the horizontal need "
+			"<render_mode>cubemap</render_mode>.",
+			name_.c_str(), mrpt::RAD2DEG(maxElevation));
+	}
+	if (maxElevation > mrpt::DEG2RAD(75.0))
+	{
+		world_->logFmt(
+			mrpt::system::LVL_WARN,
+			"Lidar3D '%s': rays up to %.1f deg above or below the horizontal make very tall "
+			"depth images in the 'cylinder' render mode; 'cubemap' renders them faster.",
+			name_.c_str(), mrpt::RAD2DEG(maxElevation));
+	}
+
 	constexpr double camModel_hFOV = 120.01_deg;
 
 	// This FBO is for camModel_hFOV only:
@@ -465,9 +466,11 @@ void Lidar3D::buildCylinderViews()
 
 	// worst vFOV case: at each sub-scan render corner:
 	// (derivation in hand notes... to be passed to a paper)
+	// Rows above and below the optical axis, none on a side without rays (e.g. all of them below
+	// the horizontal):
 	using mrpt::square;
-	const double vertFOVMax = vertical_ray_angles_.back();
-	const double vertFOVMin = std::abs(vertical_ray_angles_.front());
+	const double vertFOVMax = std::max(0.0, vertical_ray_angles_.back());
+	const double vertFOVMin = std::max(0.0, -vertical_ray_angles_.front());
 
 	const int FBO_NROWS_UP = static_cast<int>(
 		vertResolutionFactor_ * tan(vertFOVMax) *
@@ -594,13 +597,14 @@ void Lidar3D::buildCubemapViews()
 	const double pixelsPerRad = std::max(
 		horzResolutionFactor_ * horzNumRays_ / (2 * M_PI), vertResolutionFactor_ / minRingStep);
 	const double faceSize = 2 * std::ceil(pixelsPerRad * tanHalf);
+	// Checked here, not when loading, as the cylinder mode limits (see buildCylinderViews()):
 	constexpr int maxFaceSize = 8192;
 	ASSERTMSG_(
 		faceSize <= maxFaceSize,
 		mrpt::format(
-			"Lidar3D: cubemap faces of %.0f pixels, more than %d: fewer rays or lower "
-			"resolution factors, please.",
-			faceSize, maxFaceSize));
+			"Lidar3D '%s': cubemap faces of %.0f pixels, more than %d: fewer horizontal rays, "
+			"rings further apart or lower resolution factors, please.",
+			name_.c_str(), faceSize, maxFaceSize));
 	const int N = static_cast<int>(faceSize);
 
 	mrpt::img::TCamera camModel;
@@ -840,7 +844,8 @@ void Lidar3D::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 
 	// The OpenGL near clip must be small enough so that no valid lidar
 	// return (range >= minRange_) is clipped: the most oblique ray in its
-	// render has depth = range * nearDepthFactor_.
+	// render has depth = range * nearDepthFactor_. But not below 1 cm, since a smaller near clip
+	// makes all ranges coarser: closer returns are lost, whatever minRange_ (documented).
 	const double worstCaseNearDepth = static_cast<double>(minRange_) * nearDepthFactor_;
 
 	const float actualNearClip = static_cast<float>(std::max(0.01, worstCaseNearDepth));
