@@ -220,6 +220,46 @@ render depth only. The color is taken without shadows. The offline ray tracer
 |
 
 
+RoboSense Airy (dome)
+##########################
+
+A dome LiDAR: 96 channels from the horizontal (1.3 deg) up to the zenith
+(88.7 deg), 360 deg around in 900 steps, 10 Hz. The elevations were measured on
+a real unit. Its rays reach the zenith, so it uses ``<render_mode>cubemap</render_mode>``
+(see below).
+
+.. dropdown:: To use in your robot, copy and paste this inside a ``<vehicle>`` or ``<vehicle:class>`` tag.
+   :open:
+
+   .. code-block:: xml
+
+		<include file="$(ros2 pkg prefix mvsim)/share/mvsim/definitions/robosense-airy.sensor.xml"
+		  sensor_x="0.0" sensor_z="0.55"
+		  sensor_name="lidar1"
+		/>
+
+.. dropdown:: All parameters available in robosense-airy.sensor.xml
+
+   File: `mvsim_tutorial/definitions/robosense-airy.sensor.xml <https://github.com/MRPT/mvsim/blob/develop/definitions/robosense-airy.sensor.xml>`_
+
+   .. literalinclude:: ../definitions/robosense-airy.sensor.xml
+      :language: xml
+
+|
+
+**Render modes of 3D LiDARs:** ``<render_mode>`` selects how the scan is
+rendered with OpenGL. ``cylinder`` (default): three depth images of 120 deg
+around the vertical axis; their height grows with the tangent of the largest
+elevation, so rays more than 75 deg above or below the horizontal are refused.
+``cubemap``: one square depth image per face of a cube around the sensor (only
+the faces some ray goes through, e.g. 5 for a dome), for any ray direction;
+each face is sized so that its pixels, at its center, are at most as wide as
+the ray spacing (``horz_resolution_factor`` and ``vert_resolution_factor``
+scale it), and they only get finer towards its edges.
+
+|
+
+
 Velodyne VLP-16
 ##########################
 
