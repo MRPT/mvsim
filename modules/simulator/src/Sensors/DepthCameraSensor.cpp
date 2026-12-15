@@ -380,7 +380,7 @@ void DepthCameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 
 		auto& camRGB = fbo_renderer_rgb_->getCameraOverride();
 		camRGB.set6DOFMode(true);
-		camRGB.setProjectiveFromPinhole(curObs.cameraParamsIntensity);
+		camRGB.setProjectiveFromPinhole(mrptRenderCamera(curObs.cameraParamsIntensity));
 		camRGB.setPose(world()->applyWorldRenderOffset(rgbSensorPose));
 
 		// viewport->setCustomBackgroundColor({0.3f, 0.3f, 0.3f, 1.0f});
@@ -417,7 +417,7 @@ void DepthCameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 		auto tle2 = mrpt::system::CTimeLoggerEntry(world_->getTimeLogger(), "sensor.RGBD.renderD");
 
 		auto& camDepth = fbo_renderer_depth_->getCameraOverride();
-		camDepth.setProjectiveFromPinhole(curObs.cameraParams);
+		camDepth.setProjectiveFromPinhole(mrptRenderCamera(curObs.cameraParams));
 
 		// Camera pose: vehicle + relativePoseOnVehicle:
 		// Note: relativePoseOnVehicle should be (y,p,r)=(90deg,0,90deg) to make

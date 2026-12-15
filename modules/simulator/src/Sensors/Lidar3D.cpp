@@ -13,6 +13,7 @@
 #include <mrpt/random.h>
 #include <mrpt/version.h>
 #include <mrpt/viz/stock_objects.h>
+#include <mvsim/Sensors/CameraSensor.h>
 #include <mvsim/Sensors/Lidar3D.h>
 #include <mvsim/VehicleBase.h>
 #include <mvsim/World.h>
@@ -802,12 +803,8 @@ void Lidar3D::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 	// "DEPTH camera" to generate lidar readings:
 	// ----------------------------------------------------------
 	cam.set6DOFMode(true);
-	// MRPT renders the center of pixel (u,v) at (u+0.5,v+0.5) of the camera
-	// it is given: shift it, so that pixel (u,v) is the ray at (u,v) of camModel.
-	auto renderCamModel = camModel;
-	renderCamModel.cx(camModel.cx() + 0.5);
-	renderCamModel.cy(camModel.cy() + 0.5);
-	cam.setProjectiveFromPinhole(renderCamModel);
+	// Pixel (u,v) of the depth image is the ray at (u,v) of camModel:
+	cam.setProjectiveFromPinhole(mrptRenderCamera(camModel));
 
 	// The OpenGL near clip must be small enough so that no valid lidar
 	// return (range >= minRange_) is clipped: the most oblique ray in its

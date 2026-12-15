@@ -58,18 +58,6 @@ mrpt::poses::CPose3D depthOpticalRot()
 	return mrpt::poses::CPose3D::FromYawPitchRoll(-M_PI / 2, 0.0, -M_PI / 2);
 }
 
-/** The camera to give the MRPT renderer for images that follow `cam` in the
- * OpenCV / ROS camera_info convention (the center of pixel (u,v) at image
- * coordinates (u,v)): MRPT renders the center of pixel (u,v) at
- * (u+0.5,v+0.5), both in the pinhole projection and the lens distortion. */
-mrpt::img::TCamera renderCamera(const mrpt::img::TCamera& cam)
-{
-	auto c = cam;
-	c.cx(cam.cx() + 0.5);
-	c.cy(cam.cy() + 0.5);
-	return c;
-}
-
 /** Renderers use the current context (a RenderContext), and return raw
  * window depths in [0,1] (see linearizeDepth()). */
 std::shared_ptr<mrpt::opengl::CFBORender> makeRenderer(const mrpt::img::TCamera& cam)
@@ -91,7 +79,7 @@ void setImageFormation(
 {
 	if (m.camera.distortion != mrpt::img::DistortionModel::none)
 	{
-		r.setLensDistortion(renderCamera(m.camera));
+		r.setLensDistortion(mvsim::mrptRenderCamera(m.camera));
 	}
 	// Images formed on the CPU get their noise there (ImageFormation):
 	r.setRGBNoise(m.needsCpuImageFormation() ? 0.0f : static_cast<float>(m.noiseStd), noiseSeed);
@@ -105,7 +93,7 @@ void placeCamera(
 {
 	auto& cam = r.getCameraOverride();
 	cam.set6DOFMode(true);
-	cam.setProjectiveFromPinhole(renderCamera(camera));
+	cam.setProjectiveFromPinhole(mvsim::mrptRenderCamera(camera));
 	cam.setPose(scene.world().applyWorldRenderOffset(traj.poseAt(t) + opticalPoseOnVehicle));
 }
 
