@@ -184,7 +184,8 @@ class Lidar3D : public SensorBase
 	/** A ray sampled from one depth render */
 	struct RenderRay
 	{
-		float u = 0, v = 0;	 //!< Pixel coords
+		float u = 0;  //!< Pixel coords
+		float v = 0;
 		float depth2range = 0;	//!< 0: not a valid ray
 		uint16_t ring = 0;
 	};

@@ -285,11 +285,11 @@ int main()
 			std::cout << mode << ": " << s.n << " points, range error median " << s.median
 					  << " m, p99 " << s.p99 << " m, max elevation error " << s.maxElevationError
 					  << " deg\n";
-			EXPECT_GT(s.n, ring30.size() * nHorz * 99 / 100);
+			EXPECT_TRUE(s.n == ring30.size() * nHorz);
 			EXPECT_LT(s.median, 0.002);
 			// The largest errors: the floor seen at grazing angles next to the walls
 			EXPECT_LT(s.p99, 0.08);
-			EXPECT_LT(s.maxElevationError, 0.5);
+			EXPECT_LT(s.maxElevationError, 0.01);
 		}
 
 		// 2) A dome lidar, up to 1 deg from the zenith (cubemap only)
@@ -310,10 +310,10 @@ int main()
 			std::cout << "dome: " << s.n << " points, range error median " << s.median << " m, p99 "
 					  << s.p99 << " m, max elevation error " << s.maxElevationError
 					  << " deg, highest point " << s.maxElevation << " deg\n";
-			EXPECT_GT(s.n, dome.size() * nHorz * 99 / 100);
+			EXPECT_TRUE(s.n == dome.size() * nHorz);
 			EXPECT_LT(s.median, 0.002);
 			EXPECT_LT(s.p99, 0.01);
-			EXPECT_LT(s.maxElevationError, 0.5);
+			EXPECT_LT(s.maxElevationError, 0.01);
 			EXPECT_GT(s.maxElevation, 88.5);
 		}
 
@@ -329,9 +329,9 @@ int main()
 					"</vertical_ray_angles><horz_nrays>360</horz_nrays>"),
 				".");
 		}
-		catch (const std::exception&)
+		catch (const std::exception& e)
 		{
-			refused = true;
+			refused = std::string(e.what()).find("cubemap") != std::string::npos;
 		}
 		EXPECT_TRUE(refused);
 	}

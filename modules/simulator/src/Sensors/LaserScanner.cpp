@@ -12,6 +12,7 @@
 #include <mrpt/version.h>
 #include <mrpt/viz/Scene.h>
 #include <mrpt/viz/stock_objects.h>
+#include <mvsim/Sensors/CameraSensor.h>
 #include <mvsim/Sensors/LaserScanner.h>
 #include <mvsim/VehicleBase.h>
 #include <mvsim/World.h>
@@ -500,8 +501,9 @@ void LaserScanner::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 	mrpt::img::TCamera camModel;
 	camModel.ncols = FBO_NCOLS;
 	camModel.nrows = FBO_NROWS;
-	camModel.cx(camModel.ncols / 2.0);
-	camModel.cy(camModel.nrows / 2.0);
+	// Pixel centers at integer coordinates (mrptRenderCamera()), image centered on the axis:
+	camModel.cx((camModel.ncols - 1) / 2.0);
+	camModel.cy((camModel.nrows - 1) / 2.0);
 	camModel.fx(camModel.cx() / tan(camModel_FOV * 0.5));  // tan(FOV/2)=cx/fx
 	camModel.fy(camModel.fx());
 
@@ -518,7 +520,9 @@ void LaserScanner::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 	auto viewport = world3DScene.getViewport();
 
 	if (!fbo_renderer_depth_->hasCameraOverride())
+	{
 		fbo_renderer_depth_->setCamera(mrpt::viz::CCamera());
+	}
 	auto& cam = fbo_renderer_depth_->getCameraOverride();
 
 	const auto fixedAxisConventionRot =
@@ -582,7 +586,7 @@ void LaserScanner::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 	// "DEPTH camera" to generate lidar readings:
 	// ----------------------------------------------------------
 	cam.set6DOFMode(true);
-	cam.setProjectiveFromPinhole(camModel);
+	cam.setProjectiveFromPinhole(mrptRenderCamera(camModel));
 
 	// Disable rendering of shadows for this sensor:
 	const bool wasShadowEnabled = viewport->isShadowCastingEnabled();

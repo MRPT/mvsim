@@ -337,7 +337,10 @@ bool SensorBase::should_simulate_sensor(const TSimulContext& context)
 	// to fix edge cases with sensor period a multiple of simulation timestep:
 	const double timeEpsilon = 1e-6;
 
-	if (context.simul_time < sensor_last_timestamp_ + sensor_period_ - timeEpsilon) return false;
+	if (context.simul_time < sensor_last_timestamp_ + sensor_period_ - timeEpsilon)
+	{
+		return false;
+	}
 
 	if ((context.simul_time - sensor_last_timestamp_) >= 2 * sensor_period_)
 	{
@@ -350,7 +353,7 @@ bool SensorBase::should_simulate_sensor(const TSimulContext& context)
 
 	// Keep the sampling phase, so the mean rate is exact with time steps that are not a divisor
 	// of the period (e.g. the shorter last step of a run_simulation() call). Restart it if a
-	// whole period was missed (or on the first sample).
+	// whole period was missed (e.g. a first sample long after time 0).
 	const double next = sensor_last_timestamp_ + sensor_period_;
 	sensor_last_timestamp_ =
 		(context.simul_time - next >= sensor_period_ - timeEpsilon) ? context.simul_time : next;

@@ -30,8 +30,8 @@ namespace
 {
 constexpr double G = 9.81;
 
-// Two noiseless IMUs on a vehicle: "level" with the vehicle axes, "tilted"
-// with an arbitrary rotation.
+// Three noiseless IMUs on a vehicle: "level" with the vehicle axes, "tilted"
+// with an arbitrary rotation, "upside_down" rolled 180 deg.
 std::string worldXml()
 {
 	return R"(
@@ -56,6 +56,12 @@ std::string worldXml()
     </sensor>
     <sensor class="imu" name="tilted">
       <pose_3d>0 0 0.3 30 20 150</pose_3d>
+      <sensor_period>0.05</sensor_period>
+      <angular_velocity_white_noise_std_noise>0</angular_velocity_white_noise_std_noise>
+      <linear_acceleration_white_noise_std_noise>0</linear_acceleration_white_noise_std_noise>
+    </sensor>
+    <sensor class="imu" name="upside_down">
+      <pose_3d>0 0 0.3 0 0 180</pose_3d>
       <sensor_period>0.05</sensor_period>
       <angular_velocity_white_noise_std_noise>0</angular_velocity_white_noise_std_noise>
       <linear_acceleration_white_noise_std_noise>0</linear_acceleration_white_noise_std_noise>
@@ -96,18 +102,10 @@ Run run(double W, double T, double step)
 	return r;
 }
 
-// v (vehicle frame) seen in the frame of a sensor with this pose on it
-mrpt::math::TVector3D inSensor(const mrpt::poses::CPose3D& p, const mrpt::math::TVector3D& v)
-{
-	const auto R = p.getRotationMatrix();
-	return {
-		R(0, 0) * v.x + R(1, 0) * v.y + R(2, 0) * v.z,
-		R(0, 1) * v.x + R(1, 1) * v.y + R(2, 1) * v.z,
-		R(0, 2) * v.x + R(1, 2) * v.y + R(2, 2) * v.z};
-}
-
+// Expected readings: specific force and angular velocity, in sensor axes
 void checkImu(
-	const Run& r, const std::string& name, const mrpt::poses::CPose3D& pose, double W, double tol)
+	const Run& r, const std::string& name, const mrpt::math::TVector3D& acc,
+	const mrpt::math::TVector3D& gyr, double tol)
 {
 	EXPECT_TRUE(r.last.count(name) == 1);
 	if (r.last.count(name) == 0)
@@ -116,8 +114,6 @@ void checkImu(
 	}
 	const auto& o = *r.last.at(name);
 	using namespace mrpt::obs;
-	const auto acc = inSensor(pose, {0, 0, G});
-	const auto gyr = inSensor(pose, {0, 0, W});
 	std::cout << name << ": acc (" << o.get(IMU_X_ACC) << " " << o.get(IMU_Y_ACC) << " "
 			  << o.get(IMU_Z_ACC) << "), expected (" << acc.x << " " << acc.y << " " << acc.z
 			  << "); gyro (" << o.get(IMU_WX) << " " << o.get(IMU_WY) << " " << o.get(IMU_WZ)
@@ -135,7 +131,6 @@ int main()
 {
 	try
 	{
-		const mrpt::poses::CPose3D level(0, 0, 0.3, 0, 0, 0);
 		const mrpt::poses::CPose3D tilted(
 			0, 0, 0.3, mrpt::DEG2RAD(30.0), mrpt::DEG2RAD(20.0), mrpt::DEG2RAD(150.0));
 
@@ -143,8 +138,11 @@ int main()
 		for (const double W : {0.0, 0.5})
 		{
 			const auto r = run(W, 2.0, 0.005);
-			checkImu(r, "level", level, W, 1e-3);
-			checkImu(r, "tilted", tilted, W, 1e-3);
+			checkImu(r, "level", {0, 0, G}, {0, 0, W}, 1e-3);
+			checkImu(
+				r, "tilted", tilted.inverseRotateVector({0, 0, G}),
+				tilted.inverseRotateVector({0, 0, W}), 1e-3);
+			checkImu(r, "upside_down", {0, 0, -G}, {0, 0, -W}, 1e-3);
 		}
 
 		// Rates: 10 s in calls of 13 ms (time steps of 5, 5 and 3 ms)

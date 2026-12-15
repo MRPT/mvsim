@@ -1,7 +1,8 @@
 <!--
   RoboSense Airy: a dome LiDAR, 96 channels from the horizontal up to the
   zenith, 360 deg around, 10 Hz, 0.4 deg azimuth steps (900 per turn).
-  Elevations measured on a real unit (medians over its own scans).
+  Per-beam elevations of a production unit (they may differ by a few tenths
+  of a degree from the nominal table).
   It needs the cubemap render mode: rays up to ~89 deg above the horizontal.
 -->
 <sensor class="lidar3d" name="${sensor_name|lidar1}">

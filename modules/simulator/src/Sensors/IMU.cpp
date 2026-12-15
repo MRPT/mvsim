@@ -201,14 +201,8 @@ void IMU::internal_simulate_imu(const TSimulContext& context)
 	}
 
 	// The sensor measures in its own frame, rotated on the vehicle:
-	const auto Rs = obs_model_.sensorPose.getRotationMatrix();
-	const auto toSensor = [&Rs](const mrpt::math::TVector3D& v)
-	{
-		return mrpt::math::TVector3D(
-			Rs(0, 0) * v.x + Rs(1, 0) * v.y + Rs(2, 0) * v.z,
-			Rs(0, 1) * v.x + Rs(1, 1) * v.y + Rs(2, 1) * v.z,
-			Rs(0, 2) * v.x + Rs(1, 2) * v.y + Rs(2, 2) * v.z);
-	};
+	const auto toSensor = [this](const mrpt::math::TVector3D& v)
+	{ return obs_model_.sensorPose.inverseRotateVector(v); };
 
 	const mrpt::math::TVector3D w = noiseModel_.applyGyroscope(toSensor(trueW), dt);
 

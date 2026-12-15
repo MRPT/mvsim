@@ -129,19 +129,27 @@ void Lidar3D::loadConfigFrom(const rapidxml::xml_node<char>* root)
 	if (renderMode_ == "cylinder")
 	{
 		// Its depth images grow with tan(elevation): far from the zenith only.
-		double maxElevation = 0.5 * std::abs(vertical_fov_);
 		std::vector<std::string> angles;
 		mrpt::system::tokenize(vertical_ray_angles_str_, " \t\r\n", angles);
+		double maxElevation = angles.empty() ? 0.5 * std::abs(vertical_fov_) : 0.0;
 		for (const auto& a : angles)
 		{
 			maxElevation = std::max(maxElevation, std::abs(std::stod(a)));
 		}
-		if (maxElevation > 75.0)
+		if (maxElevation >= 85.0)
 		{
 			THROW_EXCEPTION_FMT(
 				"Rays up to %.1f deg above or below the horizontal need "
 				"<render_mode>cubemap</render_mode>.",
 				maxElevation);
+		}
+		if (maxElevation > 75.0)
+		{
+			world_->logFmt(
+				mrpt::system::LVL_WARN,
+				"Lidar3D '%s': rays up to %.1f deg above or below the horizontal make very tall "
+				"depth images in the 'cylinder' render mode; 'cubemap' renders them faster.",
+				name_.c_str(), maxElevation);
 		}
 	}
 
@@ -219,8 +227,20 @@ void Lidar3D::internalGuiUpdate(
 		auto fovLines = mrpt::viz::CSetOfLines::Create();
 		const float fovRange = 1.0f;  // unit sphere
 		const size_t N_LINES = 32;
-		const double ang_vert_min = -0.5 * mrpt::DEG2RAD(vertical_fov_);
-		const double ang_vert_max = 0.5 * mrpt::DEG2RAD(vertical_fov_);
+		double ang_vert_min = -0.5 * mrpt::DEG2RAD(vertical_fov_);
+		double ang_vert_max = 0.5 * mrpt::DEG2RAD(vertical_fov_);
+		std::vector<std::string> angles;
+		mrpt::system::tokenize(vertical_ray_angles_str_, " \t\r\n", angles);
+		if (!angles.empty())
+		{
+			ang_vert_min = M_PI;
+			ang_vert_max = -M_PI;
+			for (const auto& a : angles)
+			{
+				ang_vert_min = std::min(ang_vert_min, mrpt::DEG2RAD(std::stod(a)));
+				ang_vert_max = std::max(ang_vert_max, mrpt::DEG2RAD(std::stod(a)));
+			}
+		}
 
 		for (size_t i = 0; i < N_LINES; i++)
 		{
@@ -346,7 +366,9 @@ void Lidar3D::freeOpenGLResources()
 constexpr int DEPTH_LOG2LIN_BITS = 20;
 using depth_log2lin_t = mrpt::opengl::OpenGLDepth2LinearLUTs<DEPTH_LOG2LIN_BITS>;
 
-static float safeInterpolateRangeImage(
+namespace
+{
+float safeInterpolateRangeImage(
 	const mrpt::math::CMatrixFloat& depthImage, const float maxDepthInterpolationStepVert,
 	const float maxDepthInterpolationStepHorz, const int NCOLS, const int NROWS, float v, float u,
 	const depth_log2lin_t::lut_t& depth_log2lin_lut)
@@ -372,9 +394,9 @@ static float safeInterpolateRangeImage(
 
 	const auto toIdx = [](float raw_d) -> depth_log2lin_t::lut_t::size_type
 	{
-		return static_cast<depth_log2lin_t::lut_t::size_type>(std::clamp(
+		return static_cast<depth_log2lin_t::lut_t::size_type>(std::lround(std::clamp(
 			(raw_d + 1.0f) * (depth_log2lin_t::NUM_ENTRIES - 1) / 2.0f, 0.0f,
-			static_cast<float>(depth_log2lin_t::NUM_ENTRIES - 1)));
+			static_cast<float>(depth_log2lin_t::NUM_ENTRIES - 1))));
 	};
 	const float d00 = depth_log2lin_lut[toIdx(raw_d00)];
 	const float d01 = depth_log2lin_lut[toIdx(raw_d01)];
@@ -421,6 +443,7 @@ static float safeInterpolateRangeImage(
 	// too many changes in depth, do not interpolate:
 	return d00;
 }
+}  // namespace
 
 void Lidar3D::buildCylinderViews()
 {
@@ -435,7 +458,9 @@ void Lidar3D::buildCylinderViews()
 
 	mrpt::img::TCamera camModel;
 	camModel.ncols = FBO_NCOLS;
-	camModel.cx(camModel.ncols / 2.0);
+	// Pixel centers at integer coordinates (mrptRenderCamera()): the first and last columns are
+	// the rays at -/+ camModel_hFOV/2.
+	camModel.cx((camModel.ncols - 1) / 2.0);
 	camModel.fx(camModel.cx() / tan(camModel_hFOV * 0.5));	// tan(FOV/2)=cx/fx
 
 	// worst vFOV case: at each sub-scan render corner:
@@ -451,7 +476,7 @@ void Lidar3D::buildCylinderViews()
 		vertResolutionFactor_ * tan(vertFOVMin) *
 		sqrt(square(camModel.fx()) + square(camModel.cx())));
 
-	const int FBO_NROWS = FBO_NROWS_DOWN + FBO_NROWS_UP + 1;
+	const int FBO_NROWS = FBO_NROWS_DOWN + FBO_NROWS_UP + 2;
 	camModel.nrows = FBO_NROWS;
 	camModel.cy(FBO_NROWS_UP + 1);
 	camModel.fy(camModel.fx());
@@ -557,22 +582,33 @@ void Lidar3D::buildCubemapViews()
 	constexpr double faceFOV = 92.0_deg;
 	const double tanHalf = std::tan(0.5 * faceFOV);
 
-	// Pixels enough, at the face center (rays only get denser towards its
-	// edges), for the horizontal ray spacing and for the closest rings:
+	// Pixels enough, at the face center (pixels only get finer towards its
+	// edges), for the horizontal ray spacing at the horizon and for the
+	// closest rings:
 	double minRingStep = M_PI;
 	for (size_t j = 1; j < vertical_ray_angles_.size(); j++)
 	{
 		minRingStep = std::min(minRingStep, vertical_ray_angles_[j] - vertical_ray_angles_[j - 1]);
 	}
+	ASSERTMSG_(minRingStep > 0, "Lidar3D: the vertical ray angles must be different");
 	const double pixelsPerRad = std::max(
 		horzResolutionFactor_ * horzNumRays_ / (2 * M_PI), vertResolutionFactor_ / minRingStep);
-	const int N = 2 * static_cast<int>(std::ceil(pixelsPerRad * tanHalf));
+	const double faceSize = 2 * std::ceil(pixelsPerRad * tanHalf);
+	constexpr int maxFaceSize = 8192;
+	ASSERTMSG_(
+		faceSize <= maxFaceSize,
+		mrpt::format(
+			"Lidar3D: cubemap faces of %.0f pixels, more than %d: fewer rays or lower "
+			"resolution factors, please.",
+			faceSize, maxFaceSize));
+	const int N = static_cast<int>(faceSize);
 
 	mrpt::img::TCamera camModel;
 	camModel.ncols = N;
 	camModel.nrows = N;
-	camModel.cx(0.5 * N);
-	camModel.cy(0.5 * N);
+	// Pixel centers at integer coordinates (mrptRenderCamera()), image centered on the axis:
+	camModel.cx(0.5 * (N - 1));
+	camModel.cy(0.5 * (N - 1));
 	camModel.fx(camModel.cx() / tanHalf);
 	camModel.fy(camModel.fx());
 
@@ -588,19 +624,19 @@ void Lidar3D::buildCubemapViews()
 		 {0.0, -90.0_deg},
 		 {0.0, 90.0_deg}}};
 	std::vector<RenderView> faces(faceAngles.size());
-	std::vector<mrpt::math::CMatrixDouble33> faceRot(faceAngles.size());
 	for (size_t f = 0; f < faces.size(); f++)
 	{
 		faces[f].poseWrtSensor =
 			mrpt::poses::CPose3D::FromYawPitchRoll(faceAngles[f][0], faceAngles[f][1], 0.0) +
 			fixedAxisConventionRot;
-		faceRot[f] = faces[f].poseWrtSensor.getRotationMatrix();
 	}
 
 	nearDepthFactor_ = 1.0;
+	// Rays go to the faces in the column order of the cylinder mode (from 180
+	// deg, clockwise), but the scan comes out face after face: front, left,
+	// back, right, up and down.
 	for (int i = 0; i < horzNumRays_; i++)
 	{
-		// The same column order as the cylinder mode: from 180 deg, clockwise
 		const double az = M_PI - 2 * M_PI * i / horzNumRays_;
 		for (size_t j = 0; j < vertical_ray_angles_.size(); j++)
 		{
@@ -613,11 +649,7 @@ void Lidar3D::buildCubemapViews()
 			mrpt::math::TVector3D bestDir(0, 0, -1);
 			for (size_t f = 0; f < faces.size(); f++)
 			{
-				const auto& R = faceRot[f];
-				const mrpt::math::TVector3D d(
-					R(0, 0) * dir.x + R(1, 0) * dir.y + R(2, 0) * dir.z,
-					R(0, 1) * dir.x + R(1, 1) * dir.y + R(2, 1) * dir.z,
-					R(0, 2) * dir.x + R(1, 2) * dir.y + R(2, 2) * dir.z);
+				const auto d = faces[f].poseWrtSensor.inverseRotateVector(dir);
 				if (d.z > bestDir.z)
 				{
 					best = f;

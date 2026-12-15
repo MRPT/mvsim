@@ -224,8 +224,8 @@ RoboSense Airy (dome)
 ##########################
 
 A dome LiDAR: 96 channels from the horizontal (1.3 deg) up to the zenith
-(88.7 deg), 360 deg around in 900 steps, 10 Hz. The elevations were measured on
-a real unit. Its rays reach the zenith, so it uses ``<render_mode>cubemap</render_mode>``
+(88.7 deg), 360 deg around in 900 steps, 10 Hz, with the per-beam elevations of
+a production unit. Its rays reach the zenith, so it uses ``<render_mode>cubemap</render_mode>``
 (see below).
 
 .. dropdown:: To use in your robot, copy and paste this inside a ``<vehicle>`` or ``<vehicle:class>`` tag.
@@ -250,12 +250,16 @@ a real unit. Its rays reach the zenith, so it uses ``<render_mode>cubemap</rende
 **Render modes of 3D LiDARs:** ``<render_mode>`` selects how the scan is
 rendered with OpenGL. ``cylinder`` (default): three depth images of 120 deg
 around the vertical axis; their height grows with the tangent of the largest
-elevation, so rays more than 75 deg above or below the horizontal are refused.
+elevation, so rays 85 deg or more above or below the horizontal are refused (and
+beyond 75 deg a warning suggests the cubemap).
 ``cubemap``: one square depth image per face of a cube around the sensor (only
 the faces some ray goes through, e.g. 5 for a dome), for any ray direction;
 each face is sized so that its pixels, at its center, are at most as wide as
-the ray spacing (``horz_resolution_factor`` and ``vert_resolution_factor``
-scale it), and they only get finer towards its edges.
+the azimuth step at the horizon and the closest rings (``horz_resolution_factor``
+and ``vert_resolution_factor`` scale it), and they only get finer towards its
+edges. In this mode the points of a scan come grouped by cube face (front, left,
+back, right, up, down), not in azimuth order: use their ``ring`` field and
+azimuth to organize them.
 
 |
 
@@ -389,8 +393,9 @@ An inertial sensor that measures (in the current version of MVSim):
 - (Optionally) 3D orientation as a quaternion.
 
 They are given in the frame of the sensor, as mounted with its ``pose_3d``: an IMU rolled 180
-deg reads gravity along its -Z axis. The acceleration is that of the vehicle origin (no lever
-arm effects of the sensor position).
+deg reads gravity along its -Z axis. The acceleration is that of the vehicle origin, plus the
+lever arm terms of the suspension's roll and pitch, if any (no centripetal or tangential terms
+of the yaw rate at the sensor position).
 
 .. dropdown:: To use in your robot, copy and paste this inside a ``<vehicle>`` or ``<vehicle:class>`` tag.
    :open:
