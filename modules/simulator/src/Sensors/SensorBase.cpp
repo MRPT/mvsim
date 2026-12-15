@@ -348,7 +348,12 @@ bool SensorBase::should_simulate_sensor(const TSimulContext& context)
 				  << (context.simul_time - sensor_last_timestamp_) << " [s]." << std::endl;
 	}
 
-	sensor_last_timestamp_ = context.simul_time;
+	// Keep the sampling phase, so the mean rate is exact with time steps that are not a divisor
+	// of the period (e.g. the shorter last step of a run_simulation() call). Restart it if a
+	// whole period was missed (or on the first sample).
+	const double next = sensor_last_timestamp_ + sensor_period_;
+	sensor_last_timestamp_ =
+		(context.simul_time - next >= sensor_period_ - timeEpsilon) ? context.simul_time : next;
 
 	return true;
 }

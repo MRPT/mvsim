@@ -388,6 +388,10 @@ An inertial sensor that measures (in the current version of MVSim):
 - 3D angular velocity.
 - (Optionally) 3D orientation as a quaternion.
 
+They are given in the frame of the sensor, as mounted with its ``pose_3d``: an IMU rolled 180
+deg reads gravity along its -Z axis. The acceleration is that of the vehicle origin (no lever
+arm effects of the sensor position).
+
 .. dropdown:: To use in your robot, copy and paste this inside a ``<vehicle>`` or ``<vehicle:class>`` tag.
    :open:
 
