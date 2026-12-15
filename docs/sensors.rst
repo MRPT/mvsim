@@ -267,9 +267,9 @@ since ``mvsim-dataset-gen`` (exact ray tracing, no rendering) accepts any ray
 angles; the simulator then logs the error and closes.
 Whatever ``min_range``, the renders do not see surfaces closer than 1 cm to
 their image plane (a closer near clip plane would make all ranges coarser), so
-the shortest possible return is 1 cm along the axis of a render, and up to
-1.8 cm (cubemap) or 2 cm to 8 cm (cylinder, growing with the largest elevation)
-for its most oblique rays.
+the shortest possible return is 1 cm along the axis of a render, and for its
+most oblique rays up to 1.8 cm (cubemap) or 2 cm / cos(largest elevation)
+(cylinder: 2 cm for horizontal rays, 8 cm at 75 deg, 23 cm close to 85 deg).
 
 |
 
