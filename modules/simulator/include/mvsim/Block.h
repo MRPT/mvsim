@@ -226,6 +226,12 @@ class Block : public CVisualObject, public Simulable
 	double textureBottomSizeX_ = 0;
 	double textureBottomSizeY_ = 0;
 
+	/** Optional normal maps of the textures above (OpenGL convention: green
+	 * points to the image top), tiled as their texture. */
+	std::string normalMapFileName_;
+	std::string normalMapTopFileName_;
+	std::string normalMapBottomFileName_;
+
 	double lateral_friction_ = 0.5;	 //!< Default: 0.5
 	double groundFriction_ = 0.5;  //!< Default: 0.5
 	double restitution_ = 0.01;	 //!< Default: 0.01
@@ -268,7 +274,10 @@ class Block : public CVisualObject, public Simulable
 		{"texture_top_size_y", {"%lf", &textureTopSizeY_}},
 		{"texture_bottom", {"%s", &textureBottomFileName_}},
 		{"texture_bottom_size_x", {"%lf", &textureBottomSizeX_}},
-		{"texture_bottom_size_y", {"%lf", &textureBottomSizeY_}}
+		{"texture_bottom_size_y", {"%lf", &textureBottomSizeY_}},
+		{"normal_map", {"%s", &normalMapFileName_}},
+		{"normal_map_top", {"%s", &normalMapTopFileName_}},
+		{"normal_map_bottom", {"%s", &normalMapBottomFileName_}}
 		//
 	};
 

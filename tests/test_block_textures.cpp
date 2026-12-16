@@ -869,6 +869,76 @@ void test_cap_textures()
 	}
 	std::cout << "Cap textures: own images and sizes on boxes, cylinders and prisms\n";
 }
+
+/** <normal_map>, <normal_map_top> and <normal_map_bottom>: assigned to the
+ * object of their texture; load errors if invalid. */
+void test_normal_maps()
+{
+	const auto sides = makeTexture({0x80, 0x80, 0x80});
+	const auto top = makeTexture({0x80, 0x20, 0x20});
+	const auto sidesNormals = makeTexture({0x80, 0x90, 0xf0});
+	const auto topNormals = makeTexture({0x90, 0x80, 0xf0});
+	const std::string box = "<geometry type=\"box\" lx=\"1\" ly=\"1\" lz=\"1\"/>";
+	const std::string xml =
+		"<mvsim_world version=\"1.0\"><block name=\"box\"><init_pose>0 0 0</init_pose><texture>" +
+		sides + "</texture><normal_map>" + sidesNormals + "</normal_map><texture_top>" + top +
+		"</texture_top><normal_map_top>" + topNormals + "</normal_map_top>" + box +
+		"</block><block name=\"plain\"><init_pose>5 0 0</init_pose><texture>" + sides +
+		"</texture>" + box + "</block></mvsim_world>";
+	mvsim::World world;
+	world.load_from_XML(xml);
+	{
+		const auto objs = texturedObjectsOf(world, "box");
+		EXPECT_TRUE(objs.size() == 2);
+		if (objs.size() == 2)
+		{
+			EXPECT_TRUE(objs[0]->normalMapHasBeenAssigned());
+			EXPECT_TRUE(objs[1]->normalMapHasBeenAssigned());
+			EXPECT_TRUE(
+				objs[0]->getNormalMapImage().ptrLine<uint8_t>(0) ==
+				world.getTextureImage(sidesNormals).ptrLine<uint8_t>(0));
+			EXPECT_TRUE(
+				objs[1]->getNormalMapImage().ptrLine<uint8_t>(0) ==
+				world.getTextureImage(topNormals).ptrLine<uint8_t>(0));
+		}
+	}
+	{
+		const auto objs = texturedObjectsOf(world, "plain");
+		EXPECT_TRUE(objs.size() == 1);
+		if (objs.size() == 1)
+		{
+			EXPECT_TRUE(!objs[0]->normalMapHasBeenAssigned());
+		}
+	}
+
+	const auto loadError = [&box](const std::string& blockTags)
+	{
+		mvsim::World w;
+		try
+		{
+			w.load_from_XML(
+				"<mvsim_world version=\"1.0\"><block name=\"bad_block\"><init_pose>0 0 "
+				"0</init_pose>" +
+				blockTags + box + "</block></mvsim_world>");
+		}
+		catch (const std::exception& e)
+		{
+			return std::string(e.what());
+		}
+		return std::string();
+	};
+	for (const auto& [tags, error] : std::vector<std::pair<std::string, std::string>>{
+			 {"<texture>" + sides + "</texture><normal_map_top>" + topNormals + "</normal_map_top>",
+			  "requires the texture"},
+			 {"<texture>" + sides + "</texture><normal_map>/nonexistent/n.png</normal_map>",
+			  "not found"}})
+	{
+		const auto msg = loadError(tags);
+		EXPECT_TRUE(msg.find(error) != std::string::npos);
+		EXPECT_TRUE(msg.find("bad_block") != std::string::npos);
+	}
+	std::cout << "Normal maps: assigned to the objects of their textures\n";
+}
 }  // namespace
 
 int main()
@@ -880,6 +950,7 @@ int main()
 		test_texture_file_changes();
 		test_texture_not_read_unless_rendered();
 		test_cap_textures();
+		test_normal_maps();
 	}
 	catch (const std::exception& e)
 	{

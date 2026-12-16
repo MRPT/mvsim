@@ -31,6 +31,7 @@
 #include <optional>
 #include <rapidxml.hpp>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "JointXMLnode.h"
@@ -397,6 +398,19 @@ Block::Ptr Block::factory(World* parent, const rapidxml::xml_node<char>* rootIn)
 			"Block '%s': <texture_top> and <texture_bottom> require a <texture>",
 			block->name_.c_str());
 	}
+	for (const auto& [normalMap, texture, tag] :
+		 {std::tuple{&block->normalMapFileName_, &block->textureFileName_, "normal_map"},
+		  std::tuple{&block->normalMapTopFileName_, &block->textureTopFileName_, "normal_map_top"},
+		  std::tuple{
+			  &block->normalMapBottomFileName_, &block->textureBottomFileName_,
+			  "normal_map_bottom"}})
+	{
+		if (!normalMap->empty() && texture->empty())
+		{
+			THROW_EXCEPTION_FMT(
+				"Block '%s': <%s> requires the texture it goes with", block->name_.c_str(), tag);
+		}
+	}
 	if (block->textureTopSizeX_ < 0 || block->textureTopSizeY_ < 0 ||
 		block->textureBottomSizeX_ < 0 || block->textureBottomSizeY_ < 0)
 	{
@@ -441,12 +455,15 @@ Block::Ptr Block::factory(World* parent, const rapidxml::xml_node<char>* rootIn)
 				block->name_.c_str(), block->geomParams_.typeStr.c_str());
 			block->textureTopFileName_.clear();
 			block->textureBottomFileName_.clear();
+			block->normalMapTopFileName_.clear();
+			block->normalMapBottomFileName_.clear();
 		}
 
 		// Fail now, not when rendered (the images are only decoded then):
 		for (const auto* file :
-			 {&block->textureFileName_, &block->textureTopFileName_,
-			  &block->textureBottomFileName_})
+			 {&block->textureFileName_, &block->textureTopFileName_, &block->textureBottomFileName_,
+			  &block->normalMapFileName_, &block->normalMapTopFileName_,
+			  &block->normalMapBottomFileName_})
 		{
 			if (file->empty())
 			{
@@ -994,7 +1011,8 @@ std::vector<mrpt::viz::CVisualObject::Ptr> Block::createTexturedVisual() const
 		return {};
 	}
 
-	const auto texturedObject = [this](const std::string& file) -> TexturedTriangles::Ptr
+	const auto texturedObject =
+		[this](const std::string& file, const std::string& normalMapFile) -> TexturedTriangles::Ptr
 	{
 		mrpt::img::CImage image;
 		try
@@ -1012,6 +1030,19 @@ std::vector<mrpt::viz::CVisualObject::Ptr> Block::createTexturedVisual() const
 		// Same options as textured planes, so they can share the GPU texture:
 		o->enableTextureLinearInterpolation(true);
 		o->assignImage(image);
+		if (!normalMapFile.empty())
+		{
+			try
+			{
+				o->assignNormalMap(world_->getTextureImage(normalMapFile));
+			}
+			catch (const std::exception& e)
+			{
+				world_->logFmt(
+					mrpt::system::LVL_ERROR, "Block '%s': drawn without its normal map '%s': %s",
+					name_.c_str(), normalMapFile.c_str(), e.what());
+			}
+		}
 		return o;
 	};
 	const auto mapping = [this](double sizeX, double sizeY)
@@ -1023,7 +1054,7 @@ std::vector<mrpt::viz::CVisualObject::Ptr> Block::createTexturedVisual() const
 		return m;
 	};
 
-	const auto o = texturedObject(textureFileName_);
+	const auto o = texturedObject(textureFileName_, normalMapFileName_);
 	if (!o)
 	{
 		return {};
@@ -1034,12 +1065,12 @@ std::vector<mrpt::viz::CVisualObject::Ptr> Block::createTexturedVisual() const
 	CapTextures caps;
 	if (!textureTopFileName_.empty())
 	{
-		caps.top = texturedObject(textureTopFileName_);
+		caps.top = texturedObject(textureTopFileName_, normalMapTopFileName_);
 		caps.topMapping = mapping(textureTopSizeX_, textureTopSizeY_);
 	}
 	if (!textureBottomFileName_.empty())
 	{
-		caps.bottom = texturedObject(textureBottomFileName_);
+		caps.bottom = texturedObject(textureBottomFileName_, normalMapBottomFileName_);
 		caps.bottomMapping = mapping(textureBottomSizeX_, textureBottomSizeY_);
 	}
 
