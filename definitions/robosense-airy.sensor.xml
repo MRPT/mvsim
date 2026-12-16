@@ -1,0 +1,48 @@
+<!--
+  RoboSense Airy: a dome LiDAR, 96 channels from the horizontal up to the
+  zenith, 360 deg around, 10 Hz, 0.4 deg azimuth steps (900 per turn).
+  Per-beam elevations of a production unit (they may differ by a few tenths
+  of a degree from the nominal table).
+  It needs the cubemap render mode: rays up to ~89 deg above the horizontal.
+-->
+<sensor class="lidar3d" name="${sensor_name|lidar1}">
+    <pose_3d> ${sensor_x|0.0}  ${sensor_y|0.0}  ${sensor_z|0.5}  ${sensor_yaw|0.0} ${sensor_pitch|0.0} ${sensor_roll|0.0}</pose_3d>
+
+    <render_mode>cubemap</render_mode>
+
+    <vert_nrays>96</vert_nrays>
+    <vertical_ray_angles>1.27 2.19 3.18 4.08 5.09 6.05 7.02 7.89 8.92 9.84 10.74 11.65 12.48 13.41 14.31 15.24 16.18 17.05 18.02 18.95 19.86 20.77 21.65 22.59 23.59 24.51 25.46 26.37 27.29 28.20 29.15 30.06 31.01 31.88 32.80 33.69 34.44 35.36 36.27 37.18 38.09 38.95 39.88 40.80 41.72 42.59 43.54 44.42 45.50 46.39 47.28 48.16 49.14 49.98 50.89 51.80 52.80 53.57 54.50 55.41 56.17 57.02 57.94 58.80 59.83 60.66 61.54 62.47 63.56 64.33 65.23 66.13 67.32 68.15 69.09 69.99 71.05 71.86 72.76 73.72 74.81 75.54 76.46 77.36 78.32 79.05 79.95 80.92 82.15 82.91 83.82 84.84 86.04 86.73 87.66 88.74</vertical_ray_angles>
+
+    <sensor_period>0.1</sensor_period>
+    <horz_nrays>900</horz_nrays>
+
+    <!-- 1.0=minimum (faster), larger values=potentially finer details captured -->
+    <horz_resolution_factor>${horz_resolution_factor|1.0}</horz_resolution_factor>
+    <vert_resolution_factor>${vert_resolution_factor|1.0}</vert_resolution_factor>
+
+    <!-- Depth ratio (0 to 1) between adjacent depth image to allow linear interpolation of ranges -->
+    <max_vert_relative_depth_to_interpolate>${max_vert_relative_depth_to_interpolate|0.3}</max_vert_relative_depth_to_interpolate>
+    <max_horz_relative_depth_to_interpolate>${max_horz_relative_depth_to_interpolate|0.1}</max_horz_relative_depth_to_interpolate>
+
+    <range_std_noise>${sensor_std_noise|0.01}</range_std_noise>
+    <!-- Realistic error model, used by mvsim-dataset-gen only (all 0: disabled) -->
+    <range_std_noise_per_meter>${sensor_range_std_noise_per_meter|0}</range_std_noise_per_meter>
+    <beam_divergence_deg>${sensor_beam_divergence_deg|0}</beam_divergence_deg>
+    <max_incidence_deg>${sensor_max_incidence_deg|0}</max_incidence_deg>
+    <mixed_pixel_probability>${sensor_mixed_pixel_probability|0}</mixed_pixel_probability>
+    <echo_separation>${sensor_echo_separation|0}</echo_separation>
+    <detection_range>${sensor_detection_range|0}</detection_range>
+    <beam_elevation_std_deg>${sensor_beam_elevation_std_deg|0}</beam_elevation_std_deg>
+    <beam_azimuth_std_deg>${sensor_beam_azimuth_std_deg|0}</beam_azimuth_std_deg>
+    <beam_range_bias_std>${sensor_beam_range_bias_std|0}</beam_range_bias_std>
+    <calibration_seed>${sensor_calibration_seed|0}</calibration_seed>
+    <min_range>${min_range|0.10}</min_range>
+    <max_range>${max_range|60.0}</max_range>
+
+    <generate_intensity>${generate_intensity|false}</generate_intensity>
+
+    <!-- Publish sensor on MVSIM ZMQ topic? (Note, this is **not** related to ROS at all) -->
+    <publish enabled="${sensor_publish|false}">
+        <publish_topic>/${PARENT_NAME}/${NAME}</publish_topic>
+    </publish>
+</sensor>

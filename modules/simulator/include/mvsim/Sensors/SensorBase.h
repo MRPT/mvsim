@@ -118,7 +118,8 @@ class SensorBase : public CVisualObject, public Simulable
 	/** Generate one sensor reading every this period [s] (Default = 0.1) */
 	double sensor_period_ = 0.1;
 
-	/** The last sensor reading timestamp. See  sensor_period_
+	/** The nominal time of the last sensor reading (it keeps the sampling phase, so it may be
+	 * up to one time step before the reading). See sensor_period_.
 	 * Atomic, since the GUI thread reads it, see next_sensor_time(). */
 	std::atomic<double> sensor_last_timestamp_ = 0;
 

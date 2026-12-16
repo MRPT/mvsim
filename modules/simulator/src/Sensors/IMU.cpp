@@ -200,7 +200,11 @@ void IMU::internal_simulate_imu(const TSimulContext& context)
 		trueW.y = susp->absoluteVelocity()[Suspension::PITCH];
 	}
 
-	const mrpt::math::TVector3D w = noiseModel_.applyGyroscope(trueW, dt);
+	// The sensor measures in its own frame, rotated on the vehicle:
+	const auto toSensor = [this](const mrpt::math::TVector3D& v)
+	{ return obs_model_.sensorPose.inverseRotateVector(v); };
+
+	const mrpt::math::TVector3D w = noiseModel_.applyGyroscope(toSensor(trueW), dt);
 
 	outObs->set(mrpt::obs::IMU_WX, w.x);
 	outObs->set(mrpt::obs::IMU_WY, w.y);
@@ -233,7 +237,8 @@ void IMU::internal_simulate_imu(const TSimulContext& context)
 		trueAccLocal.z += a[Suspension::HEAVE] + y * a[Suspension::ROLL] - x * a[Suspension::PITCH];
 	}
 
-	const mrpt::math::TVector3D linAccLocal = noiseModel_.applyAccelerometer(trueAccLocal, dt);
+	const mrpt::math::TVector3D linAccLocal =
+		noiseModel_.applyAccelerometer(toSensor(trueAccLocal), dt);
 
 	outObs->set(mrpt::obs::IMU_X_ACC, linAccLocal.x);
 	outObs->set(mrpt::obs::IMU_Y_ACC, linAccLocal.y);

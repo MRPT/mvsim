@@ -94,6 +94,14 @@ struct CameraDistortionOptions
 		uint32_t noiseSeed = 0) const;
 };
 
+/** The camera to give MRPT renderers (pinhole projection and lens
+ * distortion) for images that follow `cam` in the OpenCV / ROS camera_info
+ * convention, the center of pixel (u,v) at image coordinates (u,v): MRPT
+ * renders the center of pixel (u,v) at (u+0.5,v+0.5).
+ * \ingroup sensors_module
+ */
+mrpt::img::TCamera mrptRenderCamera(const mrpt::img::TCamera& cam);
+
 /** An "RGB" camera sensor on board a vehicle.
  * \ingroup sensors_module
  */

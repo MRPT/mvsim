@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <mrpt/img/TCamera.h>
 #include <mrpt/obs/CObservationPointCloud.h>
 #include <mrpt/obs/CObservationRotatingScan.h>
 #include <mrpt/opengl/CFBORender.h>
@@ -173,17 +174,35 @@ class Lidar3D : public SensorBase
 	 *  of the rendered RGB image pixel of its lidar return. */
 	bool generateRGB_ = false;
 
-	struct PerRayLUT
-	{
-		float u = 0, v = 0;	 //!< Pixel coords
-		float depth2range = 0;
-	};
-	struct PerHorzAngleLUT
-	{
-		std::vector<PerRayLUT> column;
-	};
+	/** How the scan is rendered: "cylinder" (default), 3 depth images of
+	 * 120 deg around the vertical axis, for vertical FOVs well inside
+	 * +-90 deg; "cubemap", the faces of a cube around the sensor that some
+	 * ray goes through, for any ray direction (e.g. dome LiDARs scanning up
+	 * to the zenith). */
+	std::string renderMode_ = "cylinder";
 
-	std::vector<PerHorzAngleLUT> lut_;
+	/** A ray sampled from one depth render */
+	struct RenderRay
+	{
+		float u = 0;  //!< Pixel coords
+		float v = 0;
+		float depth2range = 0;	//!< 0: not a valid ray
+		uint16_t ring = 0;
+	};
+	/** One depth render of the scan, and the rays sampled from it */
+	struct RenderView
+	{
+		mrpt::poses::CPose3D poseWrtSensor;	 //!< of the render camera (+Z forward)
+		std::vector<RenderRay> rays;
+	};
+	/** Built on first use from the ray angles (see renderMode_) */
+	std::vector<RenderView> renderViews_;
+	mrpt::img::TCamera renderCamModel_;	 //!< of all views
+	/** Smallest depth/range ratio of all rays, for the near clip plane */
+	double nearDepthFactor_ = 1.0;
+
+	void buildCylinderViews();
+	void buildCubemapViews();
 
 	/// Upon initialization, vertical_rays_str_ is parsed in this vector of
 	/// angles in radians.

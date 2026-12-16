@@ -218,7 +218,7 @@ void CameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 	// RGB with its camera intrinsics & clip distances
 	// ----------------------------------------------------------
 	cam.set6DOFMode(true);
-	cam.setProjectiveFromPinhole(curObs->cameraParams);
+	cam.setProjectiveFromPinhole(mrptRenderCamera(curObs->cameraParams));
 
 	// RGB camera pose:
 	//   vehicle (+) relativePoseOnVehicle (+) relativePoseIntensityWRTDepth
@@ -372,11 +372,19 @@ void CameraDistortionOptions::applyTo(mrpt::img::TCamera& cam) const
 		"<image_circle_fov_deg> is only valid with the kannala_brandt distortion model");
 }
 
+mrpt::img::TCamera mvsim::mrptRenderCamera(const mrpt::img::TCamera& cam)
+{
+	auto c = cam;
+	c.cx(cam.cx() + 0.5);
+	c.cy(cam.cy() + 0.5);
+	return c;
+}
+
 void CameraDistortionOptions::applyTo(
 	[[maybe_unused]] mrpt::opengl::CFBORender& renderer,
 	[[maybe_unused]] const mrpt::img::TCamera& cam, [[maybe_unused]] uint32_t noiseSeed) const
 {
 	// Both are applied on the GPU:
-	renderer.setLensDistortion(cam);
+	renderer.setLensDistortion(mrptRenderCamera(cam));
 	renderer.setRGBNoise(static_cast<float>(imageNoiseStd), noiseSeed);
 }

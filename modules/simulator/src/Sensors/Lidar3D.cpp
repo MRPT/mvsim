@@ -13,11 +13,13 @@
 #include <mrpt/random.h>
 #include <mrpt/version.h>
 #include <mrpt/viz/stock_objects.h>
+#include <mvsim/Sensors/CameraSensor.h>
 #include <mvsim/Sensors/Lidar3D.h>
 #include <mvsim/VehicleBase.h>
 #include <mvsim/World.h>
 #include <mvsim/WorldElements/OccupancyGridMap.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <initializer_list>
@@ -103,6 +105,7 @@ void Lidar3D::loadConfigFrom(const rapidxml::xml_node<char>* root)
 		TParamEntry("%f", &maxDepthInterpolationStepHorz_);
 	params["generate_intensity"] = TParamEntry("%bool", &generateIntensityFromRGB_);
 	params["generate_rgb"] = TParamEntry("%bool", &generateRGB_);
+	params["render_mode"] = TParamEntry("%s", &renderMode_);
 
 	params["range_std_noise_per_meter"] = TParamEntry("%lf", &errorModel_.rangeStdNoisePerMeter);
 	params["beam_divergence_deg"] = TParamEntry("%lf", &errorModel_.beamDivergenceDeg);
@@ -117,6 +120,12 @@ void Lidar3D::loadConfigFrom(const rapidxml::xml_node<char>* root)
 
 	// Parse XML params:
 	parse_xmlnode_children_as_param(*root, params, varValues_);
+
+	if (renderMode_ != "cylinder" && renderMode_ != "cubemap")
+	{
+		THROW_EXCEPTION_FMT(
+			"render_mode must be 'cylinder' or 'cubemap', not '%s'", renderMode_.c_str());
+	}
 
 	// The error model must be finite and non-negative:
 	const auto& em = errorModel_;
@@ -192,8 +201,20 @@ void Lidar3D::internalGuiUpdate(
 		auto fovLines = mrpt::viz::CSetOfLines::Create();
 		const float fovRange = 1.0f;  // unit sphere
 		const size_t N_LINES = 32;
-		const double ang_vert_min = -0.5 * mrpt::DEG2RAD(vertical_fov_);
-		const double ang_vert_max = 0.5 * mrpt::DEG2RAD(vertical_fov_);
+		double ang_vert_min = -0.5 * mrpt::DEG2RAD(vertical_fov_);
+		double ang_vert_max = 0.5 * mrpt::DEG2RAD(vertical_fov_);
+		std::vector<std::string> angles;
+		mrpt::system::tokenize(vertical_ray_angles_str_, " \t\r\n", angles);
+		if (!angles.empty())
+		{
+			ang_vert_min = M_PI;
+			ang_vert_max = -M_PI;
+			for (const auto& a : angles)
+			{
+				ang_vert_min = std::min(ang_vert_min, mrpt::DEG2RAD(std::stod(a)));
+				ang_vert_max = std::max(ang_vert_max, mrpt::DEG2RAD(std::stod(a)));
+			}
+		}
 
 		for (size_t i = 0; i < N_LINES; i++)
 		{
@@ -319,7 +340,9 @@ void Lidar3D::freeOpenGLResources()
 constexpr int DEPTH_LOG2LIN_BITS = 20;
 using depth_log2lin_t = mrpt::opengl::OpenGLDepth2LinearLUTs<DEPTH_LOG2LIN_BITS>;
 
-static float safeInterpolateRangeImage(
+namespace
+{
+float safeInterpolateRangeImage(
 	const mrpt::math::CMatrixFloat& depthImage, const float maxDepthInterpolationStepVert,
 	const float maxDepthInterpolationStepHorz, const int NCOLS, const int NROWS, float v, float u,
 	const depth_log2lin_t::lut_t& depth_log2lin_lut)
@@ -343,11 +366,18 @@ static float safeInterpolateRangeImage(
 
 	// map d in [-1.0f,+1.0f] ==> real depth values:
 
+	// The last entry is the background (no return): only raw depth 1 maps to it, and the other
+	// depths are rounded to the closest one of the rest.
 	const auto toIdx = [](float raw_d) -> depth_log2lin_t::lut_t::size_type
 	{
-		return static_cast<depth_log2lin_t::lut_t::size_type>(std::clamp(
-			(raw_d + 1.0f) * (depth_log2lin_t::NUM_ENTRIES - 1) / 2.0f, 0.0f,
-			static_cast<float>(depth_log2lin_t::NUM_ENTRIES - 1)));
+		constexpr auto lastIdx = depth_log2lin_t::NUM_ENTRIES - 1;
+		if (raw_d >= 1.0f)
+		{
+			return lastIdx;
+		}
+		return static_cast<depth_log2lin_t::lut_t::size_type>(std::lround(std::clamp(
+			(raw_d + 1.0f) * static_cast<float>(lastIdx) / 2.0f, 0.0f,
+			static_cast<float>(lastIdx - 1))));
 	};
 	const float d00 = depth_log2lin_lut[toIdx(raw_d00)];
 	const float d01 = depth_log2lin_lut[toIdx(raw_d01)];
@@ -393,6 +423,263 @@ static float safeInterpolateRangeImage(
 
 	// too many changes in depth, do not interpolate:
 	return d00;
+}
+}  // namespace
+
+void Lidar3D::buildCylinderViews()
+{
+	using namespace mrpt;  // _deg
+
+	// The depth images grow with tan(elevation): far from the zenith only. Checked here, not when
+	// loading, since worlds loaded only for offline ray tracing never render.
+	const double maxElevation =
+		std::max(std::abs(vertical_ray_angles_.front()), std::abs(vertical_ray_angles_.back()));
+	if (maxElevation >= mrpt::DEG2RAD(85.0))
+	{
+		THROW_EXCEPTION_FMT(
+			"Lidar3D '%s': rays up to %.1f deg above or below the horizontal need "
+			"<render_mode>cubemap</render_mode>.",
+			name_.c_str(), mrpt::RAD2DEG(maxElevation));
+	}
+	if (maxElevation > mrpt::DEG2RAD(75.0))
+	{
+		world_->logFmt(
+			mrpt::system::LVL_WARN,
+			"Lidar3D '%s': rays up to %.1f deg above or below the horizontal make very tall "
+			"depth images in the 'cylinder' render mode; 'cubemap' renders them faster.",
+			name_.c_str(), mrpt::RAD2DEG(maxElevation));
+	}
+
+	constexpr double camModel_hFOV = 120.01_deg;
+
+	// This FBO is for camModel_hFOV only:
+	// Minimum horz resolution=360deg /120 deg
+	const int FBO_NCOLS =
+		mrpt::round(horzResolutionFactor_ * horzNumRays_ / (2 * M_PI / camModel_hFOV));
+
+	mrpt::img::TCamera camModel;
+	camModel.ncols = FBO_NCOLS;
+	// Pixel centers at integer coordinates (mrptRenderCamera()): the first and last columns are
+	// the rays at -/+ camModel_hFOV/2.
+	camModel.cx((camModel.ncols - 1) / 2.0);
+	camModel.fx(camModel.cx() / tan(camModel_hFOV * 0.5));	// tan(FOV/2)=cx/fx
+
+	// worst vFOV case: at each sub-scan render corner:
+	// (derivation in hand notes... to be passed to a paper)
+	// Rows above and below the optical axis, none on a side without rays (e.g. all of them below
+	// the horizontal):
+	using mrpt::square;
+	const double vertFOVMax = std::max(0.0, vertical_ray_angles_.back());
+	const double vertFOVMin = std::max(0.0, -vertical_ray_angles_.front());
+
+	const int FBO_NROWS_UP = static_cast<int>(
+		vertResolutionFactor_ * tan(vertFOVMax) *
+		sqrt(square(camModel.fx()) + square(camModel.cx())));
+	const int FBO_NROWS_DOWN = static_cast<int>(
+		vertResolutionFactor_ * tan(vertFOVMin) *
+		sqrt(square(camModel.fx()) + square(camModel.cx())));
+
+	const int FBO_NROWS = FBO_NROWS_DOWN + FBO_NROWS_UP + 2;
+	camModel.nrows = FBO_NROWS;
+	camModel.cy(FBO_NROWS_UP + 1);
+	camModel.fy(camModel.fx());
+
+	const auto fixedAxisConventionRot =
+		mrpt::poses::CPose3D(0, 0, 0, -90.0_deg, 0.0_deg, -90.0_deg);
+
+	// ----------------------------------------------------------
+	// Decompose the horizontal lidar FOV into "n" depth images,
+	// of camModel_hFOV each.
+	// ----------------------------------------------------------
+	constexpr bool scanIsCW = false;
+	constexpr double aperture = 2 * M_PI;
+
+	const double firstAngle = -aperture * 0.5;
+
+	const unsigned int numRenders = std::ceil((aperture / camModel_hFOV) - 1e-3);
+	const auto numHorzRaysPerRender =
+		mrpt::round(horzNumRays_ * std::min<double>(1.0, (camModel_hFOV / aperture)));
+
+	ASSERT_(numHorzRaysPerRender > 0);
+
+	const size_t nRows = vertical_ray_angles_.size();
+
+	// Precomputed LUT of bearings to pixel coordinates:
+	//                         cx - u
+	//  tan(horzBearing) = --------------
+	//                          fx
+	//
+	//                             cy - v
+	//  tan(vertBearing) = -------------------------
+	//                      fy / cos(horzBearing)
+	//
+	std::vector<std::vector<RenderRay>> lut(numHorzRaysPerRender);
+	for (int i = 0; i < numHorzRaysPerRender; i++)
+	{
+		lut[i].resize(nRows);
+
+		const double horzAng =
+			(scanIsCW ? -1 : 1) *
+			(camModel_hFOV * 0.5 - i * camModel_hFOV / (numHorzRaysPerRender - 1));
+
+		const double cosHorzAng = std::cos(horzAng);
+
+		const auto pixel_u = mrpt::saturate_val<float>(
+			camModel.cx() - camModel.fx() * std::tan(horzAng), 0, camModel.ncols - 1);
+
+		for (size_t j = 0; j < nRows; j++)
+		{
+			auto& entry = lut[i][j];
+			entry.ring = static_cast<uint16_t>(j);
+
+			const double vertAng = vertical_ray_angles_.at(j);
+			const double cosVertAng = std::cos(vertAng);
+
+			const auto pixel_v = camModel.cy() - camModel.fy() * std::tan(vertAng) / cosHorzAng;
+
+			// out of the simulated camera (should not happen?)
+			if (pixel_v < 0 || pixel_v >= static_cast<int>(camModel.nrows))
+			{
+				continue;
+			}
+
+			entry.u = pixel_u;
+			entry.v = pixel_v;
+			entry.depth2range = 1.0f / (cosHorzAng * cosVertAng);
+		}
+	}
+
+	renderViews_.clear();
+	for (size_t renderIdx = 0; renderIdx < numRenders; renderIdx++)
+	{
+		const double thisRenderMidAngle =
+			firstAngle + (camModel_hFOV / 2.0 + camModel_hFOV * static_cast<double>(renderIdx)) *
+							 (scanIsCW ? 1 : -1);
+
+		RenderView view;
+		view.poseWrtSensor = mrpt::poses::CPose3D::FromYawPitchRoll(thisRenderMidAngle, 0.0, 0.0) +
+							 fixedAxisConventionRot;
+
+		for (int i = 0; i < numHorzRaysPerRender; i++)
+		{
+			const int iAbs = i + numHorzRaysPerRender * renderIdx;
+			if (iAbs >= horzNumRays_)
+			{
+				continue;  // we don't need this image part
+			}
+			view.rays.insert(view.rays.end(), lut[i].begin(), lut[i].end());
+		}
+		renderViews_.push_back(std::move(view));
+	}
+
+	renderCamModel_ = camModel;
+	nearDepthFactor_ = std::cos(camModel_hFOV * 0.5) * std::cos(std::max(vertFOVMax, vertFOVMin));
+}
+
+void Lidar3D::buildCubemapViews()
+{
+	using namespace mrpt;  // _deg
+
+	// Square renders a bit wider than 90 deg, so rays along the cube edges
+	// fall inside the image of the face they are sampled from:
+	constexpr double faceFOV = 92.0_deg;
+	const double tanHalf = std::tan(0.5 * faceFOV);
+
+	// Pixels enough, at the face center (pixels only get finer towards its
+	// edges), for the horizontal ray spacing at the horizon and for the
+	// closest rings:
+	double minRingStep = M_PI;
+	for (size_t j = 1; j < vertical_ray_angles_.size(); j++)
+	{
+		minRingStep = std::min(minRingStep, vertical_ray_angles_[j] - vertical_ray_angles_[j - 1]);
+	}
+	ASSERTMSG_(minRingStep > 0, "Lidar3D: the vertical ray angles must be different");
+	const double pixelsPerRad = std::max(
+		horzResolutionFactor_ * horzNumRays_ / (2 * M_PI), vertResolutionFactor_ / minRingStep);
+	const double faceSize = 2 * std::ceil(pixelsPerRad * tanHalf);
+	// Checked here, not when loading, as the cylinder mode limits (see buildCylinderViews()):
+	constexpr int maxFaceSize = 8192;
+	ASSERTMSG_(
+		faceSize <= maxFaceSize,
+		mrpt::format(
+			"Lidar3D '%s': cubemap faces of %.0f pixels, more than %d: fewer horizontal rays, "
+			"rings further apart or lower resolution factors, please.",
+			name_.c_str(), faceSize, maxFaceSize));
+	const int N = static_cast<int>(faceSize);
+
+	mrpt::img::TCamera camModel;
+	camModel.ncols = N;
+	camModel.nrows = N;
+	// Pixel centers at integer coordinates (mrptRenderCamera()), image centered on the axis:
+	camModel.cx(0.5 * (N - 1));
+	camModel.cy(0.5 * (N - 1));
+	camModel.fx(camModel.cx() / tanHalf);
+	camModel.fy(camModel.fx());
+
+	const auto fixedAxisConventionRot =
+		mrpt::poses::CPose3D(0, 0, 0, -90.0_deg, 0.0_deg, -90.0_deg);
+
+	// Front, left, back, right, up and down faces (yaw, pitch):
+	const std::array<std::array<double, 2>, 6> faceAngles = {
+		{{0.0, 0.0},
+		 {90.0_deg, 0.0},
+		 {180.0_deg, 0.0},
+		 {-90.0_deg, 0.0},
+		 {0.0, -90.0_deg},
+		 {0.0, 90.0_deg}}};
+	std::vector<RenderView> faces(faceAngles.size());
+	for (size_t f = 0; f < faces.size(); f++)
+	{
+		faces[f].poseWrtSensor =
+			mrpt::poses::CPose3D::FromYawPitchRoll(faceAngles[f][0], faceAngles[f][1], 0.0) +
+			fixedAxisConventionRot;
+	}
+
+	nearDepthFactor_ = 1.0;
+	// Rays go to the faces in the column order of the cylinder mode (from 180
+	// deg, clockwise), but the scan comes out face after face: front, left,
+	// back, right, up and down.
+	for (int i = 0; i < horzNumRays_; i++)
+	{
+		const double az = M_PI - 2 * M_PI * i / horzNumRays_;
+		for (size_t j = 0; j < vertical_ray_angles_.size(); j++)
+		{
+			const double el = vertical_ray_angles_[j];
+			const mrpt::math::TVector3D dir(
+				std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), std::sin(el));
+
+			// The ray in the camera frame of the face it is most aligned with:
+			size_t best = 0;
+			mrpt::math::TVector3D bestDir(0, 0, -1);
+			for (size_t f = 0; f < faces.size(); f++)
+			{
+				const auto d = faces[f].poseWrtSensor.inverseRotateVector(dir);
+				if (d.z > bestDir.z)
+				{
+					best = f;
+					bestDir = d;
+				}
+			}
+
+			RenderRay ray;
+			ray.u = static_cast<float>(camModel.cx() + camModel.fx() * bestDir.x / bestDir.z);
+			ray.v = static_cast<float>(camModel.cy() + camModel.fy() * bestDir.y / bestDir.z);
+			ray.depth2range = static_cast<float>(1.0 / bestDir.z);
+			ray.ring = static_cast<uint16_t>(j);
+			faces[best].rays.push_back(ray);
+			nearDepthFactor_ = std::min(nearDepthFactor_, bestDir.z);
+		}
+	}
+
+	renderViews_.clear();
+	for (auto& face : faces)
+	{
+		if (!face.rays.empty())
+		{
+			renderViews_.push_back(std::move(face));
+		}
+	}
+	renderCamModel_ = camModel;
 }
 
 void Lidar3D::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
@@ -460,19 +747,6 @@ void Lidar3D::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 	ASSERT_(!generateRGB_ || (curPts_R && curPts_G && curPts_B));
 	const bool needsRgbRender = generateIntensityFromRGB_ || generateRGB_;
 
-	// Create FBO on first use, now that we are here at the GUI / OpenGL thread.
-	constexpr double camModel_hFOV = 120.01_deg;
-
-	// This FBO is for camModel_hFOV only:
-	// Minimum horz resolution=360deg /120 deg
-	const int FBO_NCOLS =
-		mrpt::round(horzResolutionFactor_ * horzNumRays_ / (2 * M_PI / camModel_hFOV));
-
-	mrpt::img::TCamera camModel;
-	camModel.ncols = FBO_NCOLS;
-	camModel.cx(camModel.ncols / 2.0);
-	camModel.fx(camModel.cx() / tan(camModel_hFOV * 0.5));	// tan(FOV/2)=cx/fx
-
 	// Build list of vertical angles, in increasing order (first negative, below
 	// horizontal plane, final ones positive, above it):
 	if (vertical_ray_angles_.empty())
@@ -511,24 +785,26 @@ void Lidar3D::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 		}
 	}
 
-	// worst vFOV case: at each sub-scan render corner:
-	// (derivation in hand notes... to be passed to a paper)
-	using mrpt::square;
-	const double vertFOVMax = vertical_ray_angles_.back();
-	const double vertFOVMin = std::abs(vertical_ray_angles_.front());
+	ASSERT_GT_(horzNumRays_, 1);
+	ASSERT_GT_(vertNumRays_, 1);
 
-	const int FBO_NROWS_UP = static_cast<int>(
-		vertResolutionFactor_ * tan(vertFOVMax) *
-		sqrt(square(camModel.fx()) + square(camModel.cx())));
-	const int FBO_NROWS_DOWN = static_cast<int>(
-		vertResolutionFactor_ * tan(vertFOVMin) *
-		sqrt(square(camModel.fx()) + square(camModel.cx())));
+	// The depth renders, and the rays sampled from each one:
+	if (renderViews_.empty())
+	{
+		if (renderMode_ == "cubemap")
+		{
+			buildCubemapViews();
+		}
+		else
+		{
+			buildCylinderViews();
+		}
+	}
+	const auto& camModel = renderCamModel_;
+	const int FBO_NCOLS = static_cast<int>(camModel.ncols);
+	const int FBO_NROWS = static_cast<int>(camModel.nrows);
 
-	const int FBO_NROWS = FBO_NROWS_DOWN + FBO_NROWS_UP + 1;
-	camModel.nrows = FBO_NROWS;
-	camModel.cy(FBO_NROWS_UP + 1);
-	camModel.fy(camModel.fx());
-
+	// Create FBO on first use, now that we are here at the GUI / OpenGL thread.
 	if (!fbo_renderer_depth_)
 	{
 		mrpt::opengl::CFBORender::Parameters p;
@@ -543,13 +819,7 @@ void Lidar3D::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 		fbo_renderer_depth_ = std::make_shared<mrpt::opengl::CFBORender>(p);
 	}
 
-	const size_t nCols = horzNumRays_;
-	const size_t nRows = vertNumRays_;
-
-	mrpt::math::CMatrixDouble rangeImage(nRows, nCols);
-	rangeImage.setZero();  // 0=invalid (no lidar return)
-
-	curPts.reserve(nRows * nCols);
+	curPts.reserve(static_cast<size_t>(vertNumRays_) * static_cast<size_t>(horzNumRays_));
 
 	auto viewport = world3DScene.getViewport();
 
@@ -558,99 +828,25 @@ void Lidar3D::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 	viewport->enableShadowCasting(false);
 
 	if (!fbo_renderer_depth_->hasCameraOverride())
+	{
 		fbo_renderer_depth_->setCamera(mrpt::viz::CCamera());
+	}
 	auto& cam = fbo_renderer_depth_->getCameraOverride();
 
-	const auto fixedAxisConventionRot =
-		mrpt::poses::CPose3D(0, 0, 0, -90.0_deg, 0.0_deg, -90.0_deg);
-
 	const auto vehiclePose = mrpt::poses::CPose3D(vehicle_.getChassisPose());
-
-	// ----------------------------------------------------------
-	// Decompose the horizontal lidar FOV into "n" depth images,
-	// of camModel_hFOV each.
-	// ----------------------------------------------------------
-	ASSERT_GT_(horzNumRays_, 1);
-	ASSERT_GT_(vertNumRays_, 1);
-
-	constexpr bool scanIsCW = false;
-	constexpr double aperture = 2 * M_PI;
-
-	const double firstAngle = -aperture * 0.5;
-
-	const unsigned int numRenders = std::ceil((aperture / camModel_hFOV) - 1e-3);
-	const auto numHorzRaysPerRender =
-		mrpt::round(horzNumRays_ * std::min<double>(1.0, (camModel_hFOV / aperture)));
-
-	ASSERT_(numHorzRaysPerRender > 0);
-
-	// Precomputed LUT of bearings to pixel coordinates:
-	//                         cx - u
-	//  tan(horzBearing) = --------------
-	//                          fx
-	//
-	//                             cy - v
-	//  tan(vertBearing) = -------------------------
-	//                      fy / cos(horzBearing)
-	//
-	if (lut_.empty())
-	{
-		lut_.resize(numHorzRaysPerRender);
-
-		for (int i = 0; i < numHorzRaysPerRender; i++)
-		{
-			lut_[i].column.resize(nRows);
-
-			const double horzAng =
-				(scanIsCW ? -1 : 1) *
-				(camModel_hFOV * 0.5 - i * camModel_hFOV / (numHorzRaysPerRender - 1));
-
-			const double cosHorzAng = std::cos(horzAng);
-
-			const auto pixel_u = mrpt::saturate_val<float>(
-				camModel.cx() - camModel.fx() * std::tan(horzAng), 0, camModel.ncols - 1);
-
-			for (size_t j = 0; j < nRows; j++)
-			{
-				auto& entry = lut_[i].column[j];
-
-				const double vertAng = vertical_ray_angles_.at(j);
-				const double cosVertAng = std::cos(vertAng);
-
-				const auto pixel_v = camModel.cy() - camModel.fy() * std::tan(vertAng) / cosHorzAng;
-
-				// out of the simulated camera (should not happen?)
-				if (pixel_v < 0 || pixel_v >= static_cast<int>(camModel.nrows))
-				{
-					continue;
-				}
-
-				entry.u = pixel_u;
-				entry.v = pixel_v;
-				entry.depth2range = 1.0f / (cosHorzAng * cosVertAng);
-			}
-		}
-	}
-	else
-	{
-		// check:
-		ASSERT_EQUAL_(lut_.size(), static_cast<size_t>(numHorzRaysPerRender));
-		ASSERT_EQUAL_(lut_.at(0).column.size(), nRows);
-	}
 
 	// ----------------------------------------------------------
 	// "DEPTH camera" to generate lidar readings:
 	// ----------------------------------------------------------
 	cam.set6DOFMode(true);
-	cam.setProjectiveFromPinhole(camModel);
+	// Pixel (u,v) of the depth image is the ray at (u,v) of camModel:
+	cam.setProjectiveFromPinhole(mrptRenderCamera(camModel));
 
 	// The OpenGL near clip must be small enough so that no valid lidar
-	// return (range >= minRange_) is clipped.  A ray at the worst-case
-	// oblique angles (edge of horizontal sub-render and maximum vertical
-	// angle) produces depth = range * cos(h) * cos(v), so:
-	const double worstCaseNearDepth = static_cast<double>(minRange_) *
-									  std::cos(camModel_hFOV * 0.5) *
-									  std::cos(std::max(vertFOVMax, vertFOVMin));
+	// return (range >= minRange_) is clipped: the most oblique ray in its
+	// render has depth = range * nearDepthFactor_. But not below 1 cm, since a smaller near clip
+	// makes all ranges coarser: closer returns are lost, whatever minRange_ (documented).
+	const double worstCaseNearDepth = static_cast<double>(minRange_) * nearDepthFactor_;
 
 	const float actualNearClip = static_cast<float>(std::max(0.01, worstCaseNearDepth));
 
@@ -681,23 +877,15 @@ void Lidar3D::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 	auto& depth_log2lin = depth_log2lin_t::Instance();
 	const auto& depth_log2lin_lut = depth_log2lin.lut_from_zn_zf(actualNearClip, maxRange_);
 
-	for (size_t renderIdx = 0; renderIdx < numRenders; renderIdx++)
+	for (const auto& view : renderViews_)
 	{
-		const double thisRenderMidAngle =
-			firstAngle + (camModel_hFOV / 2.0 + camModel_hFOV * static_cast<double>(renderIdx)) *
-							 (scanIsCW ? 1 : -1);
-
-		const auto thisDepthSensorPoseWrtSensor =
-			mrpt::poses::CPose3D::FromYawPitchRoll(thisRenderMidAngle, 0.0, 0.0) +
-			fixedAxisConventionRot;
+		const auto& thisDepthSensorPoseWrtSensor = view.poseWrtSensor;
 
 		const auto thisDepthSensorPoseOnVeh = curObs->sensorPose + thisDepthSensorPoseWrtSensor;
 
 		const auto thisDepthSensorPose = vehiclePose + thisDepthSensorPoseOnVeh;
 
 		// Camera pose: vehicle + relativePoseOnVehicle:
-		// Note: relativePoseOnVehicle should be (y,p,r)=(90deg,0,90deg)
-		// to make the camera to look forward:
 		cam.setPose(world()->applyWorldRenderOffset(thisDepthSensorPose));
 
 		auto tleRender =
@@ -737,7 +925,7 @@ void Lidar3D::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 		auto tleStore =
 			mrpt::system::CTimeLoggerEntry(world_->getTimeLogger(), "sensor.3Dlidar.storeObs");
 
-		// Convert depth into range and store into polar range images.
+		// Convert depth into range and store the points.
 		// The loop is instantiated for each combination of optional channels,
 		// so depth-only lidars do no per-point work for them.
 		const auto storeRays = [&](auto withIntensity, auto withRGB)
@@ -745,112 +933,95 @@ void Lidar3D::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 			constexpr bool kIntensity = decltype(withIntensity)::value;
 			constexpr bool kRGB = decltype(withRGB)::value;
 
-			for (int i = 0; i < numHorzRaysPerRender; i++)
+			for (const auto& e : view.rays)
 			{
-				const int iAbs = i + numHorzRaysPerRender * renderIdx;
-				if (iAbs >= rangeImage.cols())
+				const auto u = e.u;
+				const auto v = e.v;
+
+				ASSERTDEB_LT_(u, depthImage.cols());
+				ASSERTDEB_LT_(v, depthImage.rows());
+
+				// Depth:
+				float d = safeInterpolateRangeImage(
+					depthImage, maxDepthInterpolationStepVert_, maxDepthInterpolationStepHorz_,
+					FBO_NCOLS, FBO_NROWS, v, u, depth_log2lin_lut);
+
+				// Add noise (d==0: invalid range):
+				if (d != 0 && rangeStdNoise_ > 0)
 				{
-					continue;  // we don't need this image part
+					const float dNoisy =
+						d + static_cast<float>(rangeStdNoise_) * noiseSeq[noiseIdx++];
+					if (noiseIdx >= noiseLen)
+					{
+						noiseIdx = 0;
+					}
+
+					if (dNoisy < 0 || dNoisy > maxRange_)
+					{
+						continue;
+					}
+
+					d = dNoisy;
 				}
 
-				for (unsigned int j = 0; j < nRows; j++)
+				// un-project: depth -> range:
+				const float range = d * e.depth2range;
+
+				if (range <= minRange_ || range >= maxRange_)
 				{
-					// LUT entry:
-					const auto& e = lut_.at(i).column.at(j);
-					const auto u = e.u;
-					const auto v = e.v;
+					continue;  // invalid or out of sensor range
+				}
 
-					ASSERTDEB_LT_(u, depthImage.cols());
-					ASSERTDEB_LT_(v, depthImage.rows());
+				// add points:
+				const mrpt::math::TPoint3D pt_wrt_cam = {
+					d * (u - camModel.cx()) / camModel.fx(),
+					d * (v - camModel.cy()) / camModel.fy(), d};
+				const auto pt = thisDepthSensorPoseWrtSensor.composePoint(pt_wrt_cam);
+				curPts.insertPointFast(
+					static_cast<float>(pt.x), static_cast<float>(pt.y), static_cast<float>(pt.z));
 
-					// Depth:
-					float d = safeInterpolateRangeImage(
-						depthImage, maxDepthInterpolationStepVert_, maxDepthInterpolationStepHorz_,
-						FBO_NCOLS, FBO_NROWS, v, u, depth_log2lin_lut);
+				// Add "ring" field:
+				curPts_Rs->push_back(e.ring);
 
-					// Add noise (d==0: invalid range):
-					if (d != 0 && rangeStdNoise_ > 0)
+				// Add "timestamp" field: all to zero since we are simulating an ideal
+				// "flash" lidar:
+				curPts_Ts->push_back(0.0f);
+
+				if constexpr (kIntensity || kRGB)
+				{
+					// Nearest pixel of the rendered RGB image (no blending across
+					// depth edges):
+					const int pu = std::clamp(
+						static_cast<int>(std::round(u)), 0,
+						static_cast<int>(convergenceRgbImage.getWidth()) - 1);
+					const int pv = std::clamp(
+						static_cast<int>(std::round(v)), 0,
+						static_cast<int>(convergenceRgbImage.getHeight()) - 1);
+					const auto* px = convergenceRgbImage.ptr<uint8_t>(pu, pv, 0);
+
+					if constexpr (kIntensity)
 					{
-						const float dNoisy =
-							d + static_cast<float>(rangeStdNoise_) * noiseSeq[noiseIdx++];
-						if (noiseIdx >= noiseLen)
-						{
-							noiseIdx = 0;
-						}
-
-						if (dNoisy < 0 || dNoisy > maxRange_)
-						{
-							continue;
-						}
-
-						d = dNoisy;
-					}
-
-					// un-project: depth -> range:
-					const float range = d * e.depth2range;
-
-					if (range <= minRange_ || range >= maxRange_)
-					{
-						continue;  // invalid or out of sensor range
-					}
-
-					ASSERTDEB_LT_(j, rangeImage.rows());
-					ASSERTDEB_LT_(iAbs, rangeImage.cols());
-
-					rangeImage(j, iAbs) = range;
-
-					// add points:
-					const mrpt::math::TPoint3D pt_wrt_cam = {
-						d * (u - camModel.cx()) / camModel.fx(),
-						d * (v - camModel.cy()) / camModel.fy(), d};
-					const auto pt = thisDepthSensorPoseWrtSensor.composePoint(pt_wrt_cam);
-					curPts.insertPointFast(
-						static_cast<float>(pt.x), static_cast<float>(pt.y),
-						static_cast<float>(pt.z));
-
-					// Add "ring" field:
-					curPts_Rs->push_back(static_cast<uint16_t>(j));
-
-					// Add "timestamp" field: all to zero since we are simulating an ideal
-					// "flash" lidar:
-					curPts_Ts->push_back(0.0f);
-
-					if constexpr (kIntensity || kRGB)
-					{
-						// Nearest pixel of the rendered RGB image (no blending across
-						// depth edges):
-						const int pu = std::clamp(
-							static_cast<int>(std::round(u)), 0,
-							static_cast<int>(convergenceRgbImage.getWidth()) - 1);
-						const int pv = std::clamp(
-							static_cast<int>(std::round(v)), 0,
-							static_cast<int>(convergenceRgbImage.getHeight()) - 1);
-						const auto* px = convergenceRgbImage.ptr<uint8_t>(pu, pv, 0);
-
-						if constexpr (kIntensity)
-						{
-							// ITU-R BT.601 luminance (RGB channel order):
-							curPts_Is->push_back(
-								(0.299f * static_cast<float>(px[0]) +
-								 0.587f * static_cast<float>(px[1]) +
-								 0.114f * static_cast<float>(px[2])) /
-								255.0f);
-						}
-						else
-						{
-							curPts_Is->push_back(1.0f);
-						}
-						if constexpr (kRGB)
-						{
-							curPts_R->push_back(px[0]);
-							curPts_G->push_back(px[1]);
-							curPts_B->push_back(px[2]);
-						}
+						// ITU-R BT.601 luminance (RGB channel order):
+						curPts_Is->push_back(
+							(0.299f * static_cast<float>(px[0]) +
+							 0.587f * static_cast<float>(px[1]) +
+							 0.114f * static_cast<float>(px[2])) /
+							255.0f);
 					}
 					else
 					{
 						curPts_Is->push_back(1.0f);
 					}
+					if constexpr (kRGB)
+					{
+						curPts_R->push_back(px[0]);
+						curPts_G->push_back(px[1]);
+						curPts_B->push_back(px[2]);
+					}
+				}
+				else
+				{
+					curPts_Is->push_back(1.0f);
 				}
 			}
 		};

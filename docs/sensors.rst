@@ -220,6 +220,60 @@ render depth only. The color is taken without shadows. The offline ray tracer
 |
 
 
+RoboSense Airy (dome)
+##########################
+
+A dome LiDAR: 96 channels from the horizontal (1.3 deg) up to the zenith
+(88.7 deg), 360 deg around in 900 steps, 10 Hz, with the per-beam elevations of
+a production unit. Its rays reach the zenith, so it uses ``<render_mode>cubemap</render_mode>``
+(see below).
+
+.. dropdown:: To use in your robot, copy and paste this inside a ``<vehicle>`` or ``<vehicle:class>`` tag.
+   :open:
+
+   .. code-block:: xml
+
+		<include file="$(ros2 pkg prefix mvsim)/share/mvsim/definitions/robosense-airy.sensor.xml"
+		  sensor_x="0.0" sensor_z="0.55"
+		  sensor_name="lidar1"
+		/>
+
+.. dropdown:: All parameters available in robosense-airy.sensor.xml
+
+   File: `mvsim_tutorial/definitions/robosense-airy.sensor.xml <https://github.com/MRPT/mvsim/blob/develop/definitions/robosense-airy.sensor.xml>`_
+
+   .. literalinclude:: ../definitions/robosense-airy.sensor.xml
+      :language: xml
+
+|
+
+**Render modes of 3D LiDARs:** ``<render_mode>`` selects how the scan is
+rendered with OpenGL. ``cylinder`` (default): three depth images of 120 deg
+around the vertical axis; their height grows with the tangent of the largest
+elevation, so rays 85 deg or more above or below the horizontal are refused (and
+beyond 75 deg a warning suggests the cubemap).
+``cubemap``: one square depth image per face of a cube around the sensor (only
+the faces some ray goes through, e.g. 5 for a dome), for any ray direction;
+each face is sized so that its pixels, at its center, are at most as wide as
+the azimuth step at the horizon and the closest rings (``horz_resolution_factor``
+and ``vert_resolution_factor`` scale it), and they only get finer towards its
+edges. Faces are limited to 8192 pixels: e.g. rings 0.01 deg apart are refused.
+In this mode the points of a scan come grouped by cube face (front, left,
+back, right, up, down), not in azimuth order: use their ``ring`` field and
+azimuth to organize them.
+
+These render limits are checked at the first scan, not when loading the world,
+since ``mvsim-dataset-gen`` (exact ray tracing, no rendering) accepts any ray
+angles; the simulator then logs the error and closes.
+Whatever ``min_range``, the renders do not see surfaces closer than 1 cm to
+their image plane (a closer near clip plane would make all ranges coarser), so
+the shortest possible return is 1 cm along the axis of a render, and for its
+most oblique rays up to 1.8 cm (cubemap) or 2 cm / cos(largest elevation)
+(cylinder: 2 cm for horizontal rays, 8 cm at 75 deg, 23 cm close to 85 deg).
+
+|
+
+
 Velodyne VLP-16
 ##########################
 
@@ -347,6 +401,11 @@ An inertial sensor that measures (in the current version of MVSim):
 - 3D linear proper acceleration.
 - 3D angular velocity.
 - (Optionally) 3D orientation as a quaternion.
+
+They are given in the frame of the sensor, as mounted with its ``pose_3d``: an IMU rolled 180
+deg reads gravity along its -Z axis. The acceleration is that of the vehicle origin, plus the
+lever arm terms of the suspension's roll and pitch, if any (no centripetal or tangential terms
+of the yaw rate at the sensor position).
 
 .. dropdown:: To use in your robot, copy and paste this inside a ``<vehicle>`` or ``<vehicle:class>`` tag.
    :open:

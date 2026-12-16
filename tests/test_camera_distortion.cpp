@@ -42,7 +42,7 @@ std::string worldXml(const std::string& distortion)
     <color>#808080</color>
   </element>
   <block name="mark">
-    <static>true</static> <zmin>0</zmin> <zmax>0.05</zmax>
+    <static>true</static> <zmin>0</zmin> <zmax>0.002</zmax>
     <color>#ff0000</color>
     <shape><pt>-0.08 -0.08</pt><pt>0.08 -0.08</pt><pt>0.08 0.08</pt><pt>-0.08 0.08</pt></shape>
     <init_pose>2.4 -1.0 0</init_pose>
@@ -207,7 +207,7 @@ int main()
 
 		// Top face center of the mark, in the camera frame (+X right = -y
 		// world, +Y down = -x world, +Z = down):
-		const mrpt::math::TPoint3D ptCam(1.0, 0.6, 2.0 - 0.05);
+		const mrpt::math::TPoint3D ptCam(1.0, 0.6, 2.0 - 0.002);
 		mrpt::img::TPixelCoordf expected;
 		mrpt::img::camera_geometry::projectPoint_with_distortion(
 			ptCam, obs->cameraParams, expected);
@@ -223,8 +223,9 @@ int main()
 			std::cout << "Red mark at (" << c->x << "," << c->y << "), expected (" << expected.x
 					  << "," << expected.y << "), without distortion (" << expectedNoDist.x << ","
 					  << expectedNoDist.y << ")\n";
-			EXPECT_NEAR(c->x, expected.x, 1.0);
-			EXPECT_NEAR(c->y, expected.y, 1.0);
+			// Within half a pixel: the image follows the camera_info pixel convention
+			EXPECT_NEAR(c->x, expected.x, 0.5);
+			EXPECT_NEAR(c->y, expected.y, 0.5);
 			// The test is only meaningful if distortion moves it clearly:
 			EXPECT_GT(
 				std::hypot(expected.x - expectedNoDist.x, expected.y - expectedNoDist.y), 3.0);
