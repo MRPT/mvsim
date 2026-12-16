@@ -2,6 +2,16 @@
 Changelog for package mvsim
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Lidar3D: cubemap render mode for dome LiDARs (`<render_mode>cubemap</render_mode>`), and a RoboSense Airy sensor definition (`#212 <https://github.com/MRPT/mvsim/issues/212>`_)
+* Blocks: optional normal maps for their textures (`#213 <https://github.com/MRPT/mvsim/issues/213>`_)
+* mvsim-dataset-gen: `--noise-key-file`, a secret key for every noise stream (requires MRPT >= 3.8.2) (`#210 <https://github.com/MRPT/mvsim/issues/210>`_)
+* Python packages (mvsim_comms, mvsim_msgs): installed with plain CMake into a directory in the ROS 2 PYTHONPATH, without setup.py, pip or PyPI downloads (`#211 <https://github.com/MRPT/mvsim/issues/211>`_)
+* Fix: camera, RGB-D and 3D LiDAR renders were half a pixel off their camera_info pixel convention (`#212 <https://github.com/MRPT/mvsim/issues/212>`_)
+* Fix: the IMU ignored the rotation of its own pose_3d; periodic sensors ran below their rate with irregular time steps (`#212 <https://github.com/MRPT/mvsim/issues/212>`_)
+* Contributors: Jose Luis Blanco-Claraco
+
 2.3.1 (2026-12-11)
 ------------------
 * GNSS sky visibility: partly transparent world objects (`<gnss_transmission>`) (`#205 <https://github.com/MRPT/mvsim/issues/205>`_)
