@@ -2,8 +2,8 @@
 Changelog for package mvsim
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.3.2 (2026-12-16)
+------------------
 * Lidar3D: cubemap render mode for dome LiDARs (`<render_mode>cubemap</render_mode>`), and a RoboSense Airy sensor definition (`#212 <https://github.com/MRPT/mvsim/issues/212>`_)
 * Blocks: optional normal maps for their textures (`#213 <https://github.com/MRPT/mvsim/issues/213>`_)
 * mvsim-dataset-gen: `--noise-key-file`, a secret key for every noise stream (requires MRPT >= 3.8.2) (`#210 <https://github.com/MRPT/mvsim/issues/210>`_)
