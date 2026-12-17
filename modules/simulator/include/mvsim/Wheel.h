@@ -68,6 +68,23 @@ class Wheel : public CVisualObject
 	 * name plus "_joint" (e.g. "l_wheel_joint"). */
 	std::string joint_name;
 
+	/** Mecanum/omni wheels: angle [rad] between the axis of the rollers in
+	 * contact with the ground and the wheel axle (shaft), seen from above,
+	 * positive counterclockwise (e.g. +-45 deg for mecanum wheels, 90 deg for
+	 * omni wheels). 0 (default) means a conventional wheel, without rollers.
+	 * The ground can only push such a wheel along the roller axis: it rolls
+	 * freely in the perpendicular direction. Only the "default" friction
+	 * model supports rollers. XML: "roller_angle_deg". */
+	double roller_angle = .0;
+
+	/** Whether this wheel has rollers, see roller_angle */
+	bool hasRollers() const { return roller_angle != 0; }
+
+	/** Viscous damping of the free spin of the rollers [N.s/m]: force
+	 *  opposing the velocity of the contact point along the free rolling
+	 *  direction of the rollers. XML: "roller_damping". */
+	double roller_damping = .0;
+
 	const TParameterDefinitions params_ = {
 		{"mass", {"%lf", &mass}},
 		{"width", {"%lf", &width}},
@@ -76,7 +93,9 @@ class Wheel : public CVisualObject
 		{"inertia", {"%lf", &Iyy}},
 		{"linked_yaw", {"%s", &linked_yaw_object_name}},
 		{"linked_yaw_offset_deg", {"%lf_deg", &linked_yaw_offset}},
-		{"joint_name", {"%s", &joint_name}}};
+		{"joint_name", {"%s", &joint_name}},
+		{"roller_angle_deg", {"%lf_deg", &roller_angle}},
+		{"roller_damping", {"%lf", &roller_damping}}};
 
 	/** Generates a human-readable description of the wheel parameters and
 	 * kinematic status */

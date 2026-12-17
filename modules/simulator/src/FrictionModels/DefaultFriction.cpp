@@ -57,6 +57,35 @@ mrpt::math::TVector2D DefaultFriction::evaluate_friction(
 	const double dt = input.context.dt;
 	const double w = input.wheel.getW();
 
+	// Mecanum/omni wheels: the ground pushes along the roller axis only:
+	if (input.wheel.hasRollers())
+	{
+		double T_rr = 0, dTrr_dw = 0;
+		rollingResistance(
+			input.C_rr_override.value_or(C_rr_), partial_mass * gravity, R, w, T_rr, dTrr_dw);
+		double Fx = 0, Fy = 0, alpha = 0;
+		solveRollerContact(
+			input, -C_damping_ * w - T_rr, C_damping_ + dTrr_dw, R, vel_w, gravSlope_w,
+			max_friction, Fx, Fy, alpha);
+		input.wheel.setW(w + alpha * dt);
+
+		mrpt::math::TVector2D res;
+		wRot.composePoint(mrpt::math::TPoint2D(Fx, Fy), res);
+
+		if (logger_ && !logger_->expired())
+		{
+			auto logger = logger_->lock();
+			logger->updateColumn("desired_wheel_alpha", 0.0);
+			logger->updateColumn("wheel_lateral_friction", Fy);
+			logger->updateColumn("actual_wheel_alpha", alpha);
+			logger->updateColumn("motor_torque", input.motorTorque);
+			logger->updateColumn("wheel_long_friction", Fx);
+			logger->updateColumn("friction_mu", mu);
+			logger->updateColumn("friction_C_rr", input.C_rr_override.value_or(C_rr_));
+		}
+		return res;
+	}
+
 	// Wheel spin acceleration for rolling without slipping within the step:
 	const bool contactHolds = contactHoldsWheel(input, vel_w.x, R);
 	const double desired_wheel_alpha =

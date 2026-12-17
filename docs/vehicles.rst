@@ -274,6 +274,61 @@ slip. So, when one wheel loses traction (e.g. on ice), the other one can still g
 :math:`b` times its torque, instead of the same torque as with an open differential. See
 :ref:`physics` for the equations.
 
+Mecanum (holonomic)
+~~~~~~~~~~~~~~~~~~~
+
+**Class:** ``mecanum``
+
+Four mecanum wheels, each with its own motor, so the vehicle can move in any direction and
+turn at the same time. The rollers of each wheel can spin freely, so the ground can only push
+the wheel along the axis of the roller in contact with it: MVSim solves the contact force
+along that axis (Coulomb friction, implicit wheel spin, chassis reaction), and the wheel
+rolls freely in the perpendicular direction. Wheels may slip when the traction limit is
+exceeded, as conventional ones.
+
+.. code-block:: xml
+
+   <dynamics class="mecanum">
+       <fl_wheel pos=" 0.15  0.15" mass="0.25" width="0.04" diameter="0.10" />
+       <fr_wheel pos=" 0.15 -0.15" mass="0.25" width="0.04" diameter="0.10" />
+       <rl_wheel pos="-0.15  0.15" mass="0.25" width="0.04" diameter="0.10" />
+       <rr_wheel pos="-0.15 -0.15" mass="0.25" width="0.04" diameter="0.10" />
+       <chassis mass="3.4" zmin="0.03" zmax="0.15" />
+       <controller class="twist_pid">  <!-- or twist_ideal, raw, ros2_control -->
+           <KP>5</KP> <KI>50</KI> <max_torque>2.0</max_torque>
+       </controller>
+   </dynamics>
+   <friction class="default"> <mu>0.8</mu> <C_damping>0.01</C_damping> </friction>
+
+**Wheel parameters** (besides those of other vehicles):
+
+* **roller_angle_deg** - Angle between the roller axis and the wheel axle, seen from above,
+  counterclockwise [deg]. Defaults: +45 (``fl_wheel``, ``rr_wheel``) and -45 (``fr_wheel``,
+  ``rl_wheel``), the usual "X" layout. 90 deg means omni wheels. Any wheel of any vehicle
+  may have rollers, but only the ``default`` friction model supports them.
+* **roller_damping** - Optional viscous damping of the free spin of the rollers [N.s/m].
+
+**Kinematics** (X layout, :math:`l_x, l_y` the distances from the vehicle frame to the
+wheels, as in ROS ``mecanum_drive_controller``):
+
+.. math::
+
+   \begin{bmatrix} \omega_{fl} \\ \omega_{fr} \\ \omega_{rl} \\ \omega_{rr} \end{bmatrix} =
+   \frac{1}{R}
+   \begin{bmatrix} 1 & -1 & -(l_x+l_y) \\ 1 & 1 & l_x+l_y \\ 1 & 1 & -(l_x+l_y) \\
+   1 & -1 & l_x+l_y \end{bmatrix}
+   \begin{bmatrix} v_x \\ v_y \\ \omega \end{bmatrix}
+
+In general, a wheel with roller axis :math:`\mathbf{n}` (in the wheel frame) rolls without
+slipping when :math:`n_x \omega R = \mathbf{n} \cdot \mathbf{v}_{wheel}`. MVSim builds these
+equations from the actual wheel poses and roller angles, uses them as inverse kinematics in
+``twist_pid`` and solves them by least squares for the odometry.
+
+**Controllers:** ``raw`` (constant torques ``T_fl``, ``T_fr``, ``T_rl``, ``T_rr``),
+``twist_ideal``, ``twist_pid`` (one PID per wheel speed, using the ``vy`` of twist commands;
+teleop keys ``w/s`` forward, ``q/e`` sideways, ``a/d`` turn) and ``ros2_control`` (one
+joint per wheel, e.g. for ``mecanum_drive_controller``, see :ref:`ros2_control`).
+
 4. Motor Controllers
 ----------------------
 

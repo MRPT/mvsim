@@ -18,3 +18,4 @@
 // Vehicles  ------------------
 #include "VehicleDynamics/VehicleAckermann.h"
 #include "VehicleDynamics/VehicleDifferential.h"
+#include "VehicleDynamics/VehicleMecanum.h"

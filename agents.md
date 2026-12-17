@@ -83,6 +83,7 @@ The simulation engine. Headers live in `modules/simulator/include/mvsim/`.
 | `VehicleDifferential.cpp` | Differential drive (TurtleBot, Jackal style) |
 | `VehicleAckermann.cpp` | Ackermann (car-like) with kinematic/dynamic control |
 | `VehicleAckermann_Drivetrain.cpp` | Ackermann + realistic mechanical differentials (open/Torsen, 2WD/4WD) |
+| `VehicleMecanum.cpp` | Holonomic, 4 mecanum wheels (`mecanum`; `fl/fr/rl/rr_wheel`, default roller angles +45/-45/-45/+45 deg). Kinematics rows built from wheel poses and `Wheel::roller_angle` (`updateKinematics()`): inverse kinematics for `twist_pid` (one PID per wheel), least-squares forward kinematics for odometry. Controllers in `VehicleMecanum_Controllers.cpp`: `raw`, `twist_ideal`, `twist_pid`, `ros2_control`. Tested in `tests/test_mecanum.cpp`. |
 
 Each vehicle type has companion `*_Controller*.cpp` files for its controllers (Raw torque, Twist PID, Ideal twist, Front-steer PID, and — for `differential`/`ackermann` only — `trajectory`, the exactly-reproducible-trajectory controller built on `PoseTrajectoryFollower`).
 
@@ -113,7 +114,7 @@ Elevation queries (`World::getHighestElevationUnder()`, run for every wheel and 
 
 ### Friction models (`src/FrictionModels/`)
 
-Default Coulomb, Ward-Iagnemma (off-road), Ellipse (slip angle + slip ratio; static lateral grip below 0.1 m/s; `friction_mu` regions scale its peak). `peakFrictionCoefficient()` gives each model's peak mu.
+Default Coulomb, Ward-Iagnemma (off-road), Ellipse (slip angle + slip ratio; static lateral grip below 0.1 m/s; `friction_mu` regions scale its peak). `peakFrictionCoefficient()` gives each model's peak mu. Wheels with rollers (`Wheel::roller_angle` != 0, XML `roller_angle_deg`; mecanum/omni) are supported by the default model only: `FrictionBase::solveRollerContact()` solves the force along the roller axis that cancels the slip along it (implicit wheel spin and motor model, chassis reaction through the full inverse effective mass matrix: `TFrictionInput::crossInvMass` completes `longitudinalMass`/`lateralMass`), the perpendicular direction is free (optional `roller_damping`).
 
 ---
 

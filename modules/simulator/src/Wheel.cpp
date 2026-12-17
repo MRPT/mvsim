@@ -149,6 +149,7 @@ std::string Wheel::asString() const
 	   << "Width: " << width << "\n"
 	   << "Mass: " << mass << "\n"
 	   << "Iyy: " << Iyy << "\n"
+	   << "Roller angle: " << mrpt::RAD2DEG(roller_angle) << " deg\n"
 	   << "Kinematic status: phi:" << mrpt::RAD2DEG(phi)
 	   << " deg "
 		  " w:"

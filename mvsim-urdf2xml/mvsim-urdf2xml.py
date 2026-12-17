@@ -207,6 +207,7 @@ WHEEL_TAGS = {
     'differential_4_wheels': ['lf_wheel', 'rf_wheel', 'lr_wheel', 'rr_wheel'],
     'ackermann': ['rl_wheel', 'rr_wheel', 'fl_wheel', 'fr_wheel'],
     'ackermann_drivetrain': ['rl_wheel', 'rr_wheel', 'fl_wheel', 'fr_wheel'],
+    'mecanum': ['fl_wheel', 'fr_wheel', 'rl_wheel', 'rr_wheel'],
 }
 ACKERMANN_CLASSES = ('ackermann', 'ackermann_drivetrain')
 DEFAULT_BASE_FRAME = 'base_link'  # MVSim vehicle frame name, if not set
@@ -256,9 +257,14 @@ class Model:
                     f'radius is {radius:.3f}: MVSim vehicle frames are on the ground, so '
                     f'"{self.base}" should be a frame on the ground (e.g. base_footprint), '
                     f'or TFs will differ by {radius - z:.3f} m in z')
-            wheels.append({'tag': tag, 'joint': joint, 'x': x, 'y': y, 'z': z,
-                           'diameter': 2 * radius, 'width': width,
-                           'mass': self.urdf.mass(link) or 1.0})
+            wheel = {'tag': tag, 'joint': joint, 'x': x, 'y': y, 'z': z,
+                     'diameter': 2 * radius, 'width': width,
+                     'mass': self.urdf.mass(link) or 1.0}
+            # Optional roller angles (mecanum/omni wheels), wheel tag -> deg:
+            rollers = self.map.get('roller_angle_deg', {}) or {}
+            if tag in rollers:
+                wheel['roller_angle_deg'] = float(rollers[tag])
+            wheels.append(wheel)
         return wheels
 
     def _steering(self):
@@ -424,7 +430,10 @@ def generate_xml(model, out_dir='.'):
         lines.append(
             f'    <{w["tag"]} pos="{fmt(w["x"])} {fmt(w["y"])}" mass="{fmt(w["mass"])}" '
             f'width="{fmt(w["width"])}" diameter="{fmt(w["diameter"])}" '
-            f'joint_name={quoteattr(w["joint"])} />')
+            f'joint_name={quoteattr(w["joint"])}'
+            + (f' roller_angle_deg="{fmt(w["roller_angle_deg"])}"'
+               if 'roller_angle_deg' in w else '')
+            + ' />')
     for name, value in model.steering.items():
         lines.append(f'    <{name}>{fmt(value)}</{name}>')
     ch = model.chassis

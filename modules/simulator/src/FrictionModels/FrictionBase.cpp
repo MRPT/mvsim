@@ -181,3 +181,89 @@ void FrictionBase::solveContact(
 	const double maxFx = std::sqrt(std::max(0.0, maxF * maxF - Fy * Fy));
 	solveWheelSpin(input, otherTorque, spinDamping, desiredAlpha, R, maxFx, Fx, alpha);
 }
+
+void FrictionBase::solveRollerContact(
+	const TFrictionInput& input, double otherTorque, double spinDamping, double R,
+	const mrpt::math::TVector2D& vel_w, const mrpt::math::TVector2D& gravSlope_w, double maxF,
+	double& Fx, double& Fy, double& alpha)
+{
+	const double dt = input.context.dt;
+	const double gamma = input.wheel.roller_angle;
+	ASSERT_(gamma != 0);
+
+	// Roller axis (the only direction the ground can push the wheel along),
+	// and the free rolling direction of the rollers, in the wheel frame:
+	const mrpt::math::TVector2D n(-std::sin(gamma), std::cos(gamma));
+	const mrpt::math::TVector2D t(std::cos(gamma), std::sin(gamma));
+
+	// Inverse effective mass matrix of the chassis at the contact point, in
+	// the wheel frame (zero if the chassis does not react to the wheel
+	// forces, e.g. with ideal controllers):
+	const bool chassisReacts = input.longitudinalMass > 0 && input.lateralMass > 0;
+	const double Wxx = chassisReacts ? 1.0 / input.longitudinalMass : 0.0;
+	const double Wyy = chassisReacts ? 1.0 / input.lateralMass : 0.0;
+	const double Wxy = chassisReacts ? input.crossInvMass : 0.0;
+	const auto W = [&](const mrpt::math::TVector2D& u, const mrpt::math::TVector2D& v)
+	{ return u.x * (Wxx * v.x + Wxy * v.y) + u.y * (Wxy * v.x + Wyy * v.y); };
+	const auto dot = [](const mrpt::math::TVector2D& u, const mrpt::math::TVector2D& v)
+	{ return u.x * v.x + u.y * v.y; };
+
+	// Slip velocity of the contact point (wheel frame):
+	const mrpt::math::TVector2D slip(vel_w.x - input.wheel.getW() * R, vel_w.y);
+
+	// Gravity along the slope accelerates the chassis within the step:
+	const mrpt::math::TVector2D g = chassisReacts ? gravSlope_w : mrpt::math::TVector2D(0, 0);
+
+	// 1) Viscous damping of the free roller spin (explicit, from the current
+	// slip), never larger than the force that cancels that slip in the step:
+	double Ft = 0;
+	if (input.wheel.roller_damping > 0)
+	{
+		const double vt = dot(t, slip);
+		const double I = input.wheel.Iyy + dt * spinDamping;
+		const double invMt = W(t, t) + t.x * t.x * R * R / I;
+		Ft = -input.wheel.roller_damping * vt;
+		if (invMt > 0)
+		{
+			const double FtStick = std::abs(vt) / (dt * invMt);
+			Ft = std::clamp(Ft, -FtStick, FtStick);
+		}
+		Ft = std::clamp(Ft, -0.5 * maxF, 0.5 * maxF);
+	}
+	const double maxFn = std::sqrt(std::max(0.0, maxF * maxF - Ft * Ft));
+
+	// 2) Force along the roller axis that cancels the slip along it at the end
+	// of the step, with the wheel spin integrated implicitly:
+	//  Iyy*alpha = torque - R*(f*n.x + Ft*t.x)
+	//  n.slip + dt*n'W(f*n + Ft*t + g) - R*dt*n.x*alpha = 0
+	const auto solve = [&](double motorTorque, double motorDamping, double& f)
+	{
+		const double I = input.wheel.Iyy + dt * (motorDamping + spinDamping);
+		const double torque = motorTorque + otherTorque - R * Ft * t.x;
+		const double num = n.x * R * torque / I - dot(n, slip) / dt - W(n, t) * Ft - W(n, g);
+		const double den = W(n, n) + n.x * n.x * R * R / I;
+		f = den > 0 ? std::clamp(num / den, -maxFn, maxFn) : 0.0;
+		alpha = (torque - R * f * n.x) / I;
+	};
+
+	double f = 0;
+	const auto& m = input.motor;
+	if (m.damping <= 0)
+	{
+		solve(input.motorTorque, 0, f);
+	}
+	else
+	{
+		solve(m.unsaturated, m.damping, f);
+		// If the motor would end up saturated, it applies its limit all along
+		// the step (as in solveWheelSpin()):
+		const double endTorque = m.unsaturated - m.damping * dt * alpha;
+		if (m.limit > 0 && std::abs(endTorque) > m.limit)
+		{
+			solve(endTorque > 0 ? m.limit : -m.limit, 0, f);
+		}
+	}
+
+	Fx = f * n.x + Ft * t.x;
+	Fy = f * n.y + Ft * t.y;
+}
