@@ -50,7 +50,9 @@
 #include <mvsim/mvsim-msgs/SrvStopVideoRecordingAnswer.pb.h>
 #endif
 
+#include <atomic>
 #include <map>
+#include <memory>
 
 using namespace mvsim;
 
@@ -690,16 +692,24 @@ mvsim_msgs::SrvStepSimulationAnswer World::srv_step_simulation(
 {
 	mvsim_msgs::SrvStepSimulationAnswer ans;
 	const size_t numSteps = req.steps();
+	// Set if this call gives up, so that no more steps run after the answer:
+	auto cancelled = std::make_shared<std::atomic_bool>(false);
 	try
 	{
 		auto fut = runInSimulationThread(
-			[this, numSteps]()
+			[this, numSteps, cancelled]()
 			{
 				if (!isPaused())
 				{
 					THROW_EXCEPTION("The simulation must be paused to run steps");
 				}
-				runSimulationSteps(numSteps);
+				for (size_t i = 0; i < numSteps; i++)
+				{
+					if (*cancelled || runSimulationSteps(1) == 0)
+					{
+						THROW_EXCEPTION_FMT("Interrupted after %zu of %zu steps", i, numSteps);
+					}
+				}
 			});
 
 		// Many steps may take long: only give up if the time does not advance.
@@ -709,6 +719,7 @@ mvsim_msgs::SrvStepSimulationAnswer World::srv_step_simulation(
 		{
 			if (simulator_must_close())
 			{
+				*cancelled = true;
 				THROW_EXCEPTION("The simulator is closing");
 			}
 			const double t = get_simul_time();
@@ -722,6 +733,7 @@ mvsim_msgs::SrvStepSimulationAnswer World::srv_step_simulation(
 				now - lastProgress >
 				std::chrono::duration<double>(kSimulationThreadTimeout).count())
 			{
+				*cancelled = true;
 				THROW_EXCEPTION("Timeout waiting for the simulation thread");
 			}
 		}

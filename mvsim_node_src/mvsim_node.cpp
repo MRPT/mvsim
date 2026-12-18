@@ -490,13 +490,14 @@ void MVSimNode::spin()
 	const auto& vehs = mvsim_world_->getListOfVehicles();
 
 	// Publish new state to ROS (while paused, only the clock until a step
-	// runs: TF listeners refuse the same time stamps again)
+	// runs, then everything at once: TF listeners refuse the same time stamps
+	// again)
 	// ========================================================================
 	if (const double tSim = mvsim_world_->get_simul_time();
 		!paused || tSim != lastNotifiedSimulTime_)
 	{
 		lastNotifiedSimulTime_ = tSim;
-		this->spinNotifyROS();
+		this->spinNotifyROS(paused /*ignoreRates*/);
 	}
 	else if (ok())
 	{
@@ -1162,7 +1163,7 @@ void MVSimNode::publishClock()
 }
 
 /** Publish everything to be published at each simulation iteration */
-void MVSimNode::spinNotifyROS()
+void MVSimNode::spinNotifyROS(bool ignoreRates)
 {
 	if (!mvsim_world_)
 	{
@@ -1181,12 +1182,12 @@ void MVSimNode::spinNotifyROS()
 	publishDiagnostics();
 #endif
 #if PACKAGE_ROS_VERSION == 2
-	publishObjectsGroundTruth();
+	publishObjectsGroundTruth(ignoreRates);
 #endif
 
 	// Publish all TFs for each vehicle:
 	// ---------------------------------------------------------------------
-	if (tim_publish_tf_.Tac() > period_ms_publish_tf_ * 1e-3)
+	if (ignoreRates || tim_publish_tf_.Tac() > period_ms_publish_tf_ * 1e-3)
 	{
 		tim_publish_tf_.Tic();
 
@@ -2502,13 +2503,13 @@ void MVSimNode::onRuntimeObjectMarkers(const Msg_MarkerArray& msg, bool visibleT
 	flush();
 }
 
-void MVSimNode::publishObjectsGroundTruth()
+void MVSimNode::publishObjectsGroundTruth(bool ignoreRate)
 {
 	if (!pub_objects_ground_truth_ || !mvsim_world_->has_simul_timestamp())
 	{
 		return;
 	}
-	if (tim_publish_objects_gt_.Tac() < 1.0 / objects_ground_truth_rate_)
+	if (!ignoreRate && tim_publish_objects_gt_.Tac() < 1.0 / objects_ground_truth_rate_)
 	{
 		return;
 	}

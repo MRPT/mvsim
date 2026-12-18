@@ -392,7 +392,14 @@ void MVSimNode::initSimulationInterfacesServices()
 			}
 			try
 			{
-				mvsim_world_->runSimulationSteps(req->steps);
+				const size_t done = mvsim_world_->runSimulationSteps(req->steps);
+				if (done < req->steps)
+				{
+					setResult(
+						res->result, Result::RESULT_OPERATION_FAILED,
+						"Interrupted after " + std::to_string(done) + " steps");
+					return;
+				}
 				setResult(res->result, Result::RESULT_OK);
 			}
 			catch (const std::exception& e)

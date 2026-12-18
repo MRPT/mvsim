@@ -279,7 +279,15 @@ void Client::doUnregisterClient()
 	rnq.set_nodename(nodeName_);
 	mvsim::sendMessage(rnq, s);
 
-	//  Get the reply.
+	// Get the reply, with a bounded wait: a server that exits meanwhile never
+	// answers.
+	constexpr long kUnregisterTimeoutMs = 2000;
+	zmq_pollitem_t item{static_cast<void*>(s), 0, ZMQ_POLLIN, 0};
+	if (zmq_poll(&item, 1, kUnregisterTimeoutMs) <= 0)
+	{
+		MRPT_LOG_WARN("No answer from the server to the unregister request.");
+		return;
+	}
 	const zmq::message_t reply = mvsim::receiveMessage(s);
 
 	mvsim_msgs::GenericAnswer rna;

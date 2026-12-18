@@ -319,8 +319,9 @@ class World : public mrpt::system::COutputLogger
 	/** Runs `numSteps` time steps of get_simul_timestep() right away, also
 	 * while paused (e.g. to advance a paused simulation step by step).
 	 * It must not run concurrently with run_simulation(): call it from the
-	 * thread that runs the simulation, or through runInSimulationThread(). */
-	void runSimulationSteps(size_t numSteps);
+	 * thread that runs the simulation, or through runInSimulationThread().
+	 * \return The number of steps run: fewer if the simulator is closing. */
+	size_t runSimulationSteps(size_t numSteps);
 
 	void insert_vehicle(const VehicleBase::Ptr& veh);
 
@@ -1488,6 +1489,8 @@ class World : public mrpt::system::COutputLogger
 	size_t postStepCallbacksLastId_ = 0;
 	std::recursive_mutex postStepCallbacksMtx_;
 	double copy_of_objects_dynstate_time_ = 0;
+	/// Stores the current pose and velocity of `obj` in the copies above
+	void internalCopyObjectState(const std::string& name, const Simulable& obj);
 	mutable std::recursive_mutex copy_of_objects_dynstate_mtx_;
 
 	std::set<std::string> reset_collision_flags_;

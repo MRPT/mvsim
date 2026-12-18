@@ -302,6 +302,9 @@ std::vector<std::string> World::insertEntitiesFromXML(
 		}
 		for (const auto& c : changes)
 		{
+			// For the services, also before the next step (e.g. paused):
+			internalCopyObjectState(c.name, *c.object);
+
 			if (c.kind == EntityKind::Element)
 			{
 				invalidateElevationIndex();

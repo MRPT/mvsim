@@ -79,7 +79,8 @@ void World::run_simulation(double dt)
 	ASSERT_(simulTimestep > 0);
 
 	// Run in time steps:
-	const double end_time = get_simul_time() + dt;
+	const double start_time = get_simul_time();
+	const double end_time = start_time + dt;
 	// tolerance for rounding errors summing time steps
 	const double timetol = 1e-4;
 	while (get_simul_time() < (end_time - timetol))
@@ -122,7 +123,8 @@ void World::run_simulation(double dt)
 	// representative:
 	if (worldReadyWallclock_ > 0)
 	{
-		updateCpuUsage(dt, t1 - t0);
+		// (a pause may have ended the call earlier)
+		updateCpuUsage(get_simul_time() - start_time, t1 - t0);
 	}
 }
 
@@ -179,7 +181,7 @@ void World::updateCpuUsage(double simulTime, double cpuTime)
 	}
 }
 
-void World::runSimulationSteps(size_t numSteps)
+size_t World::runSimulationSteps(size_t numSteps)
 {
 	ASSERT_(initialized_);
 
@@ -191,10 +193,12 @@ void World::runSimulationSteps(size_t numSteps)
 
 	const double dt = get_simul_timestep();
 	ASSERT_(dt > 0);
-	for (size_t i = 0; i < numSteps && !simulator_must_close(); i++)
+	size_t i = 0;
+	for (; i < numSteps && !simulator_must_close(); i++)
 	{
 		internal_one_timestep(dt);
 	}
+	return i;
 }
 
 bool World::setObjectState(
@@ -216,10 +220,15 @@ bool World::setObjectState(
 		obj.setPose(pose);
 	}
 
+	internalCopyObjectState(name, obj);
+	return true;
+}
+
+void World::internalCopyObjectState(const std::string& name, const Simulable& obj)
+{
 	auto lckCopy = mrpt::lockHelper(copy_of_objects_dynstate_mtx_);
 	copy_of_objects_dynstate_pose_[name] = obj.getPose();
 	copy_of_objects_dynstate_twist_[name] = obj.getRefVelocityLocal();
-	return true;
 }
 
 /** Runs one individual time step */

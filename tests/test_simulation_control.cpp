@@ -59,7 +59,8 @@
 #include <mvsim/mvsim-msgs/SrvSpawnObjectsAnswer.pb.h>
 #include <mvsim/mvsim-msgs/SrvStepSimulation.pb.h>
 #include <mvsim/mvsim-msgs/SrvStepSimulationAnswer.pb.h>
-#include <unistd.h>	 // getpid()
+
+#include <random>
 #endif
 
 int g_failures = 0;
@@ -196,10 +197,31 @@ void testStartPaused()
 	EXPECT_NEAR(w.get_simul_time(), 0.0, 1e-12);
 	EXPECT_TRUE(w.has_simul_timestamp());  // e.g. for the ROS /clock
 
+	// The services see the objects before the first step:
+	const auto gtBox = groundTruth(w, "box1");
+	EXPECT_TRUE(gtBox.has_value());
+	if (gtBox)
+	{
+		EXPECT_NEAR(gtBox->pose.x, 10, 1e-6);
+	}
+
+	// Also those inserted while paused:
+	auto fut =
+		w.runInSimulationThread([&w]() { w.insertEntitiesFromXML(blockXml("box9", -2, 3)); });
+	w.run_simulation(0.1);
+	fut.get();
+	const auto gtBox9 = groundTruth(w, "box9");
+	EXPECT_TRUE(gtBox9.has_value());
+	if (gtBox9)
+	{
+		EXPECT_NEAR(gtBox9->pose.y, 3, 1e-6);
+	}
+	EXPECT_NEAR(w.get_simul_time(), 0.0, 1e-12);
+
 	// Steps before the first run_simulation() call also give valid timestamps:
 	mvsim::World w2;
 	w2.load_from_XML(worldXml("<start_paused>true</start_paused>"));
-	w2.runSimulationSteps(2);
+	EXPECT_TRUE(w2.runSimulationSteps(2) == 2U);
 	EXPECT_NEAR(w2.get_simul_time(), 2 * kTimestep, 1e-9);
 	EXPECT_TRUE(w2.has_simul_timestamp());
 
@@ -315,9 +337,10 @@ void testSetMovingState()
 std::unique_ptr<mvsim::Server> startServer(unsigned int& port)
 {
 	// A port of our own, so as not to talk to another MVSim (e.g. other tests):
+	std::random_device rd;
 	for (int attempt = 0; attempt < 50; attempt++)
 	{
-		port = 24000 + static_cast<unsigned int>((getpid() * 7 + attempt * 13) % 4000);
+		port = 24000 + rd() % 4000;
 		auto s = std::make_unique<mvsim::Server>();
 		s->listenningPort(port);
 		try
@@ -594,6 +617,8 @@ void testServices()
 			const auto a = call<mvsim_msgs::SrvInsertEntitiesAnswer>(c, "insert_entities", req);
 			EXPECT_TRUE(a.success());
 			EXPECT_TRUE(a.names_size() == 1);
+
+			EXPECT_NEAR(getPose(c, "box2").pose().x(), -3.0, 1e-6);	 // before any step
 
 			mvsim_msgs::SrvStepSimulation step;
 			EXPECT_TRUE(

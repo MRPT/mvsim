@@ -280,7 +280,7 @@ class MVSimNode
 	rclcpp::Subscription<Msg_MarkerArray>::SharedPtr sub_runtime_overlays_;
 
 	void onRuntimeObjectMarkers(const Msg_MarkerArray& msg, bool visibleToSensors);
-	void publishObjectsGroundTruth();
+	void publishObjectsGroundTruth(bool ignoreRate = false);
 #endif
 
 #if defined(MVSIM_HAS_SIMULATION_INTERFACES)
@@ -475,8 +475,10 @@ class MVSimNode
 	 * maps, etc.) */
 	void notifyROSWorldIsUpdated();
 
-	/** Publish everything to be published at each simulation iteration */
-	void spinNotifyROS();
+	/** Publish everything to be published at each simulation iteration.
+	 * \param ignoreRates Publish the rate-limited topics (TF, odometry...)
+	 * now, e.g. after a step while paused. */
+	void spinNotifyROS(bool ignoreRates = false);
 
 	/// Publishes the simulation time on "/clock" (see disable_sim_time_clock)
 	void publishClock();
