@@ -18,6 +18,8 @@
 #include <mvsim/mvsim-msgs/SrvGetLightStateAnswer.pb.h>
 #include <mvsim/mvsim-msgs/SrvGetPose.pb.h>
 #include <mvsim/mvsim-msgs/SrvGetPoseAnswer.pb.h>
+#include <mvsim/mvsim-msgs/SrvGetSimulationState.pb.h>
+#include <mvsim/mvsim-msgs/SrvGetSimulationStateAnswer.pb.h>
 #include <mvsim/mvsim-msgs/SrvGetVideoRecordingStatus.pb.h>
 #include <mvsim/mvsim-msgs/SrvGetVideoRecordingStatusAnswer.pb.h>
 #include <mvsim/mvsim-msgs/SrvInsertEntities.pb.h>
@@ -32,12 +34,18 @@
 #include <mvsim/mvsim-msgs/SrvSetLightStateAnswer.pb.h>
 #include <mvsim/mvsim-msgs/SrvSetPose.pb.h>
 #include <mvsim/mvsim-msgs/SrvSetPoseAnswer.pb.h>
+#include <mvsim/mvsim-msgs/SrvSetPoseTwist.pb.h>
+#include <mvsim/mvsim-msgs/SrvSetPoseTwistAnswer.pb.h>
+#include <mvsim/mvsim-msgs/SrvSetSimulationState.pb.h>
+#include <mvsim/mvsim-msgs/SrvSetSimulationStateAnswer.pb.h>
 #include <mvsim/mvsim-msgs/SrvShutdown.pb.h>
 #include <mvsim/mvsim-msgs/SrvShutdownAnswer.pb.h>
 #include <mvsim/mvsim-msgs/SrvSpawnObjects.pb.h>
 #include <mvsim/mvsim-msgs/SrvSpawnObjectsAnswer.pb.h>
 #include <mvsim/mvsim-msgs/SrvStartVideoRecording.pb.h>
 #include <mvsim/mvsim-msgs/SrvStartVideoRecordingAnswer.pb.h>
+#include <mvsim/mvsim-msgs/SrvStepSimulation.pb.h>
+#include <mvsim/mvsim-msgs/SrvStepSimulationAnswer.pb.h>
 #include <mvsim/mvsim-msgs/SrvStopVideoRecording.pb.h>
 #include <mvsim/mvsim-msgs/SrvStopVideoRecordingAnswer.pb.h>
 #endif
@@ -64,7 +72,7 @@ mvsim_msgs::SrvSetPoseAnswer World::srv_set_pose(const mvsim_msgs::SrvSetPose& r
 			p = p + mrpt::poses::CPose3D(
 						req.pose().x(), req.pose().y(), req.pose().z(), req.pose().yaw(),
 						req.pose().pitch(), req.pose().roll());
-			itV->second->setPose(p.asTPose());
+			setObjectState(sId, p.asTPose());
 
 			auto* absPose = ans.mutable_objectglobalpose();
 			absPose->set_x(p.x());
@@ -76,9 +84,9 @@ mvsim_msgs::SrvSetPoseAnswer World::srv_set_pose(const mvsim_msgs::SrvSetPose& r
 		}
 		else
 		{
-			itV->second->setPose(
-				{req.pose().x(), req.pose().y(), req.pose().z(), req.pose().yaw(),
-				 req.pose().pitch(), req.pose().roll()});
+			setObjectState(
+				sId, {req.pose().x(), req.pose().y(), req.pose().z(), req.pose().yaw(),
+					  req.pose().pitch(), req.pose().roll()});
 		}
 		ans.set_success(true);
 		ans.set_objectisincollision(itV->second->hadCollision());
@@ -607,6 +615,128 @@ mvsim_msgs::SrvGetVideoRecordingStatusAnswer World::srv_get_video_recording_stat
 	return ans;
 }
 
+mvsim_msgs::SrvSetPoseTwistAnswer World::srv_set_pose_twist(const mvsim_msgs::SrvSetPoseTwist& req)
+{
+	mvsim_msgs::SrvSetPoseTwistAnswer ans;
+
+	const auto& po = req.pose();
+	const mrpt::math::TPose3D p(po.x(), po.y(), po.z(), po.yaw(), po.pitch(), po.roll());
+	const auto& tw = req.twist();
+
+	auto lckListObjs = mrpt::lockHelper(getListOfSimulableObjectsMtx());
+	if (setObjectState(req.objectid(), p, mrpt::math::TTwist2D(tw.vx(), tw.vy(), tw.wz())))
+	{
+		ans.set_success(true);
+		return ans;
+	}
+	lckListObjs.unlock();
+
+	// Runtime (visual-only) objects have no velocity:
+	if (runtimeObjects_.setPose(req.objectid(), p))
+	{
+		ans.set_success(true);
+		return ans;
+	}
+	ans.set_success(false);
+	ans.set_errormessage("objectId not found");
+	return ans;
+}
+
+mvsim_msgs::SrvGetSimulationStateAnswer World::srv_get_simulation_state(
+	[[maybe_unused]] const mvsim_msgs::SrvGetSimulationState& req)
+{
+	mvsim_msgs::SrvGetSimulationStateAnswer ans;
+	ans.set_success(true);
+	ans.set_simultime(get_simul_time());
+	ans.set_timestep(get_simul_timestep());
+	ans.set_paused(isPaused());
+	ans.set_realtimefactorachieved(get_realtime_factor_achieved());
+	return ans;
+}
+
+mvsim_msgs::SrvSetSimulationStateAnswer World::srv_set_simulation_state(
+	const mvsim_msgs::SrvSetSimulationState& req)
+{
+	mvsim_msgs::SrvSetSimulationStateAnswer ans;
+	try
+	{
+		if (req.has_paused())
+		{
+			setPaused(req.paused());
+			if (req.paused())
+			{
+				// Answer once the simulation thread has stopped, so the time
+				// does not change afterwards:
+				auto fut = runInSimulationThread([]() {});
+				if (fut.wait_for(kSimulationThreadTimeout) != std::future_status::ready)
+				{
+					THROW_EXCEPTION("Timeout waiting for the simulation thread");
+				}
+			}
+		}
+		ans.set_success(true);
+	}
+	catch (const std::exception& e)
+	{
+		ans.set_success(false);
+		ans.set_errormessage(e.what());
+	}
+	ans.set_simultime(get_simul_time());
+	return ans;
+}
+
+mvsim_msgs::SrvStepSimulationAnswer World::srv_step_simulation(
+	const mvsim_msgs::SrvStepSimulation& req)
+{
+	mvsim_msgs::SrvStepSimulationAnswer ans;
+	const size_t numSteps = req.steps();
+	try
+	{
+		auto fut = runInSimulationThread(
+			[this, numSteps]()
+			{
+				if (!isPaused())
+				{
+					THROW_EXCEPTION("The simulation must be paused to run steps");
+				}
+				runSimulationSteps(numSteps);
+			});
+
+		// Many steps may take long: only give up if the time does not advance.
+		double lastSimulTime = get_simul_time();
+		double lastProgress = mrpt::Clock::nowDouble();
+		while (fut.wait_for(std::chrono::milliseconds(100)) != std::future_status::ready)
+		{
+			if (simulator_must_close())
+			{
+				THROW_EXCEPTION("The simulator is closing");
+			}
+			const double t = get_simul_time();
+			const double now = mrpt::Clock::nowDouble();
+			if (t != lastSimulTime)
+			{
+				lastSimulTime = t;
+				lastProgress = now;
+			}
+			else if (
+				now - lastProgress >
+				std::chrono::duration<double>(kSimulationThreadTimeout).count())
+			{
+				THROW_EXCEPTION("Timeout waiting for the simulation thread");
+			}
+		}
+		fut.get();
+		ans.set_success(true);
+	}
+	catch (const std::exception& e)
+	{
+		ans.set_success(false);
+		ans.set_errormessage(e.what());
+	}
+	ans.set_simultime(get_simul_time());
+	return ans;
+}
+
 #endif	// MVSIM_HAS_ZMQ && MVSIM_HAS_PROTOBUF
 
 void World::internal_advertiseServices()
@@ -660,6 +790,20 @@ void World::internal_advertiseServices()
 		mvsim_msgs::SrvGetVideoRecordingStatus, mvsim_msgs::SrvGetVideoRecordingStatusAnswer>(
 		"get_video_recording_status",
 		[this](const auto& req) { return srv_get_video_recording_status(req); });
+
+	client_.advertiseService<mvsim_msgs::SrvSetPoseTwist, mvsim_msgs::SrvSetPoseTwistAnswer>(
+		"set_pose_twist", [this](const auto& req) { return srv_set_pose_twist(req); });
+
+	client_.advertiseService<
+		mvsim_msgs::SrvGetSimulationState, mvsim_msgs::SrvGetSimulationStateAnswer>(
+		"get_simulation_state", [this](const auto& req) { return srv_get_simulation_state(req); });
+
+	client_.advertiseService<
+		mvsim_msgs::SrvSetSimulationState, mvsim_msgs::SrvSetSimulationStateAnswer>(
+		"set_simulation_state", [this](const auto& req) { return srv_set_simulation_state(req); });
+
+	client_.advertiseService<mvsim_msgs::SrvStepSimulation, mvsim_msgs::SrvStepSimulationAnswer>(
+		"step_simulation", [this](const auto& req) { return srv_step_simulation(req); });
 
 #endif
 }

@@ -31,14 +31,28 @@ void World::run_simulation(double dt)
 	internalRunSimulationThreadTasks();
 
 	const double t0 = mrpt::Clock::nowDouble();
-	const auto prevRunStart = lastRunSimulWallclock_;
-	runSimulStartWallclock_ = t0;
+	const bool paused = isPaused();
 
-	// Define start of simulation time:
+	// Define start of simulation time (also if paused, for the timestamps):
 	if (!simul_start_wallclock_time_.has_value())
 	{
-		simul_start_wallclock_time_ = t0 - dt;
+		simul_start_wallclock_time_ = t0 - (paused ? get_simul_time() : dt);
 	}
+
+	// While paused, only runSimulationSteps() advances the time:
+	if (paused)
+	{
+		// Do not measure across the pause:
+		lastRunSimulWallclock_.reset();
+		auto lckPerf = mrpt::lockHelper(perfStatsMtx_);
+		perfStatsCurrent_ = {};
+		perfWindowStartSim_.reset();
+		perfWindowStartWall_.reset();
+		return;
+	}
+
+	const auto prevRunStart = lastRunSimulWallclock_;
+	runSimulStartWallclock_ = t0;
 
 	timlogger_.registerUserMeasure("run_simulation.dt", dt);
 
@@ -82,7 +96,8 @@ void World::run_simulation(double dt)
 
 		// IMPORTANT: This must be inside the loop to allow breaking if we are
 		// closing the app and simulatedTime is not ticking anymore.
-		if (simulator_must_close())
+		// A pause also takes effect right after the current step.
+		if (simulator_must_close() || isPaused())
 		{
 			break;
 		}
@@ -162,6 +177,49 @@ void World::updateCpuUsage(double simulTime, double cpuTime)
 	{
 		enqueue_task_to_run_in_gui_thread([this]() { setPointAndSpotLightsEnabled(false); });
 	}
+}
+
+void World::runSimulationSteps(size_t numSteps)
+{
+	ASSERT_(initialized_);
+
+	// Define start of simulation time:
+	if (!simul_start_wallclock_time_.has_value())
+	{
+		simul_start_wallclock_time_ = mrpt::Clock::nowDouble() - get_simul_time();
+	}
+
+	const double dt = get_simul_timestep();
+	ASSERT_(dt > 0);
+	for (size_t i = 0; i < numSteps && !simulator_must_close(); i++)
+	{
+		internal_one_timestep(dt);
+	}
+}
+
+bool World::setObjectState(
+	const std::string& name, const mrpt::math::TPose3D& pose,
+	const std::optional<mrpt::math::TTwist2D>& dqLocal)
+{
+	const auto it = simulableObjects_.find(name);
+	if (it == simulableObjects_.end() || !it->second)
+	{
+		return false;
+	}
+	auto& obj = *it->second;
+	if (dqLocal)
+	{
+		obj.setPoseAndVelocity(pose, *dqLocal);
+	}
+	else
+	{
+		obj.setPose(pose);
+	}
+
+	auto lckCopy = mrpt::lockHelper(copy_of_objects_dynstate_mtx_);
+	copy_of_objects_dynstate_pose_[name] = obj.getPose();
+	copy_of_objects_dynstate_twist_[name] = obj.getRefVelocityLocal();
+	return true;
 }
 
 /** Runs one individual time step */

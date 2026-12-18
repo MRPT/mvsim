@@ -1,0 +1,7 @@
+syntax = "proto2";
+
+package mvsim_msgs;
+
+// Simulation time and state (service "get_simulation_state").
+message SrvGetSimulationState {
+}

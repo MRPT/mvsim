@@ -5,9 +5,15 @@ package mvsim_msgs;
 import "Pose.proto";
 import "Twist.proto";
 
+// Sets the pose and the velocity of an object at once (service
+// "set_pose_twist"), e.g. to reset a vehicle: unlike "set_pose", the former
+// velocity is not kept.
 message SrvSetPoseTwist {
   required string objectId = 1;
 
+  // Global pose
   required Pose pose = 2;
+  // Velocity of the object reference point, in its own (local) frame, as
+  // returned by "get_pose". Only vx, vy and wz are used.
   required Twist twist = 3;
 }

@@ -29,6 +29,8 @@ set(PROTOBUF_FILE_NAMES
   SrvGetLightStateAnswer.proto
   SrvGetPose.proto
   SrvGetPoseAnswer.proto
+  SrvGetSimulationState.proto
+  SrvGetSimulationStateAnswer.proto
   SrvGetVideoRecordingStatus.proto
   SrvGetVideoRecordingStatusAnswer.proto
   SrvInsertEntities.proto
@@ -44,12 +46,17 @@ set(PROTOBUF_FILE_NAMES
   SrvSetPose.proto
   SrvSetPoseAnswer.proto
   SrvSetPoseTwist.proto
+  SrvSetPoseTwistAnswer.proto
+  SrvSetSimulationState.proto
+  SrvSetSimulationStateAnswer.proto
   SrvShutdown.proto
   SrvShutdownAnswer.proto
   SrvSpawnObjects.proto
   SrvSpawnObjectsAnswer.proto
   SrvStartVideoRecording.proto
   SrvStartVideoRecordingAnswer.proto
+  SrvStepSimulation.proto
+  SrvStepSimulationAnswer.proto
   SrvStopVideoRecording.proto
   SrvStopVideoRecordingAnswer.proto
   SubscribeAnswer.proto

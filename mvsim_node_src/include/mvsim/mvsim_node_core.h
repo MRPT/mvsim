@@ -36,9 +36,12 @@
 #include <simulation_interfaces/srv/delete_entity.hpp>
 #include <simulation_interfaces/srv/get_entities.hpp>
 #include <simulation_interfaces/srv/get_entity_state.hpp>
+#include <simulation_interfaces/srv/get_simulation_state.hpp>
 #include <simulation_interfaces/srv/get_simulator_features.hpp>
 #include <simulation_interfaces/srv/set_entity_state.hpp>
+#include <simulation_interfaces/srv/set_simulation_state.hpp>
 #include <simulation_interfaces/srv/spawn_entity.hpp>
+#include <simulation_interfaces/srv/step_simulation.hpp>
 #endif
 
 #if PACKAGE_ROS_VERSION == 1
@@ -290,6 +293,9 @@ class MVSimNode
 		rclcpp::Service<simulation_interfaces::srv::GetEntityState>::SharedPtr getState;
 		rclcpp::Service<simulation_interfaces::srv::SetEntityState>::SharedPtr setState;
 		rclcpp::Service<simulation_interfaces::srv::GetSimulatorFeatures>::SharedPtr features;
+		rclcpp::Service<simulation_interfaces::srv::GetSimulationState>::SharedPtr getSimState;
+		rclcpp::Service<simulation_interfaces::srv::SetSimulationState>::SharedPtr setSimState;
+		rclcpp::Service<simulation_interfaces::srv::StepSimulation>::SharedPtr step;
 	};
 	SimInterfacesServices simInterfacesServices_;
 
@@ -431,6 +437,8 @@ class MVSimNode
 	mrpt::system::CTicTac realtime_tictac_;
 
 	double t_old_ = -1;
+	/// Simulation time of the last spinNotifyROS(), not repeated while paused
+	double lastNotifiedSimulTime_ = -1;
 
 	/// will be true after a success call to loadWorldModel()
 	bool world_init_ok_ = false;
@@ -469,6 +477,9 @@ class MVSimNode
 
 	/** Publish everything to be published at each simulation iteration */
 	void spinNotifyROS();
+
+	/// Publishes the simulation time on "/clock" (see disable_sim_time_clock)
+	void publishClock();
 
 	/** Creates the string "/<VEH_NAME>/<VAR_NAME>" if there're more than
 	 * one vehicle in the World, or "/<VAR_NAME>" otherwise. */

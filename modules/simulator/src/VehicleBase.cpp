@@ -1592,6 +1592,26 @@ void VehicleBase::apply_force(
 	b2dBody_->ApplyForce(b2Vec2(force.x, force.y), wPt, true /*wake up*/);
 }
 
+void VehicleBase::setPoseAndVelocity(
+	const mrpt::math::TPose3D& p, const mrpt::math::TTwist2D& dqLocal)
+{
+	Simulable::setPoseAndVelocity(p, dqLocal);
+
+	// Wheels rolling at the new velocity, so the contact finds no slip:
+	const auto vels = getWheelsVelocityLocal(dqLocal);
+	for (size_t i = 0; i < wheels_info_.size(); i++)
+	{
+		auto& w = wheels_info_[i];
+		const double vLong = std::cos(w.yaw) * vels[i].x + std::sin(w.yaw) * vels[i].y;
+		w.setW(vLong / (0.5 * w.diameter));
+	}
+
+	// The jump is not a motion of the vehicle:
+	accelForLoads_ = {0, 0};
+	suspensionPrevBasePose_.reset();
+	odometry_pre_simul_pose_ = mrpt::poses::CPose3D(p);
+}
+
 void VehicleBase::registerOnServer(mvsim::Client& c)
 {
 	// register myself, and my children objects:

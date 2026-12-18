@@ -64,6 +64,8 @@ class VehicleBase : public CVisualObject, public Simulable
 	virtual void apply_force(
 		const mrpt::math::TVector2D& force,
 		const mrpt::math::TPoint2D& applyPoint = mrpt::math::TPoint2D(0, 0)) override;
+	void setPoseAndVelocity(
+		const mrpt::math::TPose3D& p, const mrpt::math::TTwist2D& dqLocal) override;
 
 	/** Create bodies, fixtures, etc. for the dynamical simulation. May be
 	 * overriden by derived classes */
