@@ -201,8 +201,13 @@ void Client::shutdown() noexcept
 	}
 	try
 	{
-		MRPT_LOG_DEBUG_STREAM("Unregistering from server.");
-		doUnregisterClient();
+		// A server that is gone (e.g. after its "shutdown" service) would never
+		// answer:
+		if (connected())
+		{
+			MRPT_LOG_DEBUG_STREAM("Unregistering from server.");
+			doUnregisterClient();
+		}
 	}
 	catch (const std::exception& e)
 	{
