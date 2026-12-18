@@ -44,7 +44,8 @@ inserting objects), the GUI, and topics. Each step lasts ``<simul_timestep>``
   `simulation_interfaces <https://github.com/ros-simulation/simulation_interfaces>`_
   package (see :ref:`dynamic-worlds`). While paused, ``/clock`` keeps being
   published (with the same time), while TF, odometry and the other state
-  topics are only published again after steps.
+  topics are only published again after steps (so a pose set while paused
+  shows up there with the next step).
 
   .. code-block:: bash
 

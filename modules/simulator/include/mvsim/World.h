@@ -1215,7 +1215,8 @@ class World : public mrpt::system::COutputLogger
 	mutable std::mutex simulableObjectsMtx_;
 
 	/** Runs one individual time step */
-	void internal_one_timestep(double dt);
+	/// \return false if it did not run (the simulator is closing)
+	bool internal_one_timestep(double dt);
 
 	/// Held while a step runs or the world changes. Recursive, so that code
 	/// called from a step (e.g. callbacks) can also take it.

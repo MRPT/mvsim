@@ -286,6 +286,9 @@ void Client::doUnregisterClient()
 	if (zmq_poll(&item, 1, kUnregisterTimeoutMs) <= 0)
 	{
 		MRPT_LOG_WARN("No answer from the server to the unregister request.");
+		// Neither wait for the request to go out when closing:
+		const int linger = 0;
+		zmq_setsockopt(static_cast<void*>(s), ZMQ_LINGER, &linger, sizeof(linger));
 		return;
 	}
 	const zmq::message_t reply = mvsim::receiveMessage(s);

@@ -692,12 +692,26 @@ mvsim_msgs::SrvStepSimulationAnswer World::srv_step_simulation(
 {
 	mvsim_msgs::SrvStepSimulationAnswer ans;
 	const size_t numSteps = req.steps();
-	// Set if this call gives up, so that no more steps run after the answer:
-	auto cancelled = std::make_shared<std::atomic_bool>(false);
+	// Each step is admitted atomically, so none starts once this call gives up:
+	enum : int
+	{
+		kIdle = 0,
+		kStepping,
+		kCancelled
+	};
+	auto state = std::make_shared<std::atomic_int>(kIdle);
+	const auto cancel = [&state](const std::string& why)
+	{
+		if (state->exchange(kCancelled) == kStepping)
+		{
+			return why + " (one step was still running)";
+		}
+		return why;
+	};
 	try
 	{
 		auto fut = runInSimulationThread(
-			[this, numSteps, cancelled]()
+			[this, numSteps, state]()
 			{
 				if (!isPaused())
 				{
@@ -705,7 +719,15 @@ mvsim_msgs::SrvStepSimulationAnswer World::srv_step_simulation(
 				}
 				for (size_t i = 0; i < numSteps; i++)
 				{
-					if (*cancelled || runSimulationSteps(1) == 0)
+					int expected = kIdle;
+					if (!state->compare_exchange_strong(expected, kStepping))
+					{
+						THROW_EXCEPTION_FMT("Interrupted after %zu of %zu steps", i, numSteps);
+					}
+					const bool done = runSimulationSteps(1) == 1;
+					expected = kStepping;
+					state->compare_exchange_strong(expected, kIdle);  // unless cancelled
+					if (!done)
 					{
 						THROW_EXCEPTION_FMT("Interrupted after %zu of %zu steps", i, numSteps);
 					}
@@ -719,8 +741,7 @@ mvsim_msgs::SrvStepSimulationAnswer World::srv_step_simulation(
 		{
 			if (simulator_must_close())
 			{
-				*cancelled = true;
-				THROW_EXCEPTION("The simulator is closing");
+				THROW_EXCEPTION(cancel("The simulator is closing"));
 			}
 			const double t = get_simul_time();
 			const double now = mrpt::Clock::nowDouble();
@@ -733,8 +754,7 @@ mvsim_msgs::SrvStepSimulationAnswer World::srv_step_simulation(
 				now - lastProgress >
 				std::chrono::duration<double>(kSimulationThreadTimeout).count())
 			{
-				*cancelled = true;
-				THROW_EXCEPTION("Timeout waiting for the simulation thread");
+				THROW_EXCEPTION(cancel("Timeout waiting for the simulation thread"));
 			}
 		}
 		fut.get();

@@ -327,6 +327,24 @@ void testSetMovingState()
 	EXPECT_GT(box.getRefVelocityLocal().vx, 0.4);
 	EXPECT_LT(box.getPose().x, 10.0);  // heading 180 deg: moving towards -X
 
+	// A block without a Box2D body reports the velocity it was given, in its own
+	// frame, also with a heading:
+	{
+		mvsim::World w2;
+		w2.load_from_XML(worldXml(
+			"<block name=\"ghost\"><intangible>true</intangible><zmin>0</zmin><zmax>0.5</zmax>"
+			"<shape><pt>-0.25 -0.25</pt><pt>0.25 -0.25</pt><pt>0.25 0.25</pt>"
+			"<pt>-0.25 0.25</pt></shape><init_pose>5 5 90</init_pose>"
+			"<init_vel>0.7 0 0</init_vel></block>"));
+		auto& ghost = *w2.getListOfBlocks().find("ghost")->second;
+		EXPECT_NEAR(ghost.getRefVelocityLocal().vx, 0.7, 1e-9);
+		EXPECT_NEAR(ghost.getRefVelocityGlobal().vy, 0.7, 1e-9);
+
+		EXPECT_TRUE(setState(w2, "ghost", {5, 5, 0, M_PI, 0, 0}, mrpt::math::TTwist2D(0.3, 0, 0)));
+		EXPECT_NEAR(ghost.getRefVelocityLocal().vx, 0.3, 1e-9);
+		EXPECT_NEAR(ghost.getRefVelocityGlobal().vx, -0.3, 1e-9);
+	}
+
 	EXPECT_FALSE(setState(w, "no_such_object", {0, 0, 0, 0, 0, 0}, std::nullopt));
 }
 

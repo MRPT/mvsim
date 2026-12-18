@@ -194,9 +194,9 @@ size_t World::runSimulationSteps(size_t numSteps)
 	const double dt = get_simul_timestep();
 	ASSERT_(dt > 0);
 	size_t i = 0;
-	for (; i < numSteps && !simulator_must_close(); i++)
+	while (i < numSteps && internal_one_timestep(dt))
 	{
-		internal_one_timestep(dt);
+		i++;
 	}
 	return i;
 }
@@ -232,11 +232,11 @@ void World::internalCopyObjectState(const std::string& name, const Simulable& ob
 }
 
 /** Runs one individual time step */
-void World::internal_one_timestep(double dt)
+bool World::internal_one_timestep(double dt)
 {
 	if (simulator_must_close())
 	{
-		return;
+		return false;
 	}
 	std::lock_guard<std::recursive_mutex> lck(simulationStepRunningMtx_);
 
@@ -402,6 +402,7 @@ void World::internal_one_timestep(double dt)
 	{
 		timlogger_.registerUserMeasure("timestep.too_slow_alert", ts);
 	}
+	return true;
 }
 
 double World::get_simul_timestep() const

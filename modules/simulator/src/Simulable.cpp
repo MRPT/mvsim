@@ -706,9 +706,9 @@ void Simulable::setRefVelocityLocal(const mrpt::math::TTwist2D& dq)
 	}
 	else
 	{
-		// No Box2D body: store as-is (body frame)
-		dq_ = dq;
-		dq_com_ = dq;
+		// No Box2D body: also stored in global coordinates
+		dq_ = dq.rotated(q_.yaw);
+		dq_com_ = dq_;
 	}
 }
 
@@ -721,24 +721,16 @@ void Simulable::setPoseAndVelocity(
 	{
 		// Move the Box2D body now, so setRefVelocityLocal() rotates the velocity
 		// with the new heading:
-		{
-			std::unique_lock lck(q_mtx_);
-			const auto qq = simulable_parent_->applyWorldRenderOffset(p);
-			b2dBody_->SetTransform(
-				b2Vec2(static_cast<float>(qq.x), static_cast<float>(qq.y)),
-				static_cast<float>(p.yaw));
-		}
-		setRefVelocityLocal(dqLocal);
+		std::unique_lock lck(q_mtx_);
+		const auto qq = simulable_parent_->applyWorldRenderOffset(p);
+		b2dBody_->SetTransform(
+			b2Vec2(static_cast<float>(qq.x), static_cast<float>(qq.y)), static_cast<float>(p.yaw));
 	}
 
-	std::unique_lock lck(q_mtx_);
-	if (!b2dBody_)
-	{
-		// Stored in global coordinates, as for objects with a body:
-		dq_ = dqLocal.rotated(p.yaw);
-		dq_com_ = dq_;
-	}
+	setRefVelocityLocal(dqLocal);
+
 	// No acceleration in the next step:
+	std::unique_lock lck(q_mtx_);
 	former_dq_ = dq_;
 	ddq_lin_ = mrpt::math::TVector3D(0, 0, 0);
 }
