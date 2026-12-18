@@ -119,6 +119,18 @@ void World::internal_initialize()
 	getTimeLogger().setMinLoggingLevel(this->getMinLoggingLevel());
 	remoteResources_.setMinLoggingLevel(this->getMinLoggingLevel());
 
+	// Object states for the services, also before the first step (e.g. paused):
+	{
+		auto lckObjs = mrpt::lockHelper(simulableObjectsMtx_);
+		for (const auto& [name, obj] : simulableObjects_)
+		{
+			if (obj)
+			{
+				internalCopyObjectState(name, *obj);
+			}
+		}
+	}
+
 	initialized_ = true;
 }
 

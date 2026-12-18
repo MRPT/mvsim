@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+package mvsim_msgs;
+
+// Changes the simulation state (service "set_simulation_state"). Fields left
+// unset are not changed.
+message SrvSetSimulationState {
+  // Pauses (true) or resumes (false) the simulation. While paused, the
+  // simulation time only advances with "step_simulation".
+  optional bool paused = 1;
+}

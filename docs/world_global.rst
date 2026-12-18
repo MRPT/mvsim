@@ -13,6 +13,9 @@ Available parameters (all are optional):
   why there is a "magic" value of ``T`` of ``0`` (the default) which automatically
   analyze all sensors and sets this timestep accordingly to ensure no reading is lost.
 
+- ``<start_paused>false</start_paused>``. If ``true``, the simulation starts paused,
+  e.g. for clients that run it step by step. Refer to :ref:`simulation-control`.
+
 - ``<gravity>9.81</gravity>``. Gravity acceleration (m/s²), in the negative Z axis 
   direction (i.e. downwards).
 

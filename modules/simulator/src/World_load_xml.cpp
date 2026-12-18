@@ -98,6 +98,7 @@ void World::load_from_XML(const std::string& xml_text, const std::string& fileNa
 	// ------------------------------------------------
 	// Process all xml nodes
 	// ------------------------------------------------
+	startPaused_ = false;
 	xml_node<>* node = root->first_node();
 	while (node)
 	{
@@ -105,6 +106,11 @@ void World::load_from_XML(const std::string& xml_text, const std::string& fileNa
 
 		// Move on to next node:
 		node = node->next_sibling(nullptr);
+	}
+
+	if (startPaused_)
+	{
+		setPaused(true);
 	}
 
 	internal_initialize();

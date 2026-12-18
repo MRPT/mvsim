@@ -31,14 +31,28 @@ void World::run_simulation(double dt)
 	internalRunSimulationThreadTasks();
 
 	const double t0 = mrpt::Clock::nowDouble();
-	const auto prevRunStart = lastRunSimulWallclock_;
-	runSimulStartWallclock_ = t0;
+	const bool paused = isPaused();
 
-	// Define start of simulation time:
+	// Define start of simulation time (also if paused, for the timestamps):
 	if (!simul_start_wallclock_time_.has_value())
 	{
-		simul_start_wallclock_time_ = t0 - dt;
+		simul_start_wallclock_time_ = t0 - (paused ? get_simul_time() : dt);
 	}
+
+	// While paused, only runSimulationSteps() advances the time:
+	if (paused)
+	{
+		// Do not measure across the pause:
+		lastRunSimulWallclock_.reset();
+		auto lckPerf = mrpt::lockHelper(perfStatsMtx_);
+		perfStatsCurrent_ = {};
+		perfWindowStartSim_.reset();
+		perfWindowStartWall_.reset();
+		return;
+	}
+
+	const auto prevRunStart = lastRunSimulWallclock_;
+	runSimulStartWallclock_ = t0;
 
 	timlogger_.registerUserMeasure("run_simulation.dt", dt);
 
@@ -65,7 +79,8 @@ void World::run_simulation(double dt)
 	ASSERT_(simulTimestep > 0);
 
 	// Run in time steps:
-	const double end_time = get_simul_time() + dt;
+	const double start_time = get_simul_time();
+	const double end_time = start_time + dt;
 	// tolerance for rounding errors summing time steps
 	const double timetol = 1e-4;
 	while (get_simul_time() < (end_time - timetol))
@@ -82,7 +97,8 @@ void World::run_simulation(double dt)
 
 		// IMPORTANT: This must be inside the loop to allow breaking if we are
 		// closing the app and simulatedTime is not ticking anymore.
-		if (simulator_must_close())
+		// A pause also takes effect right after the current step.
+		if (simulator_must_close() || isPaused())
 		{
 			break;
 		}
@@ -107,7 +123,8 @@ void World::run_simulation(double dt)
 	// representative:
 	if (worldReadyWallclock_ > 0)
 	{
-		updateCpuUsage(dt, t1 - t0);
+		// (a pause may have ended the call earlier)
+		updateCpuUsage(get_simul_time() - start_time, t1 - t0);
 	}
 }
 
@@ -164,12 +181,62 @@ void World::updateCpuUsage(double simulTime, double cpuTime)
 	}
 }
 
+size_t World::runSimulationSteps(size_t numSteps)
+{
+	ASSERT_(initialized_);
+
+	// Define start of simulation time:
+	if (!simul_start_wallclock_time_.has_value())
+	{
+		simul_start_wallclock_time_ = mrpt::Clock::nowDouble() - get_simul_time();
+	}
+
+	const double dt = get_simul_timestep();
+	ASSERT_(dt > 0);
+	size_t i = 0;
+	while (i < numSteps && internal_one_timestep(dt))
+	{
+		i++;
+	}
+	return i;
+}
+
+bool World::setObjectState(
+	const std::string& name, const mrpt::math::TPose3D& pose,
+	const std::optional<mrpt::math::TTwist2D>& dqLocal)
+{
+	const auto it = simulableObjects_.find(name);
+	if (it == simulableObjects_.end() || !it->second)
+	{
+		return false;
+	}
+	auto& obj = *it->second;
+	if (dqLocal)
+	{
+		obj.setPoseAndVelocity(pose, *dqLocal);
+	}
+	else
+	{
+		obj.setPose(pose);
+	}
+
+	internalCopyObjectState(name, obj);
+	return true;
+}
+
+void World::internalCopyObjectState(const std::string& name, const Simulable& obj)
+{
+	auto lckCopy = mrpt::lockHelper(copy_of_objects_dynstate_mtx_);
+	copy_of_objects_dynstate_pose_[name] = obj.getPose();
+	copy_of_objects_dynstate_twist_[name] = obj.getRefVelocityLocal();
+}
+
 /** Runs one individual time step */
-void World::internal_one_timestep(double dt)
+bool World::internal_one_timestep(double dt)
 {
 	if (simulator_must_close())
 	{
-		return;
+		return false;
 	}
 	std::lock_guard<std::recursive_mutex> lck(simulationStepRunningMtx_);
 
@@ -335,6 +402,7 @@ void World::internal_one_timestep(double dt)
 	{
 		timlogger_.registerUserMeasure("timestep.too_slow_alert", ts);
 	}
+	return true;
 }
 
 double World::get_simul_timestep() const

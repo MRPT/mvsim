@@ -133,6 +133,18 @@ class Simulable
 	 */
 	void setRefVelocityLocal(const mrpt::math::TTwist2D& dq);
 
+	/** Sets the pose and the velocity (as in setRefVelocityLocal()) at once,
+	 * e.g. to reset an object: unlike setPose(), the former velocity is not
+	 * kept, and the next time step sees no acceleration. Vehicles also make
+	 * their wheels roll at the new velocity, and leave the jump out of their
+	 * odometry. Their controllers are not changed.
+	 *
+	 * It must not run concurrently with a simulation step: call it while
+	 * holding getListOfSimulableObjectsMtx(), or from the simulation thread.
+	 */
+	virtual void setPoseAndVelocity(
+		const mrpt::math::TPose3D& p, const mrpt::math::TTwist2D& dqLocal);
+
 	/// Alternative to getPose()
 	mrpt::poses::CPose2D getCPose2D() const;
 

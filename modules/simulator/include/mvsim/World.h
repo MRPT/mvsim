@@ -101,6 +101,14 @@ class SrvStopVideoRecording;
 class SrvStopVideoRecordingAnswer;
 class SrvGetVideoRecordingStatus;
 class SrvGetVideoRecordingStatusAnswer;
+class SrvSetPoseTwist;
+class SrvSetPoseTwistAnswer;
+class SrvGetSimulationState;
+class SrvGetSimulationStateAnswer;
+class SrvSetSimulationState;
+class SrvSetSimulationStateAnswer;
+class SrvStepSimulation;
+class SrvStepSimulationAnswer;
 }  // namespace mvsim_msgs
 #endif
 
@@ -297,6 +305,23 @@ class World : public mrpt::system::COutputLogger
 	 * "dt".
 	 */
 	void run_simulation(double dt);
+
+	/** Pauses or resumes the simulation. While paused, run_simulation() does
+	 * not advance the simulation time, but still runs the tasks given to
+	 * runInSimulationThread() (e.g. to call runSimulationSteps()). The world
+	 * XML tag `<start_paused>` sets the initial state.
+	 * \sa isPaused() */
+	void setPaused(bool paused) { paused_ = paused; }
+
+	/// \sa setPaused()
+	bool isPaused() const { return paused_; }
+
+	/** Runs `numSteps` time steps of get_simul_timestep() right away, also
+	 * while paused (e.g. to advance a paused simulation step by step).
+	 * It must not run concurrently with run_simulation(): call it from the
+	 * thread that runs the simulation, or through runInSimulationThread().
+	 * \return The number of steps run: fewer if the simulator is closing. */
+	size_t runSimulationSteps(size_t numSteps);
 
 	void insert_vehicle(const VehicleBase::Ptr& veh);
 
@@ -590,6 +615,19 @@ class World : public mrpt::system::COutputLogger
 	SimulableList& getListOfSimulableObjects() { return simulableObjects_; }
 	const SimulableList& getListOfSimulableObjects() const { return simulableObjects_; }
 	auto& getListOfSimulableObjectsMtx() { return simulableObjectsMtx_; }
+
+	/** Sets the pose of the simulable object `name`, and also its velocity if
+	 * given (see Simulable::setPoseAndVelocity()); otherwise the velocity is
+	 * kept, as in Simulable::setPose(). Unlike those methods, this one updates
+	 * the object states returned by getGroundTruthSnapshot() and the services
+	 * right away, so they see the change before the next time step (e.g.
+	 * while paused).
+	 * Call it while holding getListOfSimulableObjectsMtx().
+	 * \return false if there is no such object (runtime objects are not
+	 * simulable, see runtimeObjects()). */
+	bool setObjectState(
+		const std::string& name, const mrpt::math::TPose3D& pose,
+		const std::optional<mrpt::math::TTwist2D>& dqLocal = std::nullopt);
 
 	mrpt::system::CTimeLogger& getTimeLogger() { return timlogger_; }
 
@@ -898,7 +936,12 @@ class World : public mrpt::system::COutputLogger
 		{"ground_truth_rate", {"%lf", &ground_truth_rate_}},
 		{"max_slope_to_collide", {"%lf", &max_slope_to_collide_}},
 		{"min_slope_to_collide", {"%lf", &min_slope_to_collide_}},
+		{"start_paused", {"%bool", &startPaused_}},
 	};
+
+	/// See setPaused(). `<start_paused>` is applied when the world is loaded.
+	std::atomic_bool paused_ = false;
+	bool startPaused_ = false;
 
 	/** User-defined variables as defined via `<variable name='' value='' />`
 	 * tags in the World xml file, for use within `$f{}` expressions */
@@ -1172,7 +1215,8 @@ class World : public mrpt::system::COutputLogger
 	mutable std::mutex simulableObjectsMtx_;
 
 	/** Runs one individual time step */
-	void internal_one_timestep(double dt);
+	/// \return false if it did not run (the simulator is closing)
+	bool internal_one_timestep(double dt);
 
 	/// Held while a step runs or the world changes. Recursive, so that code
 	/// called from a step (e.g. callbacks) can also take it.
@@ -1446,6 +1490,8 @@ class World : public mrpt::system::COutputLogger
 	size_t postStepCallbacksLastId_ = 0;
 	std::recursive_mutex postStepCallbacksMtx_;
 	double copy_of_objects_dynstate_time_ = 0;
+	/// Stores the current pose and velocity of `obj` in the copies above
+	void internalCopyObjectState(const std::string& name, const Simulable& obj);
 	mutable std::recursive_mutex copy_of_objects_dynstate_mtx_;
 
 	std::set<std::string> reset_collision_flags_;
@@ -1626,6 +1672,13 @@ class World : public mrpt::system::COutputLogger
 		const mvsim_msgs::SrvStopVideoRecording& req);
 	mvsim_msgs::SrvGetVideoRecordingStatusAnswer srv_get_video_recording_status(
 		const mvsim_msgs::SrvGetVideoRecordingStatus& req);
+	mvsim_msgs::SrvSetPoseTwistAnswer srv_set_pose_twist(const mvsim_msgs::SrvSetPoseTwist& req);
+	mvsim_msgs::SrvGetSimulationStateAnswer srv_get_simulation_state(
+		const mvsim_msgs::SrvGetSimulationState& req);
+	mvsim_msgs::SrvSetSimulationStateAnswer srv_set_simulation_state(
+		const mvsim_msgs::SrvSetSimulationState& req);
+	mvsim_msgs::SrvStepSimulationAnswer srv_step_simulation(
+		const mvsim_msgs::SrvStepSimulation& req);
 #endif
 };
 }  // namespace mvsim

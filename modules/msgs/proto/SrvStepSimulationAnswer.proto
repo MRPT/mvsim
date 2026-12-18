@@ -1,0 +1,12 @@
+syntax = "proto2";
+
+package mvsim_msgs;
+
+message SrvStepSimulationAnswer {
+  /* Should be checked */
+  required bool success = 1;
+  optional string errorMessage = 2;
+
+  // Simulation time (seconds) after the steps
+  optional double simulTime = 3;
+}

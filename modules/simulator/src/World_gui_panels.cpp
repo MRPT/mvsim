@@ -663,6 +663,39 @@ void World::GUI::draw_status_bar()
 				mrpt::system::formatTimeInterval(parent_.get_simul_time()).c_str());
 			ImGui::Separator();
 
+			// Pause, resume, and single steps while paused:
+			if (parent_.isPaused())
+			{
+				if (ImGui::SmallButton(ICON_MS_PLAY_ARROW "##resume"))
+				{
+					parent_.setPaused(false);
+				}
+				if (ImGui::IsItemHovered())
+				{
+					ImGui::SetTooltip("Resume the simulation");
+				}
+				if (ImGui::SmallButton(ICON_MS_SKIP_NEXT "##step"))
+				{
+					World* w = &parent_;
+					w->runInSimulationThread([w]() { w->runSimulationSteps(1); });
+				}
+				if (ImGui::IsItemHovered())
+				{
+					ImGui::SetTooltip(
+						"Run one time step (%.03f ms)", 1e3 * parent_.get_simul_timestep());
+				}
+				ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "PAUSED");
+			}
+			else if (ImGui::SmallButton(ICON_MS_PAUSE "##pause"))
+			{
+				parent_.setPaused(true);
+			}
+			else if (ImGui::IsItemHovered())
+			{
+				ImGui::SetTooltip("Pause the simulation");
+			}
+			ImGui::Separator();
+
 			// Video recording:
 			const auto rec = parent_.videoRecorder_.status();
 			if (rec.recording)

@@ -21,6 +21,7 @@ MVSim: a lightweight MultiVehicle Simulator
    teleoperation
    ros2_control
    dynamic_worlds
+   simulation_control
    runtime_objects
    video_recording
    mvsim-cli

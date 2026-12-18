@@ -1,0 +1,18 @@
+syntax = "proto2";
+
+package mvsim_msgs;
+
+message SrvGetSimulationStateAnswer {
+  /* Should be checked */
+  required bool success = 1;
+  optional string errorMessage = 2;
+
+  // Simulation time (seconds)
+  optional double simulTime = 3;
+  // Physics time step (seconds)
+  optional double timestep = 4;
+  // Whether the simulation is paused (see "set_simulation_state")
+  optional bool paused = 5;
+  // Simulated seconds per wall clock second, smoothed
+  optional double realtimeFactorAchieved = 6;
+}

@@ -201,8 +201,13 @@ void Client::shutdown() noexcept
 	}
 	try
 	{
-		MRPT_LOG_DEBUG_STREAM("Unregistering from server.");
-		doUnregisterClient();
+		// A server that is gone (e.g. after its "shutdown" service) would never
+		// answer:
+		if (connected())
+		{
+			MRPT_LOG_DEBUG_STREAM("Unregistering from server.");
+			doUnregisterClient();
+		}
 	}
 	catch (const std::exception& e)
 	{
@@ -274,7 +279,18 @@ void Client::doUnregisterClient()
 	rnq.set_nodename(nodeName_);
 	mvsim::sendMessage(rnq, s);
 
-	//  Get the reply.
+	// Get the reply, with a bounded wait: a server that exits meanwhile never
+	// answers.
+	constexpr long kUnregisterTimeoutMs = 2000;
+	zmq_pollitem_t item{static_cast<void*>(s), 0, ZMQ_POLLIN, 0};
+	if (zmq_poll(&item, 1, kUnregisterTimeoutMs) <= 0)
+	{
+		MRPT_LOG_WARN("No answer from the server to the unregister request.");
+		// Neither wait for the request to go out when closing:
+		const int linger = 0;
+		zmq_setsockopt(static_cast<void*>(s), ZMQ_LINGER, &linger, sizeof(linger));
+		return;
+	}
 	const zmq::message_t reply = mvsim::receiveMessage(s);
 
 	mvsim_msgs::GenericAnswer rna;

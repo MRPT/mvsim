@@ -18,6 +18,7 @@
 
 #include <cmath>
 #include <fstream>
+#include <optional>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -85,10 +86,11 @@ bool nameInUse(mvsim::World& w, const std::string& name)
 void MVSimNode::initSimulationInterfacesServices()
 {
 	using namespace simulation_interfaces::srv;
+	using simulation_interfaces::msg::SimulationState;
 	using simulation_interfaces::msg::SimulatorFeatures;
 
 	// These run in the ROS spin thread, the same that runs the simulation, so
-	// they can insert and remove entities directly.
+	// they can insert and remove entities, or run steps, directly.
 
 	simInterfacesServices_.spawn = n_->create_service<SpawnEntity>(
 		"spawn_entity",
@@ -318,14 +320,15 @@ void MVSimNode::initSimulationInterfacesServices()
 			auto& objs = mvsim_world_->getListOfSimulableObjects();
 			if (auto it = objs.find(req->entity); it != objs.end())
 			{
-				if (setPose)
+				if (setPose || setTwist)
 				{
-					it->second->setPose(pose);
-				}
-				if (setTwist)
-				{
-					const double yaw = setPose ? pose.yaw : it->second->getPose().yaw;
-					it->second->setRefVelocityLocal(toLocal(twistGlobal, yaw));
+					const auto newPose = setPose ? pose : it->second->getPose();
+					std::optional<mrpt::math::TTwist2D> twist;
+					if (setTwist)
+					{
+						twist = toLocal(twistGlobal, newPose.yaw);
+					}
+					mvsim_world_->setObjectState(req->entity, newPose, twist);
 				}
 				setResult(res->result, Result::RESULT_OK);
 				return;
@@ -339,6 +342,72 @@ void MVSimNode::initSimulationInterfacesServices()
 			setResult(res->result, Result::RESULT_NOT_FOUND, "No entity: " + req->entity);
 		});
 
+	simInterfacesServices_.getSimState = n_->create_service<GetSimulationState>(
+		"get_simulation_state",
+		[this](
+			const std::shared_ptr<GetSimulationState::Request>,
+			std::shared_ptr<GetSimulationState::Response> res)
+		{
+			res->state.state = mvsim_world_->isPaused() ? SimulationState::STATE_PAUSED
+														: SimulationState::STATE_PLAYING;
+			setResult(res->result, Result::RESULT_OK);
+		});
+
+	simInterfacesServices_.setSimState = n_->create_service<SetSimulationState>(
+		"set_simulation_state",
+		[this](
+			const std::shared_ptr<SetSimulationState::Request> req,
+			std::shared_ptr<SetSimulationState::Response> res)
+		{
+			const auto target = req->state.state;
+			if (target != SimulationState::STATE_PLAYING && target != SimulationState::STATE_PAUSED)
+			{
+				setResult(
+					res->result, Result::RESULT_FEATURE_UNSUPPORTED,
+					"Only STATE_PLAYING and STATE_PAUSED are supported");
+				return;
+			}
+			const bool pause = target == SimulationState::STATE_PAUSED;
+			if (mvsim_world_->isPaused() == pause)
+			{
+				setResult(res->result, SetSimulationState::Response::ALREADY_IN_TARGET_STATE);
+				return;
+			}
+			mvsim_world_->setPaused(pause);
+			setResult(res->result, Result::RESULT_OK);
+		});
+
+	simInterfacesServices_.step = n_->create_service<StepSimulation>(
+		"step_simulation",
+		[this](
+			const std::shared_ptr<StepSimulation::Request> req,
+			std::shared_ptr<StepSimulation::Response> res)
+		{
+			if (!mvsim_world_->isPaused())
+			{
+				setResult(
+					res->result, Result::RESULT_OPERATION_FAILED,
+					"The simulation must be paused to run steps");
+				return;
+			}
+			try
+			{
+				const size_t done = mvsim_world_->runSimulationSteps(req->steps);
+				if (done < req->steps)
+				{
+					setResult(
+						res->result, Result::RESULT_OPERATION_FAILED,
+						"Interrupted after " + std::to_string(done) + " steps");
+					return;
+				}
+				setResult(res->result, Result::RESULT_OK);
+			}
+			catch (const std::exception& e)
+			{
+				setResult(res->result, Result::RESULT_OPERATION_FAILED, e.what());
+			}
+		});
+
 	simInterfacesServices_.features = n_->create_service<GetSimulatorFeatures>(
 		"get_simulator_features",
 		[](const std::shared_ptr<GetSimulatorFeatures::Request>,
@@ -346,9 +415,16 @@ void MVSimNode::initSimulationInterfacesServices()
 		{
 			auto& f = res->features;
 			f.features = {
-				SimulatorFeatures::SPAWNING, SimulatorFeatures::DELETING,
+				SimulatorFeatures::SPAWNING,
+				SimulatorFeatures::DELETING,
 				SimulatorFeatures::SPAWNING_RESOURCE_STRING,
-				SimulatorFeatures::ENTITY_STATE_GETTING, SimulatorFeatures::ENTITY_STATE_SETTING};
+				SimulatorFeatures::ENTITY_STATE_GETTING,
+				SimulatorFeatures::ENTITY_STATE_SETTING,
+				SimulatorFeatures::SIMULATION_STATE_GETTING,
+				SimulatorFeatures::SIMULATION_STATE_SETTING,
+				SimulatorFeatures::SIMULATION_STATE_PAUSE,
+				SimulatorFeatures::STEP_SIMULATION_SINGLE,
+				SimulatorFeatures::STEP_SIMULATION_MULTIPLE};
 			f.spawn_formats = {"mvsim_xml"};
 			f.custom_info =
 				"Entities are given as MVSim world XML (<vehicle>, <block>, <element>...). See "

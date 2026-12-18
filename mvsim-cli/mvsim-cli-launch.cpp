@@ -12,6 +12,7 @@
 #include <mrpt/system/os.h>	 // consoleColorAndStyle()
 #include <mvsim/World.h>
 
+#include <algorithm>
 #include <atomic>
 #include <csignal>	// sigaction
 #include <rapidxml_utils.hpp>
@@ -287,7 +288,7 @@ Available options:
 	}
 
 	// Run simulation:
-	const double tAbsInit = mrpt::Clock::nowDouble();
+	double tAbsInit = mrpt::Clock::nowDouble();
 	const double rtFactor = cli->argRealTimeFactor;
 	bool doExit = false;
 
@@ -319,12 +320,24 @@ Available options:
 		}
 
 		// Simulate:
-		if (incrTimeSteps > 0)
+		const bool paused = app->world.isPaused();
+		if (incrTimeSteps > 0 || paused)
 		{
-			app->world.run_simulation(incrTimeSteps * app->world.get_simul_timestep());
+			// (while paused, it only runs the requested steps and tasks)
+			app->world.run_simulation(std::max(incrTimeSteps, 1) * app->world.get_simul_timestep());
 		}
 
-		if (!asFastAsPossible)
+		if (paused)
+		{
+			// Go on from the current time when resumed, without catching up:
+			if (!asFastAsPossible)
+			{
+				tAbsInit = mrpt::Clock::nowDouble() - app->world.get_simul_time() / rtFactor;
+			}
+			// Short, to run step requests with little delay:
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		else if (!asFastAsPossible)
 		{
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
 		}

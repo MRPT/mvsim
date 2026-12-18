@@ -24,6 +24,19 @@ if(MVSIM_WITH_PYTHON AND MVSIM_WITH_ZMQ)
   )
   # Fail instead of hanging forever if the server never comes up:
   set_tests_properties(Still2DLidarRanges PROPERTIES TIMEOUT 300)
+
+  # Pause, steps and state reset, as e.g. a learning environment does:
+  add_test(
+      NAME PythonSimulationControl
+      COMMAND ${CMAKE_COMMAND}
+      -E env
+          PYTHONPATH=${MVSIM_PYTHON_BUILD_DIRECTORY}:$ENV{PYTHONPATH}
+          LD_LIBRARY_PATH=${MVSIM_COMMS_LIB_PATH}:${MVSIM_MSGS_LIB_PATH}:${MVSIM_SIMULATOR_LIB_PATH}:$ENV{LD_LIBRARY_PATH}
+          TESTS_DIR=${TESTS_DIR}
+          MVSIM_CLI_EXE_PATH=${MVSIM_CLI_EXE_PATH}
+          ${MVSIM_PYTHON3_EXECUTABLE} ${TESTS_DIR}/test-simulation-control.py
+  )
+  set_tests_properties(PythonSimulationControl PROPERTIES TIMEOUT 300)
   # Not needed?
   #    LD_LIBRARY_PATH=${CMAKE_BINARY_DIR}/modules/comms/lib/:${CMAKE_BINARY_DIR}/modules/simulator/lib/:${CMAKE_BINARY_DIR}/modules/msgs/lib/:$ENV{LD_LIBRARY_PATH}
 endif()
@@ -163,6 +176,12 @@ mvsim_add_test(
 mvsim_add_test(
 	TARGET test_runtime_entities
 	SOURCES test_runtime_entities.cpp
+	LINK_LIBRARIES mvsim::simulator
+	)
+
+mvsim_add_test(
+	TARGET test_simulation_control
+	SOURCES test_simulation_control.cpp
 	LINK_LIBRARIES mvsim::simulator
 	)
 

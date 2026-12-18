@@ -61,7 +61,10 @@ Service                        Description
 ``delete_entity``              Removes an entity by name.
 ``get_entities``               Names of all entities, optionally filtered by a regular expression.
 ``get_entity_state``           Pose and velocity of an entity, in the ``world_frame_id`` frame.
-``set_entity_state``           Moves an entity, and/or sets its velocity.
+``set_entity_state``           Moves an entity, and/or sets its velocity (see :ref:`simulation-control`).
+``get_simulation_state``       Whether the simulation is playing or paused.
+``set_simulation_state``       Pauses (``STATE_PAUSED``) or resumes (``STATE_PLAYING``) the simulation.
+``step_simulation``            Runs time steps while paused.
 ``get_simulator_features``     Lists the supported features.
 =============================  =====================================================================
 

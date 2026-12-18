@@ -2,12 +2,13 @@
 #include <mrpt/core/exceptions.h>
 #include <mvsim/Comms/Client.h>
 
+#include <chrono>
 #include <iostream>
+#include <thread>
 
 // mvsim_msgs:
-#include <mvsim/mvsim-msgs/GenericAnswer.pb.h>
-#include <mvsim/mvsim-msgs/SrvSetPose.pb.h>
 #include <mvsim/mvsim-msgs/SrvSetPoseTwist.pb.h>
+#include <mvsim/mvsim-msgs/SrvSetPoseTwistAnswer.pb.h>
 
 int main(int argc, char** argv)
 {
@@ -18,8 +19,8 @@ int main(int argc, char** argv)
 
 		for (int i = 0; i < 20; i++)
 		{
-			// Request:
-			mvsim_msgs::SrvSetPose req;
+			// Request: move "r1", and leave it stopped there
+			mvsim_msgs::SrvSetPoseTwist req;
 
 			req.set_objectid("r1");
 			req.mutable_pose()->set_x(i * 0.50);
@@ -29,8 +30,16 @@ int main(int argc, char** argv)
 			req.mutable_pose()->set_pitch(0.0);
 			req.mutable_pose()->set_roll(0.0);
 
-			mvsim_msgs::GenericAnswer ans;
-			client.callService("set_pose", req, ans);
+			auto* twist = req.mutable_twist();
+			twist->set_vx(0.0);
+			twist->set_vy(0.0);
+			twist->set_vz(0.0);
+			twist->set_wx(0.0);
+			twist->set_wy(0.0);
+			twist->set_wz(0.0);
+
+			mvsim_msgs::SrvSetPoseTwistAnswer ans;
+			client.callService("set_pose_twist", req, ans);
 
 			std::cout << "called service. Input:\n"
 					  << req.DebugString() << "Response:\n"

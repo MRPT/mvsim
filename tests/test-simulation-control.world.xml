@@ -1,0 +1,20 @@
+<mvsim_world version="1.0">
+	<!-- Wait for the client to run steps, see test-simulation-control.py -->
+	<start_paused>true</start_paused>
+	<simul_timestep>0.005</simul_timestep>
+
+	<element class="horizontal_plane">
+		<x_min>-20</x_min> <y_min>-20</y_min>
+		<x_max> 20</x_max> <y_max> 20</y_max>
+	</element>
+
+	<vehicle name="r1">
+		<init_pose>0 0 0</init_pose>
+		<dynamics class="differential">
+			<l_wheel pos="0  0.3" mass="1.0" width="0.05" diameter="0.20" />
+			<r_wheel pos="0 -0.3" mass="1.0" width="0.05" diameter="0.20" />
+			<chassis mass="10.0" zmin="0.05" zmax="0.25" />
+			<controller class="twist_pid" />
+		</dynamics>
+	</vehicle>
+</mvsim_world>

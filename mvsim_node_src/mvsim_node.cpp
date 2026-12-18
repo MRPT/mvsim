@@ -436,11 +436,17 @@ void MVSimNode::spin()
 	const double t_new = realtime_tictac_.Tac();
 	const double wall_gap = t_new - t_old_;
 	double incr_time = realtime_factor_ * wall_gap;
+	const bool paused = mvsim_world_->isPaused();
 
 	// "As fast as possible" mode: a fixed number of steps per call, with no
 	// skipped sensor data (OpenGL sensors already run in lock-step):
 	if (realtime_factor_ <= 0)
 	{
+		if (paused)
+		{
+			// This timer has no period in this mode: do not keep a core busy
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
 		// Back-pressure: let the ROS publishers keep up with the simulation:
 		while (ros_publisher_workers_.pendingTasks() > afapMaxPendingPublications_ && ok())
 		{
@@ -450,7 +456,8 @@ void MVSimNode::spin()
 	}
 
 	// Just in case the computer is *really fast*...
-	if (incr_time < mvsim_world_->get_simul_timestep())
+	// (while paused, run_simulation() only runs the requested steps and tasks)
+	if (incr_time < mvsim_world_->get_simul_timestep() && !paused)
 	{
 		return;
 	}
@@ -482,9 +489,20 @@ void MVSimNode::spin()
 
 	const auto& vehs = mvsim_world_->getListOfVehicles();
 
-	// Publish new state to ROS
+	// Publish new state to ROS (while paused, only the clock until a step
+	// runs, then everything at once: TF listeners refuse the same time stamps
+	// again)
 	// ========================================================================
-	this->spinNotifyROS();
+	if (const double tSim = mvsim_world_->get_simul_time();
+		!paused || tSim != lastNotifiedSimulTime_)
+	{
+		lastNotifiedSimulTime_ = tSim;
+		this->spinNotifyROS(paused /*ignoreRates*/);
+	}
+	else if (ok())
+	{
+		publishClock();
+	}
 
 	// GUI msgs, teleop, etc.
 	// ========================================================================
@@ -1130,8 +1148,22 @@ void MVSimNode::onROSMsgCmdVel(Msg_Twist_CSPtr cmd, mvsim::VehicleBase* veh)
 	}
 }
 
+// Publish "/clock" so downstream nodes can run with use_sim_time:=true.
+// mvsim is the simulation time authority; all header stamps use the same
+// simulation time base (see myNow()). Skipped entirely when
+// disable_sim_time_clock_ is set, restoring pre-sim-clock behavior.
+void MVSimNode::publishClock()
+{
+	if (!disable_sim_time_clock_ && pub_clock_ && mvsim_world_->has_simul_timestamp())
+	{
+		Msg_Clock clockMsg;
+		clockMsg.clock = mrpt2ros::toROS(mvsim_world_->get_simul_timestamp());
+		pub_clock_->publish(clockMsg);
+	}
+}
+
 /** Publish everything to be published at each simulation iteration */
-void MVSimNode::spinNotifyROS()
+void MVSimNode::spinNotifyROS(bool ignoreRates)
 {
 	if (!mvsim_world_)
 	{
@@ -1144,28 +1176,18 @@ void MVSimNode::spinNotifyROS()
 	{
 		return;
 	}
-	// Publish "/clock" so downstream nodes can run with use_sim_time:=true.
-	// mvsim is the simulation time authority; all header stamps below use the
-	// same simulation time base (see myNow()). Skipped entirely when
-	// disable_sim_time_clock_ is set, restoring pre-sim-clock behavior.
-	// ----------------------------------------------------------------
-	if (!disable_sim_time_clock_ && pub_clock_ && mvsim_world_->has_simul_timestamp())
-	{
-		Msg_Clock clockMsg;
-		clockMsg.clock = mrpt2ros::toROS(mvsim_world_->get_simul_timestamp());
-		pub_clock_->publish(clockMsg);
-	}
+	publishClock();
 
 #if defined(MVSIM_HAS_DIAGNOSTIC_MSGS)
 	publishDiagnostics();
 #endif
 #if PACKAGE_ROS_VERSION == 2
-	publishObjectsGroundTruth();
+	publishObjectsGroundTruth(ignoreRates);
 #endif
 
 	// Publish all TFs for each vehicle:
 	// ---------------------------------------------------------------------
-	if (tim_publish_tf_.Tac() > period_ms_publish_tf_ * 1e-3)
+	if (ignoreRates || tim_publish_tf_.Tac() > period_ms_publish_tf_ * 1e-3)
 	{
 		tim_publish_tf_.Tic();
 
@@ -2481,13 +2503,13 @@ void MVSimNode::onRuntimeObjectMarkers(const Msg_MarkerArray& msg, bool visibleT
 	flush();
 }
 
-void MVSimNode::publishObjectsGroundTruth()
+void MVSimNode::publishObjectsGroundTruth(bool ignoreRate)
 {
 	if (!pub_objects_ground_truth_ || !mvsim_world_->has_simul_timestamp())
 	{
 		return;
 	}
-	if (tim_publish_objects_gt_.Tac() < 1.0 / objects_ground_truth_rate_)
+	if (!ignoreRate && tim_publish_objects_gt_.Tac() < 1.0 / objects_ground_truth_rate_)
 	{
 		return;
 	}

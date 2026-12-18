@@ -1,0 +1,9 @@
+syntax = "proto2";
+
+package mvsim_msgs;
+
+// Runs a number of physics time steps while the simulation is paused (service
+// "step_simulation"). The answer is sent once they have run.
+message SrvStepSimulation {
+  optional uint32 steps = 1 [default = 1];
+}
