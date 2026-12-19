@@ -3,7 +3,8 @@
 # ---------------------------------------------------------------------
 # Controls a simulation through the Python bindings, as e.g. a learning
 # environment does: start paused, run steps, reset the vehicle state with
-# "set_pose_twist", resume and pause again.
+# "set_pose_twist", resume and pause again. Then, closes clients with topic
+# callbacks running.
 # ---------------------------------------------------------------------
 
 from mvsim_comms import pymvsim_comms
@@ -17,6 +18,7 @@ from mvsim_msgs import SrvStepSimulation_pb2, SrvStepSimulationAnswer_pb2
 
 import socket
 import subprocess
+import sys
 import time
 import os
 
@@ -100,6 +102,44 @@ def get_pose(client):
     return ans
 
 
+def close_subscribed_client(how):
+    # Run in a child process, see close_subscribed_clients()
+    received = []
+
+    def on_pose(msg_type, data):
+        received.append(len(data))
+        t = time.time()
+        while time.time() - t < 0.02:  # slow, holding the GIL
+            pass
+
+    sub = pymvsim_comms.mvsim.Client()
+    sub.connect()
+    sub.subscribeTopic('/r1/pose', on_pose)
+    t = time.time()
+    while len(received) < 5:
+        assert time.time() - t < 20, 'No messages from /r1/pose'
+        time.sleep(0.01)
+    if how == 'shutdown':
+        sub.shutdown()
+    del sub
+    print(f'Closed a subscribed client ({how}) after {len(received)} '
+          'messages', flush=True)
+
+
+def close_subscribed_clients(client):
+    # shutdown() and the destructor join the client threads, so they must not
+    # wait forever for a callback that is waiting for the GIL. In a child
+    # process, since such a hang would block every Python thread:
+    set_paused(client, False)
+    for how in ('shutdown', 'del'):
+        try:
+            subprocess.run([sys.executable, __file__, how], check=True,
+                           timeout=60)
+        except subprocess.TimeoutExpired:
+            raise AssertionError(f'Closing a subscribed client ({how}) hangs')
+    set_paused(client, True)
+
+
 def free_tcp_port():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(('', 0))
@@ -159,6 +199,10 @@ def run_test(client):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        close_subscribed_client(sys.argv[1])
+        sys.exit(0)
+
     # A port of our own (see test-still-lidar2d.py):
     os.environ['MVSIM_SERVER_PORT'] = str(free_tcp_port())
 
@@ -181,6 +225,7 @@ if __name__ == "__main__":
 
         try:
             run_test(client)
+            close_subscribed_clients(client)
             print("Test passed.", flush=True)
         finally:
             client.callService(

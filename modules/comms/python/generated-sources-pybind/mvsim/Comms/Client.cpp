@@ -35,8 +35,23 @@ void bind_mvsim_Comms_Client(std::function<pybind11::module&(std::string const& 
 			"are described as Protobuf messages, and communications\\n are done "
 			"via ZMQ sockets.\\n\\n See: https://mvsimulator.readthedocs.io/\\n\\n "
 			"\\n\\n ");
-		cl.def(pybind11::init([]() { return new mvsim::Client(); }));
-		cl.def(pybind11::init<const std::string&>(), pybind11::arg("nodeName"));
+		// Destroying a client joins its threads, which may be waiting for the GIL
+		// to run a callback:
+		const auto makeClient = [](mvsim::Client* c)
+		{
+			return std::shared_ptr<mvsim::Client>(
+				c,
+				[](mvsim::Client* p)
+				{
+					pybind11::gil_scoped_release release;
+					delete p;
+				});
+		};
+		cl.def(pybind11::init([makeClient]() { return makeClient(new mvsim::Client()); }));
+		cl.def(
+			pybind11::init([makeClient](const std::string& nodeName)
+						   { return makeClient(new mvsim::Client(nodeName)); }),
+			pybind11::arg("nodeName"));
 
 		cl.def(
 			"setName", (void(mvsim::Client::*)(const std::string&)) & mvsim::Client::setName,
@@ -65,7 +80,9 @@ void bind_mvsim_Comms_Client(std::function<pybind11::module&(std::string const& 
 			"Shutdowns the communication thread. Blocks until the thread is "
 			"stopped.\\n There is no need to manually call this method, it is "
 			"called upon\\n destruction. \\n\\nC++: mvsim::Client::shutdown() --> "
-			"void");
+			"void",
+			// It joins threads that may be waiting for the GIL to run a callback:
+			pybind11::call_guard<pybind11::gil_scoped_release>());
 
 		// callService: Use a py::bytes lambda wrapper to avoid pybind11
 		// attempting a UTF-8 decode of serialized protobuf binary data.
@@ -77,7 +94,12 @@ void bind_mvsim_Comms_Client(std::function<pybind11::module&(std::string const& 
 			   const pybind11::bytes& inputSerializedMsg) -> pybind11::bytes
 			{
 				const std::string inputStr(inputSerializedMsg);
-				const std::string result = self.callService(serviceName, inputStr);
+				std::string result;
+				{
+					// Topic callbacks may run meanwhile:
+					pybind11::gil_scoped_release release;
+					result = self.callService(serviceName, inputStr);
+				}
 				return pybind11::bytes(result);
 			},
 			"Overload for python wrapper. Calls a service by name, passing a "
@@ -93,12 +115,31 @@ void bind_mvsim_Comms_Client(std::function<pybind11::module&(std::string const& 
 			"subscribeTopic",
 			[](mvsim::Client& self, const std::string& topicName, pybind11::object callback)
 			{
+				// Copies of the C++ callback may be destroyed without the GIL (e.g.
+				// in shutdown()), so they share one Python object:
+				const auto cb = std::shared_ptr<pybind11::object>(
+					new pybind11::object(std::move(callback)),
+					[](pybind11::object* o)
+					{
+						if (!Py_IsInitialized())
+						{
+							return;	 // Python is gone: leak it
+						}
+						pybind11::gil_scoped_acquire acquire;
+						delete o;
+					});
+
+				pybind11::gil_scoped_release release;
 				self.subscribeTopic(
 					topicName,
-					[callback](const std::string& msgType, const std::vector<uint8_t>& data)
+					[cb](const std::string& msgType, const std::vector<uint8_t>& data)
 					{
+						if (!Py_IsInitialized())
+						{
+							return;
+						}
 						pybind11::gil_scoped_acquire acquire;
-						callback(
+						(*cb)(
 							pybind11::str(msgType),
 							pybind11::bytes(
 								reinterpret_cast<const char*>(data.data()), data.size()));

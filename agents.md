@@ -248,7 +248,7 @@ Ready-to-include vehicle and sensor snippets:
 
 ## Python API (`examples_python/`)
 
-Uses ZMQ/Protobuf `Client`. Two packages, built and installed by plain CMake (no setup.py/pip): `mvsim_comms` (pybind11 module `pymvsim_comms`; bindings pre-generated with binder by `modules/generate-python.sh` into `modules/comms/python/generated-sources-pybind/`) and `mvsim_msgs` (protoc `*_pb2.py`, imports made package-relative by `cmake/fix-pb2-imports.cmake`). Staged in `<build>/python` (used by tests via `PYTHONPATH`), installed into `MVSIM_PYTHON_INSTALL_DIR` (default `lib/pythonX.Y/site-packages`, the dir colcon/ROS add to `PYTHONPATH`).
+Uses ZMQ/Protobuf `Client`. Two packages, built and installed by plain CMake (no setup.py/pip): `mvsim_comms` (pybind11 module `pymvsim_comms`; bindings pre-generated with binder by `modules/generate-python.sh` into `modules/comms/python/generated-sources-pybind/`) and `mvsim_msgs` (protoc `*_pb2.py`, imports made package-relative by `cmake/fix-pb2-imports.cmake`). The generated `Client.cpp` has hand edits (bytes in `callService`/`subscribeTopic`; GIL released by `shutdown()`, `callService()`, `subscribeTopic()` and the destructor, which join or wait on threads that run Python callbacks). Staged in `<build>/python` (used by tests via `PYTHONPATH`), installed into `MVSIM_PYTHON_INSTALL_DIR` (default `lib/pythonX.Y/site-packages`, the dir colcon/ROS add to `PYTHONPATH`).
 
 Examples: `subscriber-example.py`, `mvsim-teleop.py`, `simple-obstacle-avoidance.py`, `move-object-example.py`, `spawn-objects-example.py`, `insert-entities-example.py`, `call-shutdown.py`, `toggle-lights.py`, `step-simulation-example.py` (pause, steps, `set_pose_twist` resets), `plot-log-files-4-wheels.py`.
 
