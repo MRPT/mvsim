@@ -68,6 +68,9 @@ mvsim_msgs::SrvSetPoseAnswer World::srv_set_pose(const mvsim_msgs::SrvSetPose& r
 	auto lckListObjs = mrpt::lockHelper(getListOfSimulableObjectsMtx());
 	if (auto itV = simulableObjects_.find(sId); itV != simulableObjects_.end())
 	{
+		// Before the new state, which has had no collisions:
+		ans.set_objectisincollision(itV->second->hadCollision());
+
 		if (req.has_relativeincrement() && req.relativeincrement())
 		{
 			auto p = mrpt::poses::CPose3D(itV->second->getPose());
@@ -91,8 +94,6 @@ mvsim_msgs::SrvSetPoseAnswer World::srv_set_pose(const mvsim_msgs::SrvSetPose& r
 					  req.pose().pitch(), req.pose().roll()});
 		}
 		ans.set_success(true);
-		ans.set_objectisincollision(itV->second->hadCollision());
-		itV->second->resetCollisionFlag();
 	}
 	else if (auto rp = runtimeObjects_.getPose(sId); rp.has_value())
 	{
@@ -143,7 +144,9 @@ mvsim_msgs::SrvGetPoseAnswer World::srv_get_pose(const mvsim_msgs::SrvGetPose& r
 		tw->set_wy(0);
 		tw->set_wz(t.omega);
 
-		ans.set_objectisincollision(copy_of_objects_had_collision_.count(sId) != 0);
+		// Each collision is reported once (reset in the next time step):
+		ans.set_objectisincollision(copy_of_objects_had_collision_.erase(sId) != 0);
+		reset_collision_flags_.insert(sId);
 	}
 	else if (auto rp = runtimeObjects_.getPose(sId); rp.has_value())
 	{
@@ -160,13 +163,6 @@ mvsim_msgs::SrvGetPoseAnswer World::srv_get_pose(const mvsim_msgs::SrvGetPose& r
 	else
 	{
 		ans.set_success(false);
-	}
-
-	lckCopy.unlock();
-
-	{
-		const auto lckPhys = mrpt::lockHelper(reset_collision_flags_mtx_);
-		reset_collision_flags_.insert(sId);
 	}
 	return ans;
 }

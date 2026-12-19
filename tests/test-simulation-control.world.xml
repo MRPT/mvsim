@@ -16,5 +16,10 @@
 			<chassis mass="10.0" zmin="0.05" zmax="0.25" />
 			<controller class="twist_pid" />
 		</dynamics>
+		<!-- Every time step, for the subscribers of test-simulation-control.py -->
+		<publish>
+			<publish_pose_topic>/r1/pose</publish_pose_topic>
+			<publish_pose_period>0</publish_pose_period>
+		</publish>
 	</vehicle>
 </mvsim_world>

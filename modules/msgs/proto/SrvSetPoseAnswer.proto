@@ -10,6 +10,7 @@ message SrvSetPoseAnswer {
 
   optional string errorMessage = 2;
 
+  // Whether the object had collided before this change (see SrvGetPoseAnswer):
   required bool objectIsInCollision = 4;
   
   /* Will be filled in if the request was a relative incremental pose request */
