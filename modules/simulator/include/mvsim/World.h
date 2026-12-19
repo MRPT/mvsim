@@ -1490,12 +1490,14 @@ class World : public mrpt::system::COutputLogger
 	size_t postStepCallbacksLastId_ = 0;
 	std::recursive_mutex postStepCallbacksMtx_;
 	double copy_of_objects_dynstate_time_ = 0;
-	/// Stores the current pose and velocity of `obj` in the copies above
+	/// Stores the current pose, velocity and collision flag of `obj` in the
+	/// copies above
 	void internalCopyObjectState(const std::string& name, const Simulable& obj);
 	mutable std::recursive_mutex copy_of_objects_dynstate_mtx_;
 
+	/// Objects whose collision flag get_pose has reported, to be reset in the
+	/// next time step. Protected by copy_of_objects_dynstate_mtx_.
 	std::set<std::string> reset_collision_flags_;
-	std::mutex reset_collision_flags_mtx_;
 
 	void internal_gui_on_observation(const Simulable& veh, const mrpt::obs::CObservation::Ptr& obs);
 	void internal_gui_on_observation_3Dscan(

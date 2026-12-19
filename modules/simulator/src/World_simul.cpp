@@ -219,6 +219,7 @@ bool World::setObjectState(
 	{
 		obj.setPose(pose);
 	}
+	obj.resetCollisionFlag();
 
 	internalCopyObjectState(name, obj);
 	return true;
@@ -229,6 +230,14 @@ void World::internalCopyObjectState(const std::string& name, const Simulable& ob
 	auto lckCopy = mrpt::lockHelper(copy_of_objects_dynstate_mtx_);
 	copy_of_objects_dynstate_pose_[name] = obj.getPose();
 	copy_of_objects_dynstate_twist_[name] = obj.getRefVelocityLocal();
+	if (obj.hadCollision())
+	{
+		copy_of_objects_had_collision_.insert(name);
+	}
+	else
+	{
+		copy_of_objects_had_collision_.erase(name);
+	}
 }
 
 /** Runs one individual time step */
@@ -301,6 +310,18 @@ bool World::internal_one_timestep(double dt)
 		const auto lckCopy = mrpt::lockHelper(copy_of_objects_dynstate_mtx_);
 		copy_of_objects_dynstate_time_ = simulTime_;
 
+		// Collision flags already reported by get_pose: from now on, only new
+		// collisions count:
+		for (const auto& sId : reset_collision_flags_)
+		{
+			if (auto itV = simulableObjects_.find(sId);
+				itV != simulableObjects_.end() && itV->second)
+			{
+				itV->second->resetCollisionFlag();
+			}
+		}
+		reset_collision_flags_.clear();
+
 		// Both maps are sorted by name like simulableObjects_, so the position of
 		// each object is the one right after the previous one (hinted inserts):
 		auto hintPose = copy_of_objects_dynstate_pose_.begin();
@@ -325,21 +346,14 @@ bool World::internal_one_timestep(double dt)
 			{
 				copy_of_objects_had_collision_.insert(e.first);
 			}
+			else
+			{
+				copy_of_objects_had_collision_.erase(e.first);
+			}
 		}
 
 		// Video frames, under the same lock as the sensors that need OpenGL:
 		internalPostSimulStepForVideo();
-	}
-	{
-		const auto lckCollis = mrpt::lockHelper(reset_collision_flags_mtx_);
-		for (const auto& sId : reset_collision_flags_)
-		{
-			if (auto itV = simulableObjects_.find(sId); itV != simulableObjects_.end())
-			{
-				itV->second->resetCollisionFlag();
-			}
-		}
-		reset_collision_flags_.clear();
 	}
 	lckListObjs.unlock();  // for simulableObjects_
 

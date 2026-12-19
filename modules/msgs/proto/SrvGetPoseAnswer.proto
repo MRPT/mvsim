@@ -14,5 +14,7 @@ message SrvGetPoseAnswer {
   optional Pose pose = 3;
   optional Twist twist = 5;
 
+  // Whether the object collided since the last "get_pose" for it, or since
+  // its state was set (e.g. with "set_pose_twist"):
   required bool objectIsInCollision = 4;
 }

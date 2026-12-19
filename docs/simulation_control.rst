@@ -75,6 +75,9 @@ Setting the state of objects
   velocity, it only sets the pose.
 - ``get_pose`` and ``get_all_poses`` return the new state right away, also
   while paused.
+- The collision flag of ``get_pose`` (``objectIsInCollision``) tells whether
+  the object collided since the last ``get_pose`` for it. Setting its state
+  with any of these services clears it.
 - ROS 2: ``set_entity_state`` does the same as ``set_pose_twist`` when it sets
   the twist, and as ``set_pose`` otherwise.
 

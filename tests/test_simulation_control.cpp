@@ -583,6 +583,37 @@ void testServices()
 			EXPECT_FALSE(getPose(c, "no_such_object").success());
 		}
 
+		// --- collision flag of get_pose: reported once, cleared by a new state ---
+		{
+			mvsim_msgs::SrvSetPoseTwist req;
+			req.set_objectid("r1");
+			setPoseMsg(*req.mutable_pose(), 8.0, 8.0, 0);  // on box1
+			setTwistMsg(*req.mutable_twist(), 0, 0);
+			EXPECT_TRUE(
+				call<mvsim_msgs::SrvSetPoseTwistAnswer>(c, "set_pose_twist", req).success());
+			EXPECT_FALSE(getPose(c, "r1").objectisincollision());  // no step yet
+
+			mvsim_msgs::SrvStepSimulation step;
+			EXPECT_TRUE(
+				call<mvsim_msgs::SrvStepSimulationAnswer>(c, "step_simulation", step).success());
+			EXPECT_TRUE(getPose(c, "r1").objectisincollision());
+			EXPECT_FALSE(getPose(c, "r1").objectisincollision());  // already reported
+
+			// Still on box1: a new collision, not read before moving to a free pose
+			EXPECT_TRUE(
+				call<mvsim_msgs::SrvStepSimulationAnswer>(c, "step_simulation", step).success());
+			EXPECT_TRUE(vehicle(w).hadCollision());
+			setPoseMsg(*req.mutable_pose(), -6.0, 5.0, 0);
+			EXPECT_TRUE(
+				call<mvsim_msgs::SrvSetPoseTwistAnswer>(c, "set_pose_twist", req).success());
+			EXPECT_FALSE(getPose(c, "r1").objectisincollision());
+
+			step.set_steps(10);
+			EXPECT_TRUE(
+				call<mvsim_msgs::SrvStepSimulationAnswer>(c, "step_simulation", step).success());
+			EXPECT_FALSE(getPose(c, "r1").objectisincollision());
+		}
+
 		// --- lights ---
 		{
 			mvsim_msgs::SrvSetLightState req;
@@ -661,7 +692,7 @@ void testServices()
 
 		// --- set_simulation_state: resume ---
 		{
-			EXPECT_NEAR(simulTime(c), tPaused + 209 * kTimestep, 1e-9);
+			EXPECT_NEAR(simulTime(c), tPaused + 221 * kTimestep, 1e-9);
 
 			mvsim_msgs::SrvSetSimulationState req;
 			req.set_paused(false);
@@ -669,7 +700,7 @@ void testServices()
 				call<mvsim_msgs::SrvSetSimulationStateAnswer>(c, "set_simulation_state", req)
 					.success());
 			std::this_thread::sleep_for(std::chrono::milliseconds(200));
-			EXPECT_GT(simulTime(c), tPaused + 210 * kTimestep);
+			EXPECT_GT(simulTime(c), tPaused + 222 * kTimestep);
 
 			// No field: no change
 			EXPECT_TRUE(call<mvsim_msgs::SrvSetSimulationStateAnswer>(
