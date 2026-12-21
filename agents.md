@@ -33,6 +33,7 @@ mvsim/
 ├── examples_cpp/          # C++ subscriber and service-caller examples
 ├── examples_python/       # Python API examples
 ├── docs/                  # Sphinx + RST documentation
+├── scripts/               # release.py: version check and release notes
 ├── cmake/                 # CMake helpers and version template
 ├── .clang-format          # Code style (Google base, Allman braces, 4-space indent, tabs)
 └── .clang-tidy            # Linter config (bugprone-*, selected cppcoreguidelines-*)
@@ -279,6 +280,7 @@ Examples: `subscriber-example.py`, `mvsim-teleop.py`, `simple-obstacle-avoidance
 - Standalone build: `cmake .. && make`.
 - ROS 2 build: `colcon build`.
 - Version is read from `package.xml` (its only source) into `mvsim/mvsim_version.h`, generated in the build tree (`<build>/generated/include`) at configure time and installed with the headers.
+- `scripts/release.py` (read only; the file is shared, identical, by all MOLAorg repositories): `check` verifies that all `package.xml` versions agree, `notes --version M.m.P` prints a `CHANGELOG.rst` entry as Markdown. It does not make releases: `.github/workflows/github-release.yml` uses it to create the GitHub release when a version tag is pushed. Release steps: `docs/release-checklist.md`.
 - `cmake/mvsim_cmake_functions.cmake` contains helpers used across targets.
 - Optional features guarded by `MVSIM_HAS_ZMQ` and `MVSIM_HAS_PROTOBUF` compile-time defines.
 - Protobuf: found through its own CMake config first (protobuf >= 22 needs it to link Abseil), else FindProtobuf (distro 3.x packages), also in the exported `cmake/mvsim-config.cmake.in`; link `protobuf::libprotobuf`. Newer protobuf returns `absl::string_view` from `GetTypeName()`/`name()`/`full_name()`: wrap them in `std::string(...)` where a `std::string` or `char*` is needed.
