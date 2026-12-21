@@ -2,8 +2,8 @@
 Changelog for package mvsim
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.3.3 (2026-12-21)
+------------------
 * Merge pull request `#215 <https://github.com/MRPT/mvsim/issues/215>`_ from MRPT/fix/collision-flag-and-gil
   Collision flag of get_pose, and GIL in the Python client
 * Python bindings: don't hold the GIL while waiting for client threads
