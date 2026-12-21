@@ -2,6 +2,89 @@
 Changelog for package mvsim
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Merge pull request `#215 <https://github.com/MRPT/mvsim/issues/215>`_ from MRPT/fix/collision-flag-and-gil
+  Collision flag of get_pose, and GIL in the Python client
+* Python bindings: don't hold the GIL while waiting for client threads
+  Closing a client with a topic subscription could hang forever: shutdown()
+  and the destructor join the client threads, which may be waiting for the
+  GIL to run a Python callback. Now shutdown(), the destructor,
+  callService() and subscribeTopic() release the GIL, and the C++ copies
+  of a callback share one Python object, released with the GIL (or left
+  alone if Python is gone).
+  Test: test-simulation-control.py closes clients with slow topic
+  callbacks, by shutdown() and by del, in a child process with a timeout.
+* get_pose: report each collision once, and none from before a new state
+  The collision flag returned by "get_pose" was never cleared once set, so
+  it kept reporting a collision forever after the first one. Now it tells
+  whether the object collided since the last "get_pose" for it:
+  - The copy of the flag read by the services follows the object flag in
+  each time step, and "get_pose" clears it once read.
+  - The object flag reset requested by "get_pose" is applied at the start
+  of the next step, under the same lock, so a collision in that step is
+  not lost and an old one is not reported twice.
+  - World::setObjectState() ("set_pose", "set_pose_twist", ROS 2
+  "set_entity_state") clears it: a new state has had no collisions.
+  "set_pose" still answers with the flag from before the change.
+* Merge pull request `#214 <https://github.com/MRPT/mvsim/issues/214>`_ from MRPT/feat/simulation-control-services
+  Simulation control: pause, steps and set_pose_twist services
+* Simulation control: more fixes from review
+  - step_simulation: each step is admitted atomically, so none starts once
+  the call has answered with a failure.
+  - runSimulationSteps() counts only the steps that ran.
+  - Objects without a Box2D body keep their velocity in global coordinates
+  also when set from <init_vel>, so it reads back as given.
+  - comms: no wait for an unanswered unregister request when closing.
+* Simulation control: fixes from review
+  - Object states are available to the services before the first step
+  (e.g. with <start_paused>) and right after inserting entities.
+  - step_simulation: no more steps run after a failure answer (timeout),
+  and an interrupted batch is reported as a failure.
+  runSimulationSteps() returns the number of steps run.
+  - set_pose_twist on objects without a Box2D body stores the velocity in
+  global coordinates, as for the others.
+  - mvsim_node: after a step while paused, TF, odometry and ground truth
+  are published at once, regardless of their rates.
+  - CPU usage accounting uses the time actually simulated when a pause
+  ends a run_simulation() call earlier.
+  - comms: bounded wait for the answer to the unregister request.
+  - Test: portable choice of the server port.
+* Simulation control: pause, steps and full state reset of objects
+  For clients that drive a simulation from outside (e.g. reinforcement
+  learning environments or automated tests):
+  - World: setPaused()/isPaused() and runSimulationSteps(). While paused,
+  run_simulation() only runs the tasks of runInSimulationThread() (a
+  pause takes effect after the current step). New world tag
+  <start_paused>.
+  - Simulable::setPoseAndVelocity(): sets the pose and velocity at once,
+  with no acceleration spike; vehicles also make their wheels roll at
+  that velocity and leave the jump out of their odometry and suspension.
+  - World::setObjectState(): also updates the object states read by the
+  services, so get_pose sees changes before the next step (e.g. paused).
+  - New ZMQ services: set_pose_twist (its request message existed, unused),
+  get_simulation_state, set_simulation_state and step_simulation.
+  - mvsim_node: simulation_interfaces services get_simulation_state,
+  set_simulation_state and step_simulation. While paused, only /clock is
+  published until a step runs. set_entity_state now rotates the velocity
+  with the new heading when both are set.
+  - mvsim launch: keeps running requests while paused, and does not catch
+  up with the wall clock when resumed.
+  - GUI: pause/resume and single step buttons in the status bar.
+  - Tests: every ZMQ service through an in-process server and client, and
+  a Python test through "mvsim launch". New docs page, with the list of
+  all ZMQ services, and a Python example.
+* comms: Client::shutdown() does not wait for a server that is gone
+  A client destroyed after the server had closed (e.g. after calling its
+  "shutdown" service) blocked forever waiting for the answer to its
+  unregistration request. Only unregister while connected.
+* CI: don't apt-get upgrade the Linux runners
+  Upgrading the preinstalled packages of the runner images fails randomly
+  (e.g. a dbus upgrade breaks later service restarts), and apt install
+  already upgrades whatever the build dependencies need.
+* package.xml: use the SPDX license identifier BSD-3-Clause
+* Contributors: Jose Luis Blanco-Claraco
+
 2.3.2 (2026-12-16)
 ------------------
 * Lidar3D: cubemap render mode for dome LiDARs (`<render_mode>cubemap</render_mode>`), and a RoboSense Airy sensor definition (`#212 <https://github.com/MRPT/mvsim/issues/212>`_)
