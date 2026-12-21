@@ -489,11 +489,22 @@ void MVSimNode::spin()
 		incr_time = max_simul_catchup_time_;
 	}
 
+	// Run whole time steps only, and leave the rest for the next call: a shorter
+	// last step would make the ros2_control update period irregular.
+	double pendingTime = 0;
+	if (realtime_factor_ > 0)
+	{
+		const double timestep = mvsim_world_->get_simul_timestep();
+		const double wholeSteps = std::floor(incr_time / timestep + 1e-6) * timestep;
+		pendingTime = std::max(0.0, incr_time - wholeSteps) / realtime_factor_;
+		incr_time = wholeSteps;
+	}
+
 	// Simulate:
 	mvsim_world_->run_simulation(incr_time);
 
 	// t_old_simul = world.get_simul_time();
-	t_old_ = t_new;
+	t_old_ = t_new - pendingTime;
 
 	const auto& vehs = mvsim_world_->getListOfVehicles();
 
