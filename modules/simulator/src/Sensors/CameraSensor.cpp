@@ -204,6 +204,12 @@ void CameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 					"': <grayscale> is only simulated by mvsim-dataset-gen, "
 					"images are RGB here.");
 		}
+		if (distortion_.hdr.enabled && !CameraHDROptions::supported())
+		{
+			world()->logStr(
+				mrpt::system::LVL_WARN,
+				"Camera '" + name_ + "': ignoring <hdr>, this MRPT version does not support it.");
+		}
 	}
 
 	auto viewport = world3DScene.getViewport();
@@ -239,10 +245,8 @@ void CameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 	viewport->setViewportClipDistances(rgbClipMin_, rgbClipMax_);
 
 	{
-		// Fewer shadow cascades than the GUI view, for speed:
-		const ViewportShadowSettingsGuard shadowGuard(*viewport);
-		viewport->lightParameters().shadow_cascades =
-			static_cast<uint8_t>(world()->sensor_shadow_cascades());
+		ViewportShadowSettingsGuard shadowGuard(*viewport);
+		shadowGuard.useCameraSensorSettings(*world());
 
 		fbo_renderer_rgb_->render_RGB(world3DScene, curObs->image);
 	}
@@ -317,6 +321,66 @@ void CameraDistortionOptions::declareParams(
 	params[prefix + "vignetting_v3"] = TParamEntry("%lf", &vignettingV3);
 	params[prefix + "response_gamma"] = TParamEntry("%lf", &responseGamma);
 	params[prefix + "grayscale"] = TParamEntry("%bool", &grayscale);
+	hdr.declareParams(params, prefix);
+}
+
+bool CameraHDROptions::supported()
+{
+#if defined(MRPT_OPENGL_HAS_HDR)
+	return true;
+#else
+	return false;
+#endif
+}
+
+void CameraHDROptions::declareParams(TParameterDefinitions& params, const std::string& prefix)
+{
+	params[prefix + "hdr"] = TParamEntry("%bool", &enabled);
+	params[prefix + "hdr_auto_exposure"] = TParamEntry("%bool", &autoExposure);
+	params[prefix + "hdr_exposure_ev"] = TParamEntry("%lf", &exposureEV);
+	params[prefix + "hdr_auto_key"] = TParamEntry("%lf", &autoKey);
+	params[prefix + "hdr_auto_min_ev"] = TParamEntry("%lf", &autoMinEV);
+	params[prefix + "hdr_auto_max_ev"] = TParamEntry("%lf", &autoMaxEV);
+	params[prefix + "hdr_auto_adaptation"] = TParamEntry("%lf", &autoAdaptation);
+	params[prefix + "hdr_white_balance"] = TParamEntry("%lf", &whiteBalance);
+	params[prefix + "hdr_glow"] = TParamEntry("%lf", &glow);
+	params[prefix + "hdr_tone_curve"] = TParamEntry("%s", &toneCurve);
+}
+
+void CameraHDROptions::check() const
+{
+	ASSERTMSG_(std::isfinite(exposureEV), "<hdr_exposure_ev> must be a finite number");
+	ASSERTMSG_(
+		std::isfinite(autoKey) && autoKey > 0, "<hdr_auto_key> must be a finite, positive number");
+	ASSERTMSG_(
+		std::isfinite(autoMinEV) && std::isfinite(autoMaxEV) && autoMinEV <= autoMaxEV,
+		"<hdr_auto_min_ev> and <hdr_auto_max_ev> must be finite numbers, in increasing order");
+	const auto inUnitRange = [](double v) { return v >= 0 && v <= 1; };
+	ASSERTMSG_(inUnitRange(autoAdaptation), "<hdr_auto_adaptation> must be between 0 and 1");
+	ASSERTMSG_(inUnitRange(whiteBalance), "<hdr_white_balance> must be between 0 and 1");
+	ASSERTMSG_(inUnitRange(glow), "<hdr_glow> must be between 0 and 1");
+	ASSERTMSG_(
+		toneCurve == "filmic" || toneCurve == "clip",
+		"<hdr_tone_curve> must be 'filmic' or 'clip'");
+}
+
+void CameraHDROptions::applyTo([[maybe_unused]] mrpt::opengl::CFBORender& renderer) const
+{
+#if defined(MRPT_OPENGL_HAS_HDR)
+	using HDR = mrpt::opengl::CFBORender::HDRParameters;
+	HDR p;
+	p.enabled = enabled;
+	p.exposureMode = autoExposure ? HDR::ExposureMode::Automatic : HDR::ExposureMode::Manual;
+	p.exposureEV = static_cast<float>(exposureEV);
+	p.autoKey = static_cast<float>(autoKey);
+	p.autoMinEV = static_cast<float>(autoMinEV);
+	p.autoMaxEV = static_cast<float>(autoMaxEV);
+	p.autoAdaptation = static_cast<float>(autoAdaptation);
+	p.whiteBalance = static_cast<float>(whiteBalance);
+	p.glow = static_cast<float>(glow);
+	p.toneCurve = toneCurve == "clip" ? HDR::ToneCurve::Clip : HDR::ToneCurve::Filmic;
+	renderer.setHDR(p);
+#endif
 }
 
 void CameraDistortionOptions::applyTo(mrpt::img::TCamera& cam) const
@@ -346,6 +410,7 @@ void CameraDistortionOptions::applyTo(mrpt::img::TCamera& cam) const
 	ASSERTMSG_(
 		std::isfinite(imageCircleFovDeg) && imageCircleFovDeg >= 0 && imageCircleFovDeg <= 360,
 		"<image_circle_fov_deg> must be a number between 0 and 360");
+	hdr.check();
 
 	if (distortionModel == "plumb_bob")
 	{
@@ -384,7 +449,8 @@ void CameraDistortionOptions::applyTo(
 	[[maybe_unused]] mrpt::opengl::CFBORender& renderer,
 	[[maybe_unused]] const mrpt::img::TCamera& cam, [[maybe_unused]] uint32_t noiseSeed) const
 {
-	// Both are applied on the GPU:
+	// All are applied on the GPU:
 	renderer.setLensDistortion(mrptRenderCamera(cam));
 	renderer.setRGBNoise(static_cast<float>(imageNoiseStd), noiseSeed);
+	hdr.applyTo(renderer);
 }

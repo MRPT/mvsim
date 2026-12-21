@@ -213,6 +213,12 @@ Shadows control
   part of RGBD cameras). The default of one cascade makes camera images several times faster to render. Increase it if
   sharp shadows close to the cameras are important. Depth images and LiDARs never render shadows.
 
+- ``<shadow_max_distance>0</shadow_max_distance>`` and ``<sensor_shadow_max_distance>0</sensor_shadow_max_distance>``.
+  Maximum distance from the camera, in meters, at which the shadows of the directional light are drawn, for the GUI view
+  and for camera sensors, respectively. The shadow maps are spread over this distance, so shorter values give sharper shadows
+  at no cost. The default of 0 is automatic: 40 m for camera sensors, and proportional to the zoom for the GUI view.
+  For cameras in a house, 15 m is enough.
+
 
 
 - ``<light_clip_plane_min>0.1</light_clip_plane_min>`` and ``<light_clip_plane_max>900</light_clip_plane_max>``.

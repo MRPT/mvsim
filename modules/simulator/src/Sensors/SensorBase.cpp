@@ -364,7 +364,8 @@ bool SensorBase::should_simulate_sensor(const TSimulContext& context)
 ViewportShadowSettingsGuard::ViewportShadowSettingsGuard(mrpt::viz::Viewport& viewport)
 	: viewport_(viewport),
 	  shadowsEnabled_(viewport.isShadowCastingEnabled()),
-	  shadowCascades_(viewport.lightParameters().shadow_cascades)
+	  shadowCascades_(viewport.lightParameters().shadow_cascades),
+	  shadowMaxDistance_(viewport.lightParameters().shadow_max_distance)
 {
 }
 
@@ -372,4 +373,12 @@ ViewportShadowSettingsGuard::~ViewportShadowSettingsGuard()
 {
 	viewport_.enableShadowCasting(shadowsEnabled_);
 	viewport_.lightParameters().shadow_cascades = shadowCascades_;
+	viewport_.lightParameters().shadow_max_distance = shadowMaxDistance_;
+}
+
+void ViewportShadowSettingsGuard::useCameraSensorSettings(const World& world)
+{
+	auto& lp = viewport_.lightParameters();
+	lp.shadow_cascades = static_cast<uint8_t>(world.sensor_shadow_cascades());
+	lp.shadow_max_distance = world.sensor_shadow_max_distance();
 }

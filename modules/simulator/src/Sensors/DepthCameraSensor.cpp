@@ -328,6 +328,13 @@ void DepthCameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 				mrpt::system::LVL_WARN,
 				"Camera '" + name_ + "': <rgb_grayscale> is not simulated, images are RGB.");
 		}
+		if (rgbDistortion_.hdr.enabled && !CameraHDROptions::supported())
+		{
+			world()->logStr(
+				mrpt::system::LVL_WARN,
+				"Camera '" + name_ +
+					"': ignoring <rgb_hdr>, this MRPT version does not support it.");
+		}
 	}
 
 	if (!fbo_renderer_depth_ && sense_depth_ && !single_render_pass_)
@@ -387,10 +394,8 @@ void DepthCameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 		viewport->setViewportClipDistances(rgbClipMin_, rgbClipMax_);
 
 		{
-			// Fewer shadow cascades than the GUI view, for speed:
-			const ViewportShadowSettingsGuard shadowGuard(*viewport);
-			viewport->lightParameters().shadow_cascades =
-				static_cast<uint8_t>(world()->sensor_shadow_cascades());
+			ViewportShadowSettingsGuard shadowGuard(*viewport);
+			shadowGuard.useCameraSensorSettings(*world());
 
 			if (single_render_pass_)
 			{

@@ -475,6 +475,21 @@ void writeCameraImage(
 				o << indent << "response: {model: srgb}\n";
 			}
 		}
+		if (const auto& h = im.hdr; h.enabled)
+		{
+			o << indent << "hdr: {";
+			if (h.autoExposure)
+			{
+				o << "exposure: auto, key: " << num(h.autoKey) << ", min_ev: " << num(h.autoMinEV)
+				  << ", max_ev: " << num(h.autoMaxEV) << ", adaptation: " << num(h.autoAdaptation);
+			}
+			else
+			{
+				o << "exposure: manual, ev: " << num(h.exposureEV);
+			}
+			o << ", white_balance: " << num(h.whiteBalance) << ", glow: " << num(h.glow)
+			  << ", tone_curve: " << h.toneCurve << "}\n";
+		}
 		if (im.grayscale)
 		{
 			o << indent << "encoding: mono8\n";

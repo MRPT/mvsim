@@ -92,6 +92,7 @@ struct CameraImageGroundTruth
 	std::array<double, 3> vignetting = {0, 0, 0};
 	double responseGamma = 0;  //!< 0: sRGB
 	bool grayscale = false;	 //!< 8-bit gray images (else RGB)
+	mvsim::CameraHDROptions hdr;
 	std::string files;	//!< Path pattern, relative to the dataset directory
 	bool isDepth = false;
 	double depthUnit = 0;  //!< [m]

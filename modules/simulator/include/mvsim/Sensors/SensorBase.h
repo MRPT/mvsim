@@ -150,8 +150,9 @@ class SensorBase : public CVisualObject, public Simulable
 	void make_sure_we_have_a_name(const std::string& prefix);
 };
 
-/** Restores the viewport shadow settings (enabled, number of cascades) on
- * scope exit, so temporary per-sensor changes never leak to other views.
+/** Restores the viewport shadow settings (enabled, number of cascades, maximum
+ * distance) on scope exit, so temporary per-sensor changes never leak to other
+ * views.
  */
 class ViewportShadowSettingsGuard
 {
@@ -162,10 +163,15 @@ class ViewportShadowSettingsGuard
 	ViewportShadowSettingsGuard(const ViewportShadowSettingsGuard&) = delete;
 	ViewportShadowSettingsGuard& operator=(const ViewportShadowSettingsGuard&) = delete;
 
+	/** Sets the shadow options of the world for camera sensors, e.g. with fewer
+	 * cascades than the GUI view, for speed. */
+	void useCameraSensorSettings(const World& world);
+
    private:
 	mrpt::viz::Viewport& viewport_;
 	bool shadowsEnabled_;
 	uint8_t shadowCascades_;
+	float shadowMaxDistance_;
 };
 
 using TListSensors = std::vector<SensorBase::Ptr>;

@@ -16,6 +16,7 @@
 #include <mrpt/opengl/CFBORender.h>
 #include <mrpt/poses/CPose3D.h>
 #include <mrpt/viz/Scene.h>
+#include <mvsim/Sensors/CameraSensor.h>
 #include <mvsim/Sensors/DepthCameraSensor.h>
 
 #include <array>
@@ -26,6 +27,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <string>
 #include <thread>
@@ -156,6 +158,9 @@ struct CameraImageModel
 	/** Monochrome sensor: 8-bit gray images of the luminance of the
 	 * irradiance, with one noise draw per pixel. */
 	bool grayscale = false;
+	/** High dynamic range: renders are not clipped at 1. The exposure and tone
+	 * curve are applied once per image, after averaging all its renders. */
+	mvsim::CameraHDROptions hdr;
 
 	/** Whether images are formed on the CPU from the renders (exposure,
 	 * vignetting, a response other than sRGB or gray images), with the pixel
@@ -168,9 +173,11 @@ struct CameraImageModel
 };
 
 /** Forms 8-bit RGB or gray images on the CPU from the mean linear irradiance
- * over the exposure (row-major RGB, in [0, 1]). Gray images take the
+ * over the exposure (row-major RGB, in [0, 1]; with HDR, without an upper
+ * limit, and negative for pixels to ignore). Gray images take the
  * luminance of each pixel, Y = 0.2126 R + 0.7152 G + 0.0722 B (Rec. 709,
- * the primaries of sRGB). Then vignetting, saturation, camera response and
+ * the primaries of sRGB). Then vignetting, exposure, white balance and tone
+ * curve (the last three, only with HDR), saturation, camera response and
  * pixel noise: a standard normal draw per pixel and channel, a deterministic
  * function of the seed, frame and pixel (one splitmix64 hash per pixel, 16
  * bits per channel; gray images use the lowest 16 bits, those of the red
@@ -181,9 +188,24 @@ class ImageFormation
    public:
 	ImageFormation(const CameraImageModel& m, uint64_t noiseSeed);
 
-	void form(const std::vector<float>& irradiance, uint64_t frame, mrpt::img::CImage& out) const;
+	void form(const std::vector<float>& irradiance, uint64_t frame, mrpt::img::CImage& out);
 
    private:
+	/** Exposure and white balance, in stops. */
+	struct Exposure
+	{
+		double ev = 0;
+		std::array<double, 3> balanceEV = {0, 0, 0};
+	};
+
+	/** Light of the pixel with index `i`, with vignetting; all channels are the
+	 * same for gray images. */
+	std::array<double, 3> pixelLight(const std::vector<float>& irradiance, size_t i) const;
+
+	/** Adapts the automatic exposure and white balance to a new image, and
+	 * returns the gain per channel. */
+	std::array<double, 3> measureExposure(const std::vector<float>& irradiance);
+
 	/** The response of an irradiance in [0, 1], in intensity levels. */
 	double response(double e) const;
 	double exactResponse(double e) const;
@@ -193,6 +215,8 @@ class ImageFormation
 	double gamma_ = 0;
 	double noiseStd_ = 0;
 	bool grayscale_ = false;
+	mvsim::CameraHDROptions hdr_;
+	std::optional<Exposure> exposure_;	//!< Set once there is an image
 	uint64_t seed_ = 0;
 	std::vector<float> gains_;	//!< Vignetting per pixel, empty if none
 	std::vector<double> table_;	 //!< Tabulated response
@@ -238,6 +262,7 @@ class CubeFisheyeRenderer
 		mrpt::img::TCamera camera;	//!< Cropped pinhole view
 		std::shared_ptr<mrpt::opengl::CFBORender> renderer;
 		mrpt::img::CImage image;
+		std::vector<float> linearImage;	 //!< Instead of `image`, with HDR
 	};
 	/** Where each output pixel comes from: a face (-1: black) and the image
 	 * coordinates in it. */

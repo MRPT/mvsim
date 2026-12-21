@@ -83,6 +83,40 @@ void setImageFormation(
 	}
 	// Images formed on the CPU get their noise there (ImageFormation):
 	r.setRGBNoise(m.needsCpuImageFormation() ? 0.0f : static_cast<float>(m.noiseStd), noiseSeed);
+	// ...and their exposure and tone curve too, but not the lens glow:
+	ASSERTMSG_(
+		!m.hdr.enabled || mvsim::CameraHDROptions::supported(),
+		"HDR images are not supported by this MRPT version");
+	m.hdr.applyTo(r);
+}
+
+/** Renders the linear light of a scene (row-major RGB), not clipped at 1. */
+void renderLinear(
+	[[maybe_unused]] mrpt::opengl::CFBORender& r, [[maybe_unused]] const mrpt::viz::Scene& scene,
+	[[maybe_unused]] std::vector<float>& out)
+{
+#if defined(MRPT_OPENGL_HAS_HDR)
+	r.render_RGB_linear(scene, out);
+#else
+	THROW_EXCEPTION("HDR images are not supported by this MRPT version");
+#endif
+}
+
+/** The filmic tone curve of the MRPT renderer, for linear light. */
+std::array<double, 3> filmicToneCurve(const std::array<double, 3>& x)
+{
+	std::array<double, 3> c{};
+	for (int i = 0; i < 3; i++)
+	{
+		c[i] = 1.0 - std::exp(-1.25 * x[i]);
+	}
+	constexpr double kSaturation = 0.88;
+	const double luminance = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+	for (double& v : c)
+	{
+		v = luminance + kSaturation * (v - luminance);
+	}
+	return c;
 }
 
 /** Points the renderer camera from the optical frame at `opticalPoseOnVehicle`
@@ -126,10 +160,8 @@ void renderRgb(
 {
 	auto viewport = scene.scene().getViewport();
 	viewport->setViewportClipDistances(m.clipMin, m.clipMax);
-	// Fewer shadow cascades than a GUI view, as camera sensors:
-	const mvsim::ViewportShadowSettingsGuard shadowGuard(*viewport);
-	viewport->lightParameters().shadow_cascades =
-		static_cast<uint8_t>(scene.world().sensor_shadow_cascades());
+	mvsim::ViewportShadowSettingsGuard shadowGuard(*viewport);
+	shadowGuard.useCameraSensorSettings(scene.world());
 
 	const auto renderAt = [&](double tr, mrpt::img::CImage& img)
 	{
@@ -148,6 +180,9 @@ void renderRgb(
 	const int rows = static_cast<int>(m.camera.nrows);
 	const int bands = m.rollingShutterBands;
 	mrpt::img::CImage band;
+	// The automatic exposure is that of the first band, for all of them:
+	auto lockedExposure = m.hdr;
+	lockedExposure.autoAdaptation = 0;
 	for (int k = 0; k < bands; k++)
 	{
 		const int row0 = k * rows / bands;
@@ -156,6 +191,7 @@ void renderRgb(
 		if (k == 0)
 		{
 			out = band.makeDeepCopy();
+			lockedExposure.applyTo(r);
 			continue;
 		}
 		const size_t rowBytes = band.getWidth() * band.channels();
@@ -164,6 +200,7 @@ void renderRgb(
 			std::memcpy(out.ptrLine<uint8_t>(i), band.ptrLine<uint8_t>(i), rowBytes);
 		}
 	}
+	m.hdr.applyTo(r);
 }
 
 /** How a frame is exposed: the renders averaged, and the apparent motion of
@@ -220,24 +257,24 @@ double exposureSampleTime(const CameraImageModel& m, double t, int k, int n)
 	return t + m.exposureTime * ((k + 0.5) / n - 0.5);
 }
 
-/** Renders the mean linear irradiance (row-major RGB, [0, 1]) over the
- * exposure, band by band with a rolling shutter (each band exposed around
- * its own time). Updates the largest step between renders [px]. */
+/** Renders the mean linear irradiance (row-major RGB, [0, 1], or without an
+ * upper limit with HDR) over the exposure, band by band with a rolling shutter (each band exposed
+ * around its own time). Updates the largest step between renders [px]. */
 void renderRgbExposed(
 	mrpt::opengl::CFBORender& r, CameraScene& scene, const TrajectorySource& traj,
 	const CameraImageModel& m, double t, std::vector<float>& irradiance, double& maxStep)
 {
 	auto viewport = scene.scene().getViewport();
 	viewport->setViewportClipDistances(m.clipMin, m.clipMax);
-	const mvsim::ViewportShadowSettingsGuard shadowGuard(*viewport);
-	viewport->lightParameters().shadow_cascades =
-		static_cast<uint8_t>(scene.world().sensor_shadow_cascades());
+	mvsim::ViewportShadowSettingsGuard shadowGuard(*viewport);
+	shadowGuard.useCameraSensorSettings(scene.world());
 
 	const int W = static_cast<int>(m.camera.ncols);
 	const int H = static_cast<int>(m.camera.nrows);
 	irradiance.assign(static_cast<size_t>(W) * static_cast<size_t>(H) * 3, 0.0f);
 	const auto& linear = srgbToLinear();
 	mrpt::img::CImage img;
+	std::vector<float> linearImg;
 
 	// Rows [row0, row1), exposed around time tc:
 	const auto exposeRows = [&](double tc, int row0, int row1)
@@ -250,18 +287,35 @@ void renderRgbExposed(
 			const double tk = exposureSampleTime(m, tc, k, plan.renders);
 			scene.setTime(tk);
 			placeCamera(r, scene, traj, m.camera, m.poseOnVehicle, tk);
-			r.render_RGB(scene.scene(), img);
-			ASSERT_(
-				static_cast<int>(img.getWidth()) == W && static_cast<int>(img.getHeight()) == H &&
-				img.channels() == 3);
+			if (m.hdr.enabled)
+			{
+				renderLinear(r, scene.scene(), linearImg);
+				ASSERT_EQUAL_(linearImg.size(), irradiance.size());
+			}
+			else
+			{
+				r.render_RGB(scene.scene(), img);
+				ASSERT_(
+					static_cast<int>(img.getWidth()) == W &&
+					static_cast<int>(img.getHeight()) == H && img.channels() == 3);
+			}
 			forEachRowBlock(
 				row0, row1,
 				[&](int i0, int i1)
 				{
 					for (int i = i0; i < i1; i++)
 					{
+						const size_t rowStart = static_cast<size_t>(i) * W * 3;
+						float* dst = &irradiance[rowStart];
+						if (m.hdr.enabled)
+						{
+							for (int j = 0; j < 3 * W; j++)
+							{
+								dst[j] += w * linearImg[rowStart + j];
+							}
+							continue;
+						}
 						const uint8_t* src = img.ptrLine<uint8_t>(i);
-						float* dst = &irradiance[static_cast<size_t>(i) * W * 3];
 						for (int j = 0; j < 3 * W; j++)
 						{
 							dst[j] += w * linear[src[j]];
@@ -433,6 +487,7 @@ ImageFormation::ImageFormation(const CameraImageModel& m, uint64_t noiseSeed)
 	  gamma_(m.responseGamma),
 	  noiseStd_(m.noiseStd),
 	  grayscale_(m.grayscale),
+	  hdr_(m.hdr),
 	  seed_(noiseSeed)
 {
 	const auto& k = m.vignetting;
@@ -487,11 +542,119 @@ double ImageFormation::response(double e) const
 	return (1.0 - a) * table_[i] + a * table_[i + 1];
 }
 
+std::array<double, 3> ImageFormation::pixelLight(
+	const std::vector<float>& irradiance, size_t i) const
+{
+	const float* rgb = &irradiance[3 * i];
+	const double gain = gains_.empty() ? 1.0 : gains_[i];
+	if (grayscale_)
+	{
+		const double e = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+		return {gain * e, gain * e, gain * e};
+	}
+	return {gain * rgb[0], gain * rgb[1], gain * rgb[2]};
+}
+
+std::array<double, 3> ImageFormation::measureExposure(const std::vector<float>& irradiance)
+{
+	// As the MRPT renderer does, from the averages of square blocks:
+	constexpr int kMaxBlocks = 64;
+	int block = 4;
+	while ((std::max(width_, height_) + block - 1) / block > kMaxBlocks)
+	{
+		block *= 2;
+	}
+	std::vector<std::array<double, 3>> means;
+	for (int v0 = 0; v0 < height_; v0 += block)
+	{
+		for (int u0 = 0; u0 < width_; u0 += block)
+		{
+			std::array<double, 3> sum{};
+			int n = 0;
+			for (int v = v0; v < std::min(v0 + block, height_); v++)
+			{
+				for (int u = u0; u < std::min(u0 + block, width_); u++)
+				{
+					const size_t i = static_cast<size_t>(v) * width_ + u;
+					if (irradiance[3 * i] < 0)
+					{
+						continue;  // Out of the image circle
+					}
+					const auto e = pixelLight(irradiance, i);
+					for (int c = 0; c < 3; c++)
+					{
+						sum[c] += e[c];
+					}
+					n++;
+				}
+			}
+			if (n > 0)
+			{
+				means.push_back({sum[0] / n, sum[1] / n, sum[2] / n});
+			}
+		}
+	}
+
+	Exposure now;
+	if (hdr_.autoExposure)
+	{
+		constexpr double kMinLuminance = 1e-4;
+		double sumLog = 0;
+		for (const auto& e : means)
+		{
+			sumLog += std::log2(kMinLuminance + 0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2]);
+		}
+		const double logAverage = means.empty() ? 0.0 : sumLog / static_cast<double>(means.size());
+		now.ev = std::clamp(std::log2(hdr_.autoKey) - logAverage, hdr_.autoMinEV, hdr_.autoMaxEV);
+	}
+	else
+	{
+		now.ev = hdr_.exposureEV;
+	}
+	if (hdr_.whiteBalance > 0 && !grayscale_)
+	{
+		constexpr double kMaxBalance = 2.0;	 // [stops]
+		constexpr double kMinSum = 1e-6;
+		std::array<double, 3> sum = {kMinSum, kMinSum, kMinSum};
+		for (const auto& e : means)
+		{
+			for (int c = 0; c < 3; c++)
+			{
+				sum[c] += std::min(std::exp2(now.ev) * e[c], 1.0);
+			}
+		}
+		for (int c = 0; c < 3; c++)
+		{
+			now.balanceEV[c] = std::clamp(std::log2(sum[1] / sum[c]), -kMaxBalance, kMaxBalance);
+		}
+	}
+
+	if (!exposure_)
+	{
+		exposure_ = now;
+	}
+	const auto adapt = [this](double& value, double target)
+	{ value += hdr_.autoAdaptation * (target - value); };
+	adapt(exposure_->ev, now.ev);
+	std::array<double, 3> gains{};
+	for (int c = 0; c < 3; c++)
+	{
+		adapt(exposure_->balanceEV[c], now.balanceEV[c]);
+		gains[c] = std::exp2(
+			(hdr_.autoExposure ? exposure_->ev : hdr_.exposureEV) +
+			hdr_.whiteBalance * exposure_->balanceEV[c]);
+	}
+	return gains;
+}
+
 void ImageFormation::form(
-	const std::vector<float>& irradiance, uint64_t frame, mrpt::img::CImage& out) const
+	const std::vector<float>& irradiance, uint64_t frame, mrpt::img::CImage& out)
 {
 	ASSERT_EQUAL_(
 		irradiance.size(), static_cast<size_t>(width_) * static_cast<size_t>(height_) * 3);
+	const auto exposure =
+		hdr_.enabled ? measureExposure(irradiance) : std::array<double, 3>{1.0, 1.0, 1.0};
+	const bool filmic = hdr_.enabled && hdr_.toneCurve != "clip";
 	const int nCh = grayscale_ ? 1 : 3;
 	out = mrpt::img::CImage(width_, height_, grayscale_ ? mrpt::img::CH_GRAY : mrpt::img::CH_RGB);
 	const auto& gauss = gaussianTable();
@@ -507,17 +670,24 @@ void ImageFormation::form(
 				for (int u = 0; u < width_; u++)
 				{
 					const size_t i = static_cast<size_t>(v) * width_ + u;
-					const float* rgb = &irradiance[3 * i];
-					const double gain = gains_.empty() ? 1.0 : gains_[i];
+					// Gray: the luminance of the linear irradiance (Rec. 709).
+					auto light = pixelLight(irradiance, i);
+					if (hdr_.enabled)
+					{
+						for (int c = 0; c < 3; c++)
+						{
+							light[c] *= exposure[c];
+						}
+					}
+					if (filmic)
+					{
+						light = filmicToneCurve(light);
+					}
 					// One hash per pixel, 16 bits per channel:
 					const uint64_t h = noiseStd_ > 0 ? mix64(frameKey + i) : 0;
 					for (int c = 0; c < nCh; c++)
 					{
-						// Gray: the luminance of the linear irradiance (Rec. 709).
-						const double e = grayscale_
-											 ? 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
-											 : rgb[c];
-						double x = response(gain * e);
+						double x = response(light[c]);
 						if (noiseStd_ > 0)
 						{
 							x += noiseStd_ * gauss[(h >> (16 * c)) & 0xffff];
@@ -1025,7 +1195,8 @@ CubeFisheyeRenderer::CubeFisheyeRenderer(const CameraImageModel& model, uint32_t
 	ASSERTMSG_(
 		!faces_.empty(),
 		"Fisheye camera: no pixel sees anything (is the image circle too small for the image?)");
-	if (model_.needsCpuImageFormation())
+	// With HDR, all faces must share the same exposure:
+	if (model_.needsCpuImageFormation() || model_.hdr.enabled)
 	{
 		formation_ = std::make_unique<ImageFormation>(model_, noiseSeed);
 	}
@@ -1043,19 +1214,31 @@ size_t CubeFisheyeRenderer::facePixels() const
 
 std::array<double, 3> CubeFisheyeRenderer::sampleFace(const Sample& s, bool linear) const
 {
-	const auto& img = faces_[s.face].image;
+	const auto& face = faces_[s.face];
+	const auto& img = face.image;
 	const int x0 = static_cast<int>(s.x);
 	const int y0 = static_cast<int>(s.y);
 	const double ax = s.x - x0;
 	const double ay = s.y - y0;
 	const double bx = 1 - ax;
 	const double by = 1 - ay;
+	std::array<double, 3> out{};
+	if (model_.hdr.enabled)
+	{
+		const size_t rowSize = static_cast<size_t>(3) * face.camera.ncols;
+		const float* r0 = &face.linearImage[y0 * rowSize + 3 * x0];
+		const float* r1 = r0 + rowSize;
+		for (int c = 0; c < 3; c++)
+		{
+			out[c] = by * (bx * r0[c] + ax * r0[c + 3]) + ay * (bx * r1[c] + ax * r1[c + 3]);
+		}
+		return out;
+	}
 	const uint8_t* r0 = img.ptrLine<uint8_t>(y0) + 3 * x0;
 	const uint8_t* r1 = img.ptrLine<uint8_t>(y0 + 1) + 3 * x0;
 	const auto& lin = srgbToLinear();
 	const auto value = [&](uint8_t level)
 	{ return linear ? static_cast<double>(lin[level]) : static_cast<double>(level); };
-	std::array<double, 3> out{};
 	for (int c = 0; c < 3; c++)
 	{
 		out[c] = by * (bx * value(r0[c]) + ax * value(r0[c + 3])) +
@@ -1069,9 +1252,8 @@ void CubeFisheyeRenderer::render(
 {
 	auto viewport = scene.scene().getViewport();
 	viewport->setViewportClipDistances(model_.clipMin, model_.clipMax);
-	const mvsim::ViewportShadowSettingsGuard shadowGuard(*viewport);
-	viewport->lightParameters().shadow_cascades =
-		static_cast<uint8_t>(scene.world().sensor_shadow_cascades());
+	mvsim::ViewportShadowSettingsGuard shadowGuard(*viewport);
+	shadowGuard.useCameraSensorSettings(scene.world());
 
 	const auto renderFaces = [&](double t)
 	{
@@ -1079,6 +1261,13 @@ void CubeFisheyeRenderer::render(
 		for (auto& f : faces_)
 		{
 			placeCamera(*f.renderer, scene, traj, f.camera, model_.poseOnVehicle + f.rotation, t);
+			if (model_.hdr.enabled)
+			{
+				renderLinear(*f.renderer, scene.scene(), f.linearImage);
+				ASSERT_EQUAL_(
+					f.linearImage.size(), static_cast<size_t>(3) * f.camera.ncols * f.camera.nrows);
+				continue;
+			}
 			f.renderer->render_RGB(scene.scene(), f.image);
 			ASSERT_(
 				f.image.getWidth() == f.camera.ncols && f.image.getHeight() == f.camera.nrows &&
@@ -1118,6 +1307,17 @@ void CubeFisheyeRenderer::render(
 						}
 					}
 				});
+		}
+		if (model_.hdr.enabled)
+		{
+			// Pixels out of the image circle do not count for the exposure:
+			for (size_t i = 0; i < lut_.size(); i++)
+			{
+				if (lut_[i].face < 0)
+				{
+					irradiance_[3 * i] = -1.0f;
+				}
+			}
 		}
 		formation_->form(irradiance_, frames_++, out);
 		const size_t nCh = out.channels();
@@ -1237,6 +1437,7 @@ DepthCameraSim::DepthCameraSim(
 	rgb_.noiseStd = opts.imageNoiseStd * noiseScale;
 	rgb_.rollingShutterLineTime = opts.rollingShutterLineTime;
 	rgb_.rollingShutterBands = opts.rollingShutterBands;
+	rgb_.hdr = opts.hdr;
 	limitRollingShutterBands(rgb_);
 	ASSERTMSG_(
 		opts.imageCircleFovDeg == 0,
@@ -1303,9 +1504,8 @@ mrpt::obs::CObservation3DRangeScan::Ptr DepthCameraSim::simulate(
 	if (singlePass_)
 	{
 		viewport->setViewportClipDistances(rgb_.clipMin, rgb_.clipMax);
-		const mvsim::ViewportShadowSettingsGuard shadowGuard(*viewport);
-		viewport->lightParameters().shadow_cascades =
-			static_cast<uint8_t>(scene.world().sensor_shadow_cascades());
+		mvsim::ViewportShadowSettingsGuard shadowGuard(*viewport);
+		shadowGuard.useCameraSensorSettings(scene.world());
 		scene.setTime(tEpochSeconds);
 		placeCamera(*rgbRenderer_, scene, traj, rgb_.camera, rgb_.poseOnVehicle, tEpochSeconds);
 		rgbRenderer_->render_RGBD(scene.scene(), obs->intensityImage, depthImage_);

@@ -361,13 +361,49 @@ Example: a camera with barrel distortion and some pixel noise:
    .. literalinclude:: ../definitions/camera.sensor.xml
       :language: xml
 
+High dynamic range and exposure
+###############################
+
+By default, all light above 1 is clipped to white, and there is no exposure. With ``hdr`` set to
+``true``, camera images keep the light of the whole scene, and convert it into an image as a real
+camera does. Use it in worlds with much brighter areas than others, e.g. sunlit windows seen from
+inside a room, with the ``light_diffuse`` of the sun well above 1. It requires MRPT >= 3.9.0
+(ignored with a warning in older versions).
+
+- ``hdr_auto_exposure``: ``true`` (default) for an automatic exposure, which makes the average
+  (logarithmic) luminance of each image ``hdr_auto_key`` (default: 0.24), changing the light by
+  ``hdr_auto_min_ev`` to ``hdr_auto_max_ev`` stops (default: -5 to 5).
+- ``hdr_auto_adaptation``: how much the automatic exposure and white balance move towards those of
+  each new image, from 0 (never, after the first image) to 1 (default: at once). Use lower values to
+  simulate a camera with a slow reaction.
+- ``hdr_exposure_ev``: exposure in stops, if not automatic: the light is multiplied by
+  ``2^hdr_exposure_ev``. Larger is brighter.
+- ``hdr_white_balance``: automatic white balance, from 0 (default: colors are kept) to 1 (the average
+  color becomes gray).
+- ``hdr_glow``: fraction of the light spread by the lens around bright areas (default: 0.05).
+- ``hdr_tone_curve``: ``filmic`` (default) for a gradual saturation of the bright areas, or ``clip``.
+
+For RGB-D cameras, tags have the prefix ``rgb_`` (e.g. ``rgb_hdr``), and the depth image does not
+change. The exposure does not depend on ``exposure_time``, which only sets the motion blur.
+:doc:`mvsim-dataset-gen` gives the same images, with these differences: an image made of several
+renders (rolling shutter, motion blur) has one exposure only; blur, vignetting and gray images are
+computed from the light before it is clipped; and fisheye lenses have no glow. To make the shadows
+of indoor scenes sharper, see ``sensor_shadow_max_distance`` in :doc:`world_lighting`.
+
+.. code-block:: xml
+
+	<include file="definitions/camera.sensor.xml"
+		hdr="true" hdr_auto_max_ev="3" hdr_white_balance="0.5"
+	/>
+
 Exposure, vignetting, camera response and gray images (offline datasets)
 ########################################################################
 
 Only simulated by :doc:`mvsim-dataset-gen`, for ``camera`` sensors (all off
 by default). Images are then formed on the CPU in linear light: the sRGB
 renders are decoded to irradiance, averaged, vignetted, saturated at 1 and
-encoded by the camera response, and the pixel noise is added last.
+encoded by the camera response, and the pixel noise is added last. With
+``hdr``, the exposure and tone curve go before the saturation.
 
 - ``exposure_time`` [s]: motion blur. Each image is formed from the mean
   irradiance over ``[t - exposure_time/2, t + exposure_time/2]`` around its

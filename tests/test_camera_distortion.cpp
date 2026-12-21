@@ -6,9 +6,10 @@
   |   See COPYING                                                           |
   +-------------------------------------------------------------------------+ */
 
-// Camera with plumb_bob lens distortion: objects must appear where the
-// distorted pinhole model projects them. Requires off-screen OpenGL
-// rendering (skipped if not available).
+// Camera image options. With plumb_bob lens distortion, objects must appear
+// where the distorted pinhole model projects them. Also pixel noise, and high
+// dynamic range images. Requires off-screen OpenGL rendering (skipped if not
+// available).
 
 #include <mrpt/img/camera_geometry.h>
 #include <mrpt/obs/CObservationImage.h>
@@ -32,11 +33,13 @@ namespace
 {
 // Camera 2 m above the ground at x=3, looking down; a red square on the
 // ground near a corner of the image.
-std::string worldXml(const std::string& distortion)
+std::string worldXml(const std::string& distortion, const std::string& lights = "")
 {
 	return R"(
 <mvsim_world version="1.0">
   <simul_timestep>0.01</simul_timestep>
+  <lights>)" +
+		   lights + R"(</lights>
   <element class="horizontal_plane">
     <cutout>-20 -20 20 20</cutout>
     <color>#808080</color>
@@ -169,6 +172,82 @@ bool loadFails(const std::string& cameraOptions, const std::string& msg)
 	}
 	return false;
 }
+
+/** Mean green level around the image center, where there is only ground */
+[[maybe_unused]] double groundLevel(const mrpt::obs::CObservationImage::Ptr& obs)
+{
+	if (!obs)
+	{
+		return -1;
+	}
+	double sum = 0;
+	for (int v = 50; v < 70; v++)
+	{
+		for (int u = 70; u < 90; u++)
+		{
+			sum += obs->image.at<uint8_t>(u, v, 1);
+		}
+	}
+	return sum / 400;
+}
+
+[[maybe_unused]] double srgbDecode(double level)
+{
+	const double c = level / 255.0;
+	return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+}
+
+[[maybe_unused]] void test_hdr_images()
+{
+	if (!mvsim::CameraHDROptions::supported())
+	{
+		std::cout << "[SKIPPED] HDR images need a newer MRPT version\n";
+		return;
+	}
+	// The ground is brighter than white:
+	const std::string sun = "<light_diffuse>8</light_diffuse>";
+	EXPECT_NEAR(groundLevel(getImage(worldXml("", sun))), 255, 0.1);
+
+	// Automatic exposure: the average becomes the key, 0.24, and then goes
+	// through the filmic curve.
+	const double autoLevel = groundLevel(getImage(worldXml("<hdr>true</hdr>", sun)));
+	EXPECT_NEAR(srgbDecode(autoLevel), 1 - std::exp(-1.25 * 0.24), 0.02);
+
+	// Manual exposure: one stop is twice the light.
+	const std::string manual =
+		"<hdr>true</hdr><hdr_auto_exposure>false</hdr_auto_exposure>"
+		"<hdr_tone_curve>clip</hdr_tone_curve><hdr_glow>0</hdr_glow>";
+	const auto withEV = [&](const std::string& ev)
+	{
+		return groundLevel(
+			getImage(worldXml(manual + "<hdr_exposure_ev>" + ev + "</hdr_exposure_ev>", sun)));
+	};
+	const double e4 = withEV("-4");
+	const double e5 = withEV("-5");
+	std::cout << "HDR ground levels: automatic: " << autoLevel << ", -4 EV: " << e4
+			  << ", -5 EV: " << e5 << "\n";
+	EXPECT_GT(e5, 10);
+	EXPECT_NEAR(srgbDecode(e4) / srgbDecode(e5), 2.0, 0.05);
+}
+
+void test_shadow_distance()
+{
+	mvsim::World world;
+	world.headless(true);
+	world.load_from_XML(
+		worldXml("", "<sensor_shadow_max_distance>15</sensor_shadow_max_distance>"), ".");
+
+	// The settings for camera sensors are temporary:
+	auto scene = mrpt::viz::Scene::Create();
+	auto& lp = scene->getViewport()->lightParameters();
+	lp.shadow_max_distance = 50;
+	{
+		mvsim::ViewportShadowSettingsGuard guard(*scene->getViewport());
+		guard.useCameraSensorSettings(world);
+		EXPECT_NEAR(lp.shadow_max_distance, 15, 1e-6);
+	}
+	EXPECT_NEAR(lp.shadow_max_distance, 50, 1e-6);
+}
 }  // namespace
 
 int main()
@@ -178,9 +257,15 @@ int main()
 	EXPECT_TRUE(loadFails("<k1>nan</k1>", "must be finite"));
 	EXPECT_TRUE(loadFails("<image_noise_std>inf</image_noise_std>", "non-negative"));
 	EXPECT_TRUE(loadFails("<image_noise_std>-1</image_noise_std>", "non-negative"));
+	EXPECT_TRUE(loadFails("<hdr_auto_key>0</hdr_auto_key>", "positive"));
+	EXPECT_TRUE(loadFails("<hdr_auto_min_ev>6</hdr_auto_min_ev>", "increasing order"));
+	EXPECT_TRUE(loadFails("<hdr_glow>1.1</hdr_glow>", "between 0 and 1"));
+	EXPECT_TRUE(loadFails("<hdr_tone_curve>aces</hdr_tone_curve>", "'filmic' or 'clip'"));
 
 	try
 	{
+		test_shadow_distance();
+
 		const std::string distortion = R"(
       <distortion_model>plumb_bob</distortion_model>
       <k1>-0.3</k1> <k2>0.05</k2> <p1>0.002</p1> <p2>-0.001</p2>)";
@@ -252,6 +337,8 @@ int main()
 			std::cout << "Noise std: " << stdDev << " (expected ~10)\n";
 			EXPECT_NEAR(stdDev, 10.0, 2.0);
 		}
+
+		test_hdr_images();
 	}
 	catch (const std::exception& e)
 	{
