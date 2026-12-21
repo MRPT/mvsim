@@ -210,6 +210,16 @@ int main()
 		std::cout << "Pixels with different depth: " << numDifferent << "\n";
 		EXPECT_TRUE(numDifferent < NCOLS * NROWS / 1000);
 
+		// Antialiasing does not change depth images, not even at edges:
+		const auto smooth = getObservation(
+			worldXml(noNoise + "<rgb_antialiasing_samples>4</rgb_antialiasing_samples>"));
+		EXPECT_TRUE(smooth.obs);
+		if (smooth.obs)
+		{
+			EXPECT_GT(smooth.numDepthRenders, 0U);
+			EXPECT_TRUE(smooth.obs->rangeImage == separate.obs->rangeImage);
+		}
+
 		// Valid depths below one range unit are not invalid ranges:
 		{
 			std::string xml = worldXml(noNoise);

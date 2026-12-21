@@ -161,6 +161,8 @@ struct CameraImageModel
 	/** High dynamic range: renders are not clipped at 1. The exposure and tone
 	 * curve are applied once per image, after averaging all its renders. */
 	mvsim::CameraHDROptions hdr;
+	/** Antialiasing (smooth edges): samples per pixel (1: none). */
+	int antialiasingSamples = 1;
 
 	/** Whether images are formed on the CPU from the renders (exposure,
 	 * vignetting, a response other than sRGB or gray images), with the pixel

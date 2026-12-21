@@ -164,14 +164,16 @@ void DepthCameraSensor::loadConfigFrom(const rapidxml::xml_node<char>* root)
 	depthNoiseIdx_ = 0;
 
 	// A single render gives both images if the RGB camera has the depth
-	// camera intrinsics and pose, and a clip range that covers the depth one:
+	// camera intrinsics and pose, and a clip range that covers the depth one.
+	// Not with antialiasing, whose depth is not that of the pixel centers.
 	const auto relPoseError =
 		(sensor_params_.relativePoseIntensityWRTDepth - fixedAxisConventionRot()).asVectorVal();
-	single_render_pass_ =
-		sense_rgb_ && sense_depth_ && rgbCam.ncols == depthCam.ncols &&
-		rgbCam.nrows == depthCam.nrows && rgbCam.intrinsicParams == depthCam.intrinsicParams &&
-		rgbCam.distortion == mrpt::img::DistortionModel::none && relPoseError.norm() < 1e-6 &&
-		rgbClipMin_ == depth_clip_min_ && rgbClipMax_ >= depth_clip_max_;
+	single_render_pass_ = sense_rgb_ && sense_depth_ && rgbDistortion_.antialiasingSamples == 1 &&
+						  rgbCam.ncols == depthCam.ncols && rgbCam.nrows == depthCam.nrows &&
+						  rgbCam.intrinsicParams == depthCam.intrinsicParams &&
+						  rgbCam.distortion == mrpt::img::DistortionModel::none &&
+						  relPoseError.norm() < 1e-6 && rgbClipMin_ == depth_clip_min_ &&
+						  rgbClipMax_ >= depth_clip_max_;
 }
 
 void DepthCameraSensor::internalGuiUpdate(
@@ -318,6 +320,7 @@ void DepthCameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 		p.width = sensor_params_.cameraParamsIntensity.ncols;
 		p.height = sensor_params_.cameraParamsIntensity.nrows;
 		p.create_EGL_context = world()->sensor_has_to_create_egl_context();
+		rgbDistortion_.applyTo(p);
 
 		fbo_renderer_rgb_ = std::make_shared<mrpt::opengl::CFBORender>(p);
 		rgbDistortion_.applyTo(
@@ -334,6 +337,15 @@ void DepthCameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 				mrpt::system::LVL_WARN,
 				"Camera '" + name_ +
 					"': ignoring <rgb_hdr>, this MRPT version does not support it.");
+		}
+		if (rgbDistortion_.antialiasingSamples > 1 &&
+			!CameraDistortionOptions::antialiasingSupported())
+		{
+			world()->logStr(
+				mrpt::system::LVL_WARN,
+				"Camera '" + name_ +
+					"': ignoring <rgb_antialiasing_samples>, this MRPT version does not support "
+					"it.");
 		}
 	}
 

@@ -475,6 +475,10 @@ void writeCameraImage(
 				o << indent << "response: {model: srgb}\n";
 			}
 		}
+		if (im.antialiasingSamples > 1)
+		{
+			o << indent << "antialiasing_samples: " << im.antialiasingSamples << "\n";
+		}
 		if (const auto& h = im.hdr; h.enabled)
 		{
 			o << indent << "hdr: {";

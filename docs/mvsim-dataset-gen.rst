@@ -576,7 +576,8 @@ format, ``mvsim/dataset_gt/1``:
   if images are formed on the CPU ``exposure_time_s``,
   ``exposure_max_samples`` (with an exposure), ``vignetting`` (``[v1, v2,
   v3]``) and ``response`` (``{model: srgb}`` or ``{model: gamma, gamma:
-  g}``), ``hdr`` (its options, if enabled), ``encoding: mono8`` (gray
+  g}``), ``antialiasing_samples`` (if above 1), ``hdr`` (its options, if
+  enabled), ``encoding: mono8`` (gray
   images only), and ``files`` (the path
   pattern of the images, relative to the dataset).
 - ``depth_camera`` (an ``rgbd_camera`` without RGB): the same keys, but

@@ -193,6 +193,7 @@ void CameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 		p.width = sensor_params_.cameraParams.ncols;
 		p.height = sensor_params_.cameraParams.nrows;
 		p.create_EGL_context = world()->sensor_has_to_create_egl_context();
+		distortion_.applyTo(p);
 
 		fbo_renderer_rgb_ = std::make_shared<mrpt::opengl::CFBORender>(p);
 		distortion_.applyTo(*fbo_renderer_rgb_, sensor_params_.cameraParams, noiseSeed());
@@ -209,6 +210,14 @@ void CameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 			world()->logStr(
 				mrpt::system::LVL_WARN,
 				"Camera '" + name_ + "': ignoring <hdr>, this MRPT version does not support it.");
+		}
+		if (distortion_.antialiasingSamples > 1 &&
+			!CameraDistortionOptions::antialiasingSupported())
+		{
+			world()->logStr(
+				mrpt::system::LVL_WARN,
+				"Camera '" + name_ +
+					"': ignoring <antialiasing_samples>, this MRPT version does not support it.");
 		}
 	}
 
@@ -321,7 +330,25 @@ void CameraDistortionOptions::declareParams(
 	params[prefix + "vignetting_v3"] = TParamEntry("%lf", &vignettingV3);
 	params[prefix + "response_gamma"] = TParamEntry("%lf", &responseGamma);
 	params[prefix + "grayscale"] = TParamEntry("%bool", &grayscale);
+	params[prefix + "antialiasing_samples"] = TParamEntry("%i", &antialiasingSamples);
 	hdr.declareParams(params, prefix);
+}
+
+bool CameraDistortionOptions::antialiasingSupported()
+{
+#if defined(MRPT_OPENGL_HAS_ANTIALIASING)
+	return true;
+#else
+	return false;
+#endif
+}
+
+void CameraDistortionOptions::applyTo(
+	[[maybe_unused]] mrpt::opengl::CFBORender::Parameters& p) const
+{
+#if defined(MRPT_OPENGL_HAS_ANTIALIASING)
+	p.samples = static_cast<unsigned int>(antialiasingSamples);
+#endif
 }
 
 bool CameraHDROptions::supported()
@@ -410,6 +437,9 @@ void CameraDistortionOptions::applyTo(mrpt::img::TCamera& cam) const
 	ASSERTMSG_(
 		std::isfinite(imageCircleFovDeg) && imageCircleFovDeg >= 0 && imageCircleFovDeg <= 360,
 		"<image_circle_fov_deg> must be a number between 0 and 360");
+	ASSERTMSG_(
+		antialiasingSamples >= 1 && antialiasingSamples <= 64,
+		"<antialiasing_samples> must be between 1 and 64");
 	hdr.check();
 
 	if (distortionModel == "plumb_bob")

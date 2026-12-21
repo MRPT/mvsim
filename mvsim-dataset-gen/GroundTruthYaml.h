@@ -93,6 +93,7 @@ struct CameraImageGroundTruth
 	double responseGamma = 0;  //!< 0: sRGB
 	bool grayscale = false;	 //!< 8-bit gray images (else RGB)
 	mvsim::CameraHDROptions hdr;
+	int antialiasingSamples = 1;
 	std::string files;	//!< Path pattern, relative to the dataset directory
 	bool isDepth = false;
 	double depthUnit = 0;  //!< [m]

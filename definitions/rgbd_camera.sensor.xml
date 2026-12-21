@@ -74,6 +74,8 @@
     <rgb_hdr_white_balance>${hdr_white_balance|0}</rgb_hdr_white_balance>
     <rgb_hdr_glow>${hdr_glow|0.05}</rgb_hdr_glow>
     <rgb_hdr_tone_curve>${hdr_tone_curve|filmic}</rgb_hdr_tone_curve>
+    <!-- Optional antialiasing (smooth edges): samples per pixel, e.g. 4 (1: none). Requires MRPT >= 3.9.0 -->
+    <rgb_antialiasing_samples>${antialiasing_samples|1}</rgb_antialiasing_samples>
 
     <visual> <model_uri>${MVSIM_CURRENT_FILE_DIRECTORY}/../models/simple_camera.dae</model_uri> <model_pitch>90</model_pitch> </visual>
 

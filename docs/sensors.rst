@@ -400,6 +400,14 @@ To make the shadows of indoor scenes sharper, see ``sensor_shadow_max_distance``
 		hdr="true" hdr_auto_max_ev="3" hdr_white_balance="0.5"
 	/>
 
+Antialiasing
+############
+
+With ``antialiasing_samples`` above 1 (e.g. 4; default: 1, disabled), the edges of objects are
+smooth in camera images, as each pixel averages the light of several points. For RGB-D cameras the
+tag is ``rgb_antialiasing_samples``, and the depth image does not change. It requires
+MRPT >= 3.9.0 (ignored with a warning in older versions).
+
 Exposure, vignetting, camera response and gray images (offline datasets)
 ########################################################################
 

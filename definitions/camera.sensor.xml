@@ -53,6 +53,8 @@
     <hdr_white_balance>${hdr_white_balance|0}</hdr_white_balance>
     <hdr_glow>${hdr_glow|0.05}</hdr_glow>
     <hdr_tone_curve>${hdr_tone_curve|filmic}</hdr_tone_curve>
+    <!-- Optional antialiasing (smooth edges): samples per pixel, e.g. 4 (1: none). Requires MRPT >= 3.9.0 -->
+    <antialiasing_samples>${antialiasing_samples|1}</antialiasing_samples>
 
     <!-- Whether the GUI preview subwindow for this sensor starts opened (true, default) or minimized (false) -->
     <preview_win_visible>${preview_win_visible|true}</preview_win_visible>

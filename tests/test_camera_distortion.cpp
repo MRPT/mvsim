@@ -230,6 +230,38 @@ bool loadFails(const std::string& cameraOptions, const std::string& msg)
 	EXPECT_NEAR(srgbDecode(e4) / srgbDecode(e5), 2.0, 0.05);
 }
 
+/** Number of pixels that are a mix of the red square and the ground */
+[[maybe_unused]] int countMixedPixels(const mrpt::obs::CObservationImage::Ptr& obs)
+{
+	int n = 0;
+	for (int v = 0; obs && v < static_cast<int>(obs->image.getHeight()); v++)
+	{
+		for (int u = 0; u < static_cast<int>(obs->image.getWidth()); u++)
+		{
+			// Red over green: 1 for the ground, and much more for the square
+			const double r = srgbDecode(obs->image.at<uint8_t>(u, v, 0));
+			const double g = srgbDecode(obs->image.at<uint8_t>(u, v, 1));
+			n += (r > 1.2 * g && g > 0.1 * r) ? 1 : 0;
+		}
+	}
+	return obs ? n : -1;
+}
+
+[[maybe_unused]] void test_antialiasing()
+{
+	if (!mvsim::CameraDistortionOptions::antialiasingSupported())
+	{
+		std::cout << "[SKIPPED] Antialiasing needs a newer MRPT version\n";
+		return;
+	}
+	const int none = countMixedPixels(getImage(worldXml("")));
+	const int smooth =
+		countMixedPixels(getImage(worldXml("<antialiasing_samples>4</antialiasing_samples>")));
+	std::cout << "Pixels at edges: " << smooth << " with antialiasing, " << none << " without\n";
+	EXPECT_TRUE(none == 0);
+	EXPECT_GT(smooth, 5);
+}
+
 void test_shadow_distance()
 {
 	mvsim::World world;
@@ -276,6 +308,7 @@ int main()
 	EXPECT_TRUE(loadFails("<hdr_auto_min_ev>6</hdr_auto_min_ev>", "increasing order"));
 	EXPECT_TRUE(loadFails("<hdr_glow>1.1</hdr_glow>", "between 0 and 1"));
 	EXPECT_TRUE(loadFails("<hdr_tone_curve>aces</hdr_tone_curve>", "'filmic' or 'clip'"));
+	EXPECT_TRUE(loadFails("<antialiasing_samples>0</antialiasing_samples>", "between 1 and 64"));
 
 	try
 	{
@@ -354,6 +387,7 @@ int main()
 		}
 
 		test_hdr_images();
+		test_antialiasing();
 	}
 	catch (const std::exception& e)
 	{

@@ -60,13 +60,20 @@ mrpt::poses::CPose3D depthOpticalRot()
 
 /** Renderers use the current context (a RenderContext), and return raw
  * window depths in [0,1] (see linearizeDepth()). */
-std::shared_ptr<mrpt::opengl::CFBORender> makeRenderer(const mrpt::img::TCamera& cam)
+std::shared_ptr<mrpt::opengl::CFBORender> makeRenderer(
+	const mrpt::img::TCamera& cam, int antialiasingSamples = 1)
 {
+	mvsim::CameraDistortionOptions options;
+	options.antialiasingSamples = antialiasingSamples;
+	ASSERTMSG_(
+		antialiasingSamples == 1 || options.antialiasingSupported(),
+		"Antialiasing is not supported by this MRPT version");
 	mrpt::opengl::CFBORender::Parameters p;
 	p.width = cam.ncols;
 	p.height = cam.nrows;
 	p.create_EGL_context = false;
 	p.raw_depth = true;
+	options.applyTo(p);
 	auto r = std::make_shared<mrpt::opengl::CFBORender>(p);
 	r->setCamera(mrpt::viz::CCamera());
 	return r;
@@ -1187,7 +1194,7 @@ CubeFisheyeRenderer::CubeFisheyeRenderer(const CameraImageModel& model, uint32_t
 		f.camera.cx(-i0);
 		f.camera.cy(-j0);
 		f.camera.distortion = mrpt::img::DistortionModel::none;
-		f.renderer = makeRenderer(f.camera);
+		f.renderer = makeRenderer(f.camera, model_.antialiasingSamples);
 		faceIndex[k] = static_cast<int8_t>(faces_.size());
 		i0s[k] = i0;
 		j0s[k] = j0;
@@ -1383,7 +1390,7 @@ RgbCameraSim::RgbCameraSim(
 		fisheye_ = std::make_unique<CubeFisheyeRenderer>(model_, noiseSeed);
 		return;
 	}
-	renderer_ = makeRenderer(model_.camera);
+	renderer_ = makeRenderer(model_.camera, model_.antialiasingSamples);
 	setImageFormation(*renderer_, model_, noiseSeed);
 	if (model_.needsCpuImageFormation())
 	{
@@ -1444,6 +1451,7 @@ DepthCameraSim::DepthCameraSim(
 	rgb_.rollingShutterLineTime = opts.rollingShutterLineTime;
 	rgb_.rollingShutterBands = opts.rollingShutterBands;
 	rgb_.hdr = opts.hdr;
+	rgb_.antialiasingSamples = opts.antialiasingSamples;
 	limitRollingShutterBands(rgb_);
 	ASSERTMSG_(
 		opts.imageCircleFovDeg == 0,
@@ -1475,20 +1483,21 @@ DepthCameraSim::DepthCameraSim(
 			"images)");
 
 	// One render gives both images if both cameras see the same view, as in
-	// the interactive simulator:
+	// the interactive simulator (also without antialiasing only):
 	const auto& rc = rgb_.camera;
 	const auto& dc = depth_.camera;
 	const double relPoseError =
 		(pattern_.relativePoseIntensityWRTDepth - depthOpticalRot()).asVectorVal().norm();
-	singlePass_ = sensor.senseRgb() && sensor.senseDepth() && rc.ncols == dc.ncols &&
-				  rc.nrows == dc.nrows && rc.intrinsicParams == dc.intrinsicParams &&
+	singlePass_ = sensor.senseRgb() && sensor.senseDepth() && rgb_.antialiasingSamples == 1 &&
+				  rc.ncols == dc.ncols && rc.nrows == dc.nrows &&
+				  rc.intrinsicParams == dc.intrinsicParams &&
 				  rc.distortion == mrpt::img::DistortionModel::none && relPoseError < 1e-6 &&
 				  rgb_.rollingShutterLineTime <= 0 && rgb_.clipMin == depth_.clipMin &&
 				  rgb_.clipMax >= depth_.clipMax;
 
 	if (sensor.senseRgb())
 	{
-		rgbRenderer_ = makeRenderer(rgb_.camera);
+		rgbRenderer_ = makeRenderer(rgb_.camera, rgb_.antialiasingSamples);
 		setImageFormation(*rgbRenderer_, rgb_, noiseSeed);
 	}
 	if (sensor.senseDepth() && !singlePass_)

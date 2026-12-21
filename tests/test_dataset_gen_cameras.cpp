@@ -1620,6 +1620,36 @@ int maxLevelDifference(const std::string& outA, const std::string& outB)
 	return d;
 }
 
+void test_antialiasing()
+{
+	if (!mvsim::CameraDistortionOptions::antialiasingSupported())
+	{
+		std::cout << "[SKIPPED] Antialiasing needs a newer MRPT version\n";
+		return;
+	}
+	const std::string traj = writeTrajectory(0.0);
+	const std::string args = "--duration 0.2 --seed 3";
+	const std::string smooth = "<antialiasing_samples>4</antialiasing_samples>";
+	const std::string exposure = "<exposure_time>0.01</exposure_time>";
+	const std::string outA = tempPath("aa_a.rawlog");
+	const std::string outB = tempPath("aa_b.rawlog");
+
+	EXPECT_TRUE(runWithTags("", "", traj, outA, args));
+	EXPECT_TRUE(runWithTags(smooth, "", traj, outB, args));
+	EXPECT_GT(maxLevelDifference(outA, outB), 20);	// at edges
+	const auto gt =
+		mrpt::containers::yaml::FromFile(mrpt::system::fileNameChangeExtension(outB, "gt.yaml"));
+	EXPECT_TRUE(gt["sensors"]["cam1"]["intrinsics"]["antialiasing_samples"].as<int>() == 4);
+
+	// The same images if formed on the CPU:
+	EXPECT_TRUE(runWithTags(smooth + exposure, "", traj, outA, args));
+	EXPECT_TRUE(maxLevelDifference(outA, outB) <= 1);
+
+	removeOutputs(outA);
+	removeOutputs(outB);
+	std::remove(traj.c_str());
+}
+
 void test_hdr()
 {
 	if (!mvsim::CameraHDROptions::supported())
@@ -1797,6 +1827,7 @@ int main()
 		test_cpu_image_formation();
 		test_grayscale();
 		test_grayscale_motion();
+		test_antialiasing();
 		test_hdr();
 	}
 	catch (const std::exception& e)

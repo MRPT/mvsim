@@ -1019,6 +1019,7 @@ int main(int argc, char** argv)
 				m.grayscale = io.grayscale;
 				// The light the sensor can take, also in ideal data:
 				m.hdr = io.hdr;
+				m.antialiasingSamples = io.antialiasingSamples;
 				// Deterministic image formation, also off in ideal (noiseless) data:
 				if (!noiseless)
 				{
@@ -1064,6 +1065,7 @@ int main(int argc, char** argv)
 				im.responseGamma = sm.responseGamma;
 				im.grayscale = sm.grayscale;
 				im.hdr = sm.hdr;
+				im.antialiasingSamples = sm.antialiasingSamples;
 				im.files = imagesDirName + "/" + label + "_%06d.png";
 				camGt.rgb = im;
 				groundTruth.cameras.push_back(camGt);
@@ -1117,6 +1119,7 @@ int main(int argc, char** argv)
 					im.rollingShutterLineTime = m.rollingShutterLineTime;
 					im.rollingShutterBands = m.rollingShutterBands;
 					im.hdr = m.hdr;
+					im.antialiasingSamples = m.antialiasingSamples;
 					im.files = imagesDirName + "/" + label + "_%06d.png";
 					camGt.rgb = im;
 				}
