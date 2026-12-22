@@ -350,6 +350,17 @@ target_compile_definitions(test_dataset_gen_cameras PRIVATE
 	)
 add_dependencies(test_dataset_gen_cameras mvsim-dataset-gen)
 
+find_package(Eigen3 REQUIRED)
+mvsim_add_test(
+	TARGET test_bake_light
+	SOURCES test_bake_light.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../mvsim-bake-light/LightBaker.cpp
+	LINK_LIBRARIES mvsim::simulator mvsim::raytracer Eigen3::Eigen
+	)
+target_compile_definitions(test_bake_light PRIVATE
+	MVSIM_BAKE_LIGHT_EXE_PATH="$<TARGET_FILE:mvsim-bake-light>"
+	)
+add_dependencies(test_bake_light mvsim-bake-light)
+
 mvsim_add_test(
 	TARGET test_dataset_gen_block_geometry
 	SOURCES test_dataset_gen_block_geometry.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../mvsim-dataset-gen/SceneBuilder.cpp

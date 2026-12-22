@@ -27,6 +27,7 @@ mvsim/
 ├── mvsim-cli/             # Command-line tool (mvsim launch/topic/node/server)
 ├── mvsim-pid-tuner/       # CLI tool: tunes twist PID gains by simulation (grid search)
 ├── mvsim-dataset-gen/     # Offline ray-traced LiDAR/IMU/odometry dataset generator
+├── mvsim-bake-light/      # CLI tool: precomputed indirect light (`<irradiance_volume>`) for camera sensors
 ├── mvsim-urdf2xml/        # Standalone Python tool: URDF -> MVSim vehicle XML (and --check)
 ├── mvsim_tutorial/        # Demo world XML files + launch files + RViz configs
 ├── definitions/           # Reusable vehicle and sensor XML definitions
@@ -149,7 +150,7 @@ Key headers in `modules/comms/include/mvsim/Comms/`:
 
 ## Module: `modules/raytracer` — `mvsim::rt`
 
-Exact analytic ray casting, no Box2D/GUI/ZMQ dependency (only `mrpt-math`, `mrpt-poses`), used by `mvsim-dataset-gen/`:
+Exact analytic ray casting, no Box2D/GUI/ZMQ dependency (only `mrpt-math`, `mrpt-poses`), used by `mvsim-dataset-gen/` and `mvsim-bake-light/`:
 
 - `Primitive.h` — 6 primitives as a `std::variant`: `Plane` (finite rectangle), `Prism` (2D polygon extruded along world Z, possibly non-convex), `Cylinder` (exact quadric), `Sphere`, `Triangle`, `HeightField` (regular grid; `z(row,col)` with row along X, col along Y, mirroring `ElevationMap::meshCacheZ_`'s own indexing; its z bounds are cached by `RayScene::build()`, and cells the ray passes above or below are skipped).
 - `BVH.h` / `RayScene.h` — median-split BVH over primitive AABBs; `RayScene::castRay()` is the single entry point.
@@ -201,6 +202,12 @@ Exact analytic ray casting, no Box2D/GUI/ZMQ dependency (only `mrpt-math`, `mrpt
 - `TrajectorySource.h/.cpp` — `.tum` and 2D-waypoints-with-terrain-following loading via `CPose3DInterpolator`. All times go through `timeFromSeconds()` (`TimeUtils.h`), which rounds to the nearest 100 ns tick (`mrpt::Clock::fromDouble()` truncates); knots are stored relative to the first one, because `CPose3DInterpolator` works in double seconds since the clock epoch (about 2 us resolution with absolute times); and the IMU finite-difference stencil is evaluated at exact ticks (`poseAt(time_point)`).
 - `LidarSimulator.h/.cpp`, `ImuSimulator.h/.cpp`, `OdometrySimulator.h/.cpp` — per-sensor observation generators. `ImuSimulator` differentiates the poses of the IMU frame itself, so an offset or rotated mounting gets its lever-arm terms and axes. `LidarSimulator` ray-casts each sweep's columns in parallel with TBB (`tbb::parallel_for`) when available, falling back to a serial `for` loop otherwise (`MVSIM_HAS_TBB` compile-time define); each column gets its own RNG stream, seeded up front from the caller's `std::mt19937`, so a given `--seed` produces a byte-identical `.rawlog` regardless of thread scheduling or TBB availability.
 - `main.cpp` — CLI11 wiring and a min-heap scheduler merging all sensor streams into strict chronological order; prints a live progress bar with ETA (`mrpt::system::progress()` / `formatTimeInterval()`) while the merge loop runs.
+
+---
+
+## Precomputed light (`mvsim-bake-light/`)
+
+`LightBaker.cpp` traces rays (`mvsim::rt`) against the triangles of the physical scene (static objects only) into a `mrpt::viz::CIrradianceVolume` (MRPT >= 3.9.0; all code under `MRPT_VIZ_HAS_IRRADIANCE_VOLUME`). Each bounce traces new rays and takes the reflected light from the volume of the former one. `directLight()` must match the light equations of the `mrpt_opengl` shaders. The file is the volume followed by a text with the lights it was computed for (`World::describeLights()`); a mismatch is a warning. `World::irradianceVolume()` loads it when the first camera image is rendered, and `ViewportShadowSettingsGuard::useCameraSensorSettings()` applies it, so the GUI view, depth images and LiDARs never use it.
 
 ---
 

@@ -366,6 +366,10 @@ ViewportShadowSettingsGuard::ViewportShadowSettingsGuard(mrpt::viz::Viewport& vi
 	  shadowsEnabled_(viewport.isShadowCastingEnabled()),
 	  shadowCascades_(viewport.lightParameters().shadow_cascades),
 	  shadowMaxDistance_(viewport.lightParameters().shadow_max_distance)
+#if defined(MRPT_VIZ_HAS_IRRADIANCE_VOLUME)
+	  ,
+	  irradianceVolume_(viewport.lightParameters().irradiance_volume)
+#endif
 {
 }
 
@@ -374,6 +378,9 @@ ViewportShadowSettingsGuard::~ViewportShadowSettingsGuard()
 	viewport_.enableShadowCasting(shadowsEnabled_);
 	viewport_.lightParameters().shadow_cascades = shadowCascades_;
 	viewport_.lightParameters().shadow_max_distance = shadowMaxDistance_;
+#if defined(MRPT_VIZ_HAS_IRRADIANCE_VOLUME)
+	viewport_.lightParameters().irradiance_volume = irradianceVolume_;
+#endif
 }
 
 void ViewportShadowSettingsGuard::useCameraSensorSettings(const World& world)
@@ -381,4 +388,7 @@ void ViewportShadowSettingsGuard::useCameraSensorSettings(const World& world)
 	auto& lp = viewport_.lightParameters();
 	lp.shadow_cascades = static_cast<uint8_t>(world.sensor_shadow_cascades());
 	lp.shadow_max_distance = world.sensor_shadow_max_distance();
+#if defined(MRPT_VIZ_HAS_IRRADIANCE_VOLUME)
+	lp.irradiance_volume = world.irradianceVolume();
+#endif
 }

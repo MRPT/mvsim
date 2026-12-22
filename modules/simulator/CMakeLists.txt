@@ -27,6 +27,7 @@ add_library(${PROJECT_NAME}
 	src/VisualObject.cpp
 	src/Wheel.cpp
 	src/World_gui.cpp
+	src/World_irradiance_volume.cpp
 	src/World_gui_panels.cpp
 	src/World_load_xml.cpp
 	src/World_runtime_entities.cpp

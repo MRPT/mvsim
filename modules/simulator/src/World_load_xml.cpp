@@ -284,6 +284,13 @@ void World::parse_tag_gui(const XmlParserContext& ctx)
 void World::parse_tag_lights(const XmlParserContext& ctx)
 {
 	lightOptions_.parse_from(*ctx.node, *this);
+#if !defined(MRPT_VIZ_HAS_IRRADIANCE_VOLUME)
+	if (!lightOptions_.irradiance_volume.empty())
+	{
+		logStr(
+			mrpt::system::LVL_WARN, "Ignoring <irradiance_volume>: it needs a newer MRPT version");
+	}
+#endif
 }
 
 void World::parse_tag_remote_resources(const XmlParserContext& ctx)
