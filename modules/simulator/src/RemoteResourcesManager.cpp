@@ -204,7 +204,13 @@ std::string RemoteResourcesManager::handle_remote_uri(const std::string& uri)
 		std::string errMsg;
 		if (!mrpt::system::renameFile(partFil, localFil, &errMsg))
 		{
-			THROW_EXCEPTION_FMT("[mvsim] Error saving '%s': %s", localFil.c_str(), errMsg.c_str());
+			// On Windows, existing files are not replaced:
+			mrpt::system::deleteFile(localFil);
+			if (!mrpt::system::renameFile(partFil, localFil, &errMsg))
+			{
+				THROW_EXCEPTION_FMT(
+					"[mvsim] Error saving '%s': %s", localFil.c_str(), errMsg.c_str());
+			}
 		}
 	};
 
