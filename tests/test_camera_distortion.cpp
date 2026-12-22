@@ -254,12 +254,15 @@ bool loadFails(const std::string& cameraOptions, const std::string& msg)
 		std::cout << "[SKIPPED] Antialiasing needs a newer MRPT version\n";
 		return;
 	}
-	const int none = countMixedPixels(getImage(worldXml("")));
+	const int none =
+		countMixedPixels(getImage(worldXml("<antialiasing_samples>1</antialiasing_samples>")));
 	const int smooth =
 		countMixedPixels(getImage(worldXml("<antialiasing_samples>4</antialiasing_samples>")));
+	const int byDefault = countMixedPixels(getImage(worldXml("")));
 	std::cout << "Pixels at edges: " << smooth << " with antialiasing, " << none << " without\n";
 	EXPECT_TRUE(none == 0);
 	EXPECT_GT(smooth, 5);
+	EXPECT_TRUE(byDefault == smooth);
 }
 
 void test_shadow_distance()
@@ -312,7 +315,7 @@ int main()
 	EXPECT_TRUE(loadFails("<hdr_auto_min_ev>6</hdr_auto_min_ev>", "increasing order"));
 	EXPECT_TRUE(loadFails("<hdr_glow>1.1</hdr_glow>", "between 0 and 1"));
 	EXPECT_TRUE(loadFails("<hdr_tone_curve>aces</hdr_tone_curve>", "'filmic' or 'clip'"));
-	EXPECT_TRUE(loadFails("<antialiasing_samples>0</antialiasing_samples>", "between 1 and 64"));
+	EXPECT_TRUE(loadFails("<antialiasing_samples>-1</antialiasing_samples>", "between 0 and 64"));
 
 	try
 	{

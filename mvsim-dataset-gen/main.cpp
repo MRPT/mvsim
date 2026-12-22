@@ -1019,7 +1019,7 @@ int main(int argc, char** argv)
 				m.grayscale = io.grayscale;
 				// The light the sensor can take, also in ideal data:
 				m.hdr = io.hdr;
-				m.antialiasingSamples = io.antialiasingSamples;
+				m.antialiasingSamples = io.effectiveAntialiasingSamples();
 				// Deterministic image formation, also off in ideal (noiseless) data:
 				if (!noiseless)
 				{

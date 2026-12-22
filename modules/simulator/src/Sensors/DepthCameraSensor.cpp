@@ -126,6 +126,8 @@ void DepthCameraSensor::loadConfigFrom(const rapidxml::xml_node<char>* root)
 
 	// Lens distortion and noise of the RGB image:
 	rgbDistortion_ = CameraDistortionOptions();
+	// No antialiasing by default, since the depth then needs another render:
+	rgbDistortion_.antialiasingSamples = 1;
 	rgbDistortion_.declareParams(params, "rgb_");
 
 	depthErrors_ = DepthErrorModel();

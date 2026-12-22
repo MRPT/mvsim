@@ -403,11 +403,13 @@ To make the shadows of indoor scenes sharper, see ``sensor_shadow_max_distance``
 Antialiasing
 ############
 
-With ``antialiasing_samples`` above 1 (e.g. 4; default: 1, disabled), the edges of objects are
-smooth in camera images, as each pixel averages the light of several points. For RGB-D cameras the
-tag is ``rgb_antialiasing_samples``, and the depth image does not change. The number of samples is
+The edges of objects are smooth in the images of ``camera`` sensors, as each pixel averages the light of
+``antialiasing_samples`` points: 4 by default, or 1 to disable it, for faster images. For RGB-D cameras the
+tag is ``rgb_antialiasing_samples``, 1 by default: the depth image does not change, but it then needs a render
+of its own, so images take almost twice as long. The number of samples is
 limited to what the graphics driver supports. It requires MRPT >= 3.9.0: with older versions, the
-simulator ignores it with a warning, and :doc:`mvsim-dataset-gen` stops with an error.
+default is 1, and for other values the simulator shows a warning, and :doc:`mvsim-dataset-gen` stops with an
+error.
 
 With ``hdr``, edges next to very bright areas are smoother in images formed on the GPU than in those
 formed on the CPU (see below), which average the light of all samples before the exposure.
