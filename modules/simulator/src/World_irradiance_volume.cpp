@@ -85,7 +85,7 @@ std::string World::irradianceVolumeFile() const
 	{
 		return file;
 	}
-	return xmlPathToActualPath(file);
+	return irradianceVolumeLocalFile_;
 }
 
 CIrradianceVolume::ConstPtr World::irradianceVolume() const

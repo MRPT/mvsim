@@ -142,11 +142,11 @@ std::string RemoteResourcesManager::handle_remote_uri(const std::string& uri)
 		// Downloaded with another name, so interrupted downloads, or those of another
 		// process, are never used:
 #ifndef _WIN32
-		const auto pid = static_cast<long>(::getpid());
+		const auto processId = static_cast<long>(::getpid());
 #else
-		const auto pid = static_cast<long>(::_getpid());
+		const auto processId = static_cast<long>(::_getpid());
 #endif
-		const std::string partFil = mrpt::format("%s.%li.part", localFil.c_str(), pid);
+		const std::string partFil = mrpt::format("%s.%li.part", localFil.c_str(), processId);
 		int ret = -1;
 		for (int attempt = 0; attempt < maxDownloadAttempts; attempt++)
 		{

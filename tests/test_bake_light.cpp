@@ -419,6 +419,34 @@ void test_render_offset()
 	mrpt::system::deleteFile(xmlUri);
 }
 
+/** Relative paths are those of the file with the tag, also in included files */
+void test_included_file()
+{
+	const std::string dir = mrpt::system::getTempFileName() + "_dir";
+	EXPECT_TRUE(mrpt::system::createDirectory(dir));
+	EXPECT_TRUE(mrpt::system::createDirectory(dir + "/sub"));
+	const std::string included = dir + "/sub/room.world.xml";
+	(void)writeWorld(included, "room.light", 3);
+	const std::string xml = dir + "/main.world.xml";
+	{
+		std::ofstream f(xml);
+		f << R"(<mvsim_world version="1.0"><include file="sub/room.world.xml" /></mvsim_world>)";
+	}
+	CIrradianceVolume volume;
+	volume.setGrid({2, 3, 4}, {1.0f, 2.0f, 0.0f}, 0.5f);
+	mvsim::World w;
+	w.headless(true);
+	w.load_from_XML_file(xml);
+	const std::string file = w.irradianceVolumeFile();
+	EXPECT_TRUE(mrpt::system::pathJoin({dir, "sub", "room.light"}) == file);
+	w.saveIrradianceVolume(volume, file);
+	EXPECT_TRUE(w.irradianceVolume() != nullptr);
+	for (const auto& f : {file, xml, included})
+	{
+		mrpt::system::deleteFile(f);
+	}
+}
+
 /** Without network, the world has no precomputed light, but it works */
 void test_missing_remote_file()
 {
@@ -502,6 +530,7 @@ int main()
 		test_solids();
 		test_threads();
 		test_render_offset();
+		test_included_file();
 		test_missing_remote_file();
 		test_tool();
 	}
