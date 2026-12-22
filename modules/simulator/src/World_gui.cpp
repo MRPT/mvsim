@@ -75,6 +75,21 @@ void World::LightOptions::parse_from(
 	}
 	shadow_cascades = std::clamp(shadow_cascades, 1, 4);
 	sensor_shadow_cascades = std::clamp(sensor_shadow_cascades, 1, 4);
+	bool validDistances = true;
+	for (float* d : {&shadow_max_distance, &sensor_shadow_max_distance})
+	{
+		if (!std::isfinite(*d) || *d < 0)
+		{
+			*d = 0;	 // These options may be used again, if another world is loaded
+			validDistances = false;
+		}
+	}
+	if (!validDistances)
+	{
+		THROW_EXCEPTION(
+			"<shadow_max_distance> and <sensor_shadow_max_distance> must be finite, non-negative "
+			"numbers (0: automatic)");
+	}
 
 	// Parse <point_light> and <spot_light> children:
 	for (auto* n = node.first_node(); n; n = n->next_sibling(nullptr))
@@ -1180,6 +1195,7 @@ void World::applyLightOptionsTo(mrpt::viz::Viewport& v) const
 
 	vlp.minimum_shadow_map_extension_ratio = lo.minimum_shadow_map_extension_ratio;
 	vlp.shadow_cascades = static_cast<uint8_t>(lo.shadow_cascades);
+	vlp.shadow_max_distance = lo.shadow_max_distance;
 	// light view frustrum near/far planes:
 	v.setLightShadowClipDistances(lo.light_clip_plane_min, lo.light_clip_plane_max);
 

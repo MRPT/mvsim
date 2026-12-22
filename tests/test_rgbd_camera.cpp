@@ -13,8 +13,10 @@
 #include <mrpt/obs/CObservation3DRangeScan.h>
 #include <mrpt/opengl/CFBORender.h>
 #include <mrpt/system/CTimeLogger.h>
+#include <mvsim/Sensors/CameraSensor.h>
 #include <mvsim/World.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <exception>
@@ -209,6 +211,30 @@ int main()
 		}
 		std::cout << "Pixels with different depth: " << numDifferent << "\n";
 		EXPECT_TRUE(numDifferent < NCOLS * NROWS / 1000);
+
+		// Antialiasing smooths the edges of RGB images only, not those of depth:
+		const auto smooth = getObservation(
+			worldXml(noNoise + "<rgb_antialiasing_samples>4</rgb_antialiasing_samples>"));
+		EXPECT_TRUE(smooth.obs);
+		if (smooth.obs)
+		{
+			EXPECT_TRUE(smooth.obs->rangeImage == single.obs->rangeImage);
+
+			int numSmoothed = 0;
+			for (int v = 0; v < NROWS; v++)
+			{
+				const uint8_t* a = single.obs->intensityImage.ptrLine<uint8_t>(v);
+				const uint8_t* b = smooth.obs->intensityImage.ptrLine<uint8_t>(v);
+				for (int u = 0; u < NCOLS; u++)
+				{
+					numSmoothed += std::equal(a + 3 * u, a + 3 * (u + 1), b + 3 * u) ? 0 : 1;
+				}
+			}
+			std::cout << "Pixels changed by antialiasing: " << numSmoothed << "\n";
+			EXPECT_TRUE(
+				!mvsim::CameraDistortionOptions::antialiasingSupported() || numSmoothed > 0);
+			EXPECT_TRUE(numSmoothed < NCOLS * NROWS / 10);
+		}
 
 		// Valid depths below one range unit are not invalid ranges:
 		{

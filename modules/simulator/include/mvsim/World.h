@@ -791,6 +791,25 @@ class World : public mrpt::system::COutputLogger
 	/** Number of shadow map cascades used while rendering camera sensors. */
 	int sensor_shadow_cascades() const { return lightOptions_.sensor_shadow_cascades; }
 
+	/** Maximum distance [m] from camera sensors with shadows (0: automatic) */
+	float sensor_shadow_max_distance() const { return lightOptions_.sensor_shadow_max_distance; }
+
+#if defined(MRPT_VIZ_HAS_IRRADIANCE_VOLUME)
+	/** The precomputed indirect light for camera sensors (`<irradiance_volume>`),
+	 * in rendering coordinates, or nullptr if there is none. The file is loaded
+	 * the first time. */
+	mrpt::viz::CIrradianceVolume::ConstPtr irradianceVolume() const;
+
+	/** The absolute path of the `<irradiance_volume>` file, which may not exist, or
+	 * empty if there is no such tag. */
+	std::string irradianceVolumeFile() const;
+
+	/** Saves a volume, given in rendering coordinates, computed for the current
+	 * lights of this world. */
+	void saveIrradianceVolume(
+		const mrpt::viz::CIrradianceVolume& volume, const std::string& fileName) const;
+#endif
+
 	/** Sets the lights of the world XML <lights> options (direction, colors,
 	 * shadows and the point and spot lights) in a viewport, as in the scene
 	 * camera sensors see. For renderers of their own scene (e.g. offline
@@ -1061,6 +1080,16 @@ class World : public mrpt::system::COutputLogger
 		/// costs a full shadow map pass per rendered image.
 		int sensor_shadow_cascades = 1;
 
+		/// Maximum distance [m] from the camera with shadows, for the GUI view
+		/// and for camera sensors. Shorter ones give sharper shadows.
+		/// 0: automatic.
+		float shadow_max_distance = 0;
+		float sensor_shadow_max_distance = 0;
+
+		/// File with the precomputed indirect light, for camera sensors only
+		/// (see mvsim-bake-light)
+		std::string irradiance_volume;
+
 		double light_azimuth = mrpt::DEG2RAD(45.0);
 		double light_elevation = mrpt::DEG2RAD(70.0);
 
@@ -1093,6 +1122,9 @@ class World : public mrpt::system::COutputLogger
 			{"shadow_map_size", {"%i", &shadow_map_size}},
 			{"shadow_cascades", {"%i", &shadow_cascades}},
 			{"sensor_shadow_cascades", {"%i", &sensor_shadow_cascades}},
+			{"shadow_max_distance", {"%f", &shadow_max_distance}},
+			{"sensor_shadow_max_distance", {"%f", &sensor_shadow_max_distance}},
+			{"irradiance_volume", {"%s", &irradiance_volume}},
 			{"light_azimuth_deg", {"%lf_deg", &light_azimuth}},
 			{"light_elevation_deg", {"%lf_deg", &light_elevation}},
 			{"light_clip_plane_min", {"%f", &light_clip_plane_min}},
@@ -1113,6 +1145,14 @@ class World : public mrpt::system::COutputLogger
 
 	/** Options for lights */
 	LightOptions lightOptions_;
+
+#if defined(MRPT_VIZ_HAS_IRRADIANCE_VOLUME)
+	mutable std::mutex irradianceVolumeMtx_;
+	mutable mrpt::viz::CIrradianceVolume::ConstPtr irradianceVolume_;
+#endif
+
+	/** The lights that a precomputed volume depends on, to tell if it is outdated */
+	std::string describeLights() const;
 
    public:
 	// Options for simulating GNSS (GPS) sensors.

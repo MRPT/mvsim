@@ -21,6 +21,38 @@
 
 namespace mvsim
 {
+/** High dynamic range options of an RGB camera image: the light of the scene
+ * is not clipped at 1, but developed into an image with an exposure, white
+ * balance, lens glow, and tone curve. See the documentation of each field in
+ * mrpt::opengl::CFBORender::HDRParameters.
+ * \ingroup sensors_module
+ */
+struct CameraHDROptions
+{
+	bool enabled = false;  //!< `hdr`
+	bool autoExposure = true;  //!< `hdr_auto_exposure`
+	double exposureEV = 0;	//!< `hdr_exposure_ev` [stops], if not automatic
+	double autoKey = 0.24;	//!< `hdr_auto_key`
+	double autoMinEV = -5;	//!< `hdr_auto_min_ev` [stops]
+	double autoMaxEV = 5;  //!< `hdr_auto_max_ev` [stops]
+	double autoAdaptation = 1;	//!< `hdr_auto_adaptation`
+	double whiteBalance = 0;  //!< `hdr_white_balance`
+	double glow = 0.05;	 //!< `hdr_glow`
+	std::string toneCurve = "filmic";  //!< `hdr_tone_curve`: "filmic" or "clip"
+
+	/** Whether the MRPT version in use can render these images. */
+	static bool supported();
+
+	/** Declares the XML tags, with their names prepended by `prefix`. */
+	void declareParams(TParameterDefinitions& params, const std::string& prefix);
+
+	/** Throws if any value is not valid. */
+	void check() const;
+
+	/** Sets these options in the renderer. Ignored if not supported(). */
+	void applyTo(mrpt::opengl::CFBORender& renderer) const;
+};
+
 /** Lens distortion and pixel noise options of an RGB camera image, read from
  * the XML tags `distortion_model`, `k1`, `k2`, `p1`, `p2`, `k3`, `k4` and
  * `image_noise_std`, optionally with a prefix (e.g. `rgb_k1`). Also the
@@ -29,6 +61,7 @@ namespace mvsim
  * time (`exposure_time`, `exposure_max_samples`), vignetting (`vignetting_v1`,
  * `vignetting_v2`, `vignetting_v3`), the camera response (`response_gamma`)
  * and grayscale images (`grayscale`), only simulated by mvsim-dataset-gen.
+ * And the high dynamic range options (CameraHDROptions).
  * \ingroup sensors_module
  */
 struct CameraDistortionOptions
@@ -82,13 +115,25 @@ struct CameraDistortionOptions
 	 * only (the interactive simulator renders RGB images and warns). */
 	bool grayscale = false;
 
+	/** Antialiasing (smooth edges): samples per pixel (1: none). */
+	int antialiasingSamples = 1;
+
+	/** High dynamic range, exposure, etc. */
+	CameraHDROptions hdr;
+
 	/** Adds the XML parameters, with tag names starting with `prefix` */
 	void declareParams(TParameterDefinitions& params, const std::string& prefix = "");
+
+	/** Whether the MRPT version in use has antialiasing. */
+	static bool antialiasingSupported();
+
+	/** Sets the antialiasing of a new renderer. Ignored if not supported. */
+	void applyTo(mrpt::opengl::CFBORender::Parameters& p) const;
 
 	/** Validates the parsed options and sets the distortion model of `cam` */
 	void applyTo(mrpt::img::TCamera& cam) const;
 
-	/** Enables distortion and noise in a renderer of `cam` images */
+	/** Enables distortion, noise, and HDR in a renderer of `cam` images */
 	void applyTo(
 		mrpt::opengl::CFBORender& renderer, const mrpt::img::TCamera& cam,
 		uint32_t noiseSeed = 0) const;

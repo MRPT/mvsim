@@ -62,6 +62,20 @@
          (0: global shutter), rendered as this many bands. -->
     <rgb_rolling_shutter_line_time>${rolling_shutter_line_time|0}</rgb_rolling_shutter_line_time>
     <rgb_rolling_shutter_bands>${rolling_shutter_bands|8}</rgb_rolling_shutter_bands>
+    <!-- Optional high dynamic range of the RGB image: exposure (automatic or manual), white balance,
+         lens glow and tone curve ("filmic" or "clip"). Requires MRPT >= 3.9.0 -->
+    <rgb_hdr>${hdr|false}</rgb_hdr>
+    <rgb_hdr_auto_exposure>${hdr_auto_exposure|true}</rgb_hdr_auto_exposure>
+    <rgb_hdr_exposure_ev>${hdr_exposure_ev|0}</rgb_hdr_exposure_ev>
+    <rgb_hdr_auto_key>${hdr_auto_key|0.24}</rgb_hdr_auto_key>
+    <rgb_hdr_auto_min_ev>${hdr_auto_min_ev|-5}</rgb_hdr_auto_min_ev>
+    <rgb_hdr_auto_max_ev>${hdr_auto_max_ev|5}</rgb_hdr_auto_max_ev>
+    <rgb_hdr_auto_adaptation>${hdr_auto_adaptation|1}</rgb_hdr_auto_adaptation>
+    <rgb_hdr_white_balance>${hdr_white_balance|0}</rgb_hdr_white_balance>
+    <rgb_hdr_glow>${hdr_glow|0.05}</rgb_hdr_glow>
+    <rgb_hdr_tone_curve>${hdr_tone_curve|filmic}</rgb_hdr_tone_curve>
+    <!-- Optional antialiasing (smooth edges): samples per pixel, e.g. 4 (1: none). Requires MRPT >= 3.9.0 -->
+    <rgb_antialiasing_samples>${antialiasing_samples|1}</rgb_antialiasing_samples>
 
     <visual> <model_uri>${MVSIM_CURRENT_FILE_DIRECTORY}/../models/simple_camera.dae</model_uri> <model_pitch>90</model_pitch> </visual>
 

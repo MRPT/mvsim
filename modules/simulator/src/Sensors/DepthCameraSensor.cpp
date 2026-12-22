@@ -164,7 +164,7 @@ void DepthCameraSensor::loadConfigFrom(const rapidxml::xml_node<char>* root)
 	depthNoiseIdx_ = 0;
 
 	// A single render gives both images if the RGB camera has the depth
-	// camera intrinsics and pose, and a clip range that covers the depth one:
+	// camera intrinsics and pose, and a clip range that covers the depth one.
 	const auto relPoseError =
 		(sensor_params_.relativePoseIntensityWRTDepth - fixedAxisConventionRot()).asVectorVal();
 	single_render_pass_ =
@@ -318,6 +318,7 @@ void DepthCameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 		p.width = sensor_params_.cameraParamsIntensity.ncols;
 		p.height = sensor_params_.cameraParamsIntensity.nrows;
 		p.create_EGL_context = world()->sensor_has_to_create_egl_context();
+		rgbDistortion_.applyTo(p);
 
 		fbo_renderer_rgb_ = std::make_shared<mrpt::opengl::CFBORender>(p);
 		rgbDistortion_.applyTo(
@@ -327,6 +328,22 @@ void DepthCameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 			world()->logStr(
 				mrpt::system::LVL_WARN,
 				"Camera '" + name_ + "': <rgb_grayscale> is not simulated, images are RGB.");
+		}
+		if (rgbDistortion_.hdr.enabled && !CameraHDROptions::supported())
+		{
+			world()->logStr(
+				mrpt::system::LVL_WARN,
+				"Camera '" + name_ +
+					"': ignoring <rgb_hdr>, this MRPT version does not support it.");
+		}
+		if (rgbDistortion_.antialiasingSamples > 1 &&
+			!CameraDistortionOptions::antialiasingSupported())
+		{
+			world()->logStr(
+				mrpt::system::LVL_WARN,
+				"Camera '" + name_ +
+					"': ignoring <rgb_antialiasing_samples>, this MRPT version does not support "
+					"it.");
 		}
 	}
 
@@ -387,10 +404,8 @@ void DepthCameraSensor::simulateOn3DScene(mrpt::viz::Scene& world3DScene)
 		viewport->setViewportClipDistances(rgbClipMin_, rgbClipMax_);
 
 		{
-			// Fewer shadow cascades than the GUI view, for speed:
-			const ViewportShadowSettingsGuard shadowGuard(*viewport);
-			viewport->lightParameters().shadow_cascades =
-				static_cast<uint8_t>(world()->sensor_shadow_cascades());
+			ViewportShadowSettingsGuard shadowGuard(*viewport);
+			shadowGuard.useCameraSensorSettings(*world());
 
 			if (single_render_pass_)
 			{

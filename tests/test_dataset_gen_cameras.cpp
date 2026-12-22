@@ -63,11 +63,14 @@ std::string tempPath(const std::string& suffix)
  * 20 cm wide, centered at kLandmark, facing the cameras and uniformly lit),
  * with an RGB camera (20 Hz, at height camZ) and an RGB-D camera (10 Hz). */
 std::string writeWorld(
-	const std::string& cameraTags, const std::string& rgbdTags, double camZ = kLandmark.z)
+	const std::string& cameraTags, const std::string& rgbdTags, double camZ = kLandmark.z,
+	const std::string& lights = "")
 {
 	const std::string path = tempPath("cameras.world.xml");
 	std::ofstream f(path);
 	f << R"(<mvsim_world version="1.0">
+  <lights>)"
+	  << lights << R"(</lights>
   <element class="horizontal_plane"><x_min>-20</x_min><x_max>20</x_max><y_min>-20</y_min><y_max>20</y_max><z>0</z><color>#808080</color></element>
   <block name="wall"><static>true</static><color>#4060a0</color><zmin>0</zmin><zmax>4</zmax>
     <shape><pt>8 -10</pt><pt>8.5 -10</pt><pt>8.5 10</pt><pt>8 10</pt></shape><init_pose>0 0 0</init_pose></block>
@@ -113,8 +116,9 @@ std::string writeWorld(
 	return path;
 }
 
-/** The vehicle moves along +Y at `speed`, from y0 at kT0. */
-std::string writeTrajectory(double speed = kSpeed, double y0 = 0)
+/** The vehicle moves along +Y at `speed`, from y0 at kT0, and turns at
+ * `yawRate` [rad/s]. */
+std::string writeTrajectory(double speed = kSpeed, double y0 = 0, double yawRate = 0)
 {
 	const std::string path = tempPath("cameras.tum");
 	std::ofstream f(path);
@@ -122,7 +126,8 @@ std::string writeTrajectory(double speed = kSpeed, double y0 = 0)
 	for (int i = 0; i <= 40; i++)
 	{
 		const double t = 0.1 * i;
-		f << kT0 + t << " 0 " << y0 + speed * t << " 0 0 0 0 1\n";
+		f << kT0 + t << " 0 " << y0 + speed * t << " 0 0 0 " << std::sin(0.5 * yawRate * t) << " "
+		  << std::cos(0.5 * yawRate * t) << "\n";
 	}
 	return path;
 }
@@ -1283,9 +1288,9 @@ std::pair<int, int> pngFormat(const std::string& path)
  * Returns whether it succeeded. */
 bool runWithTags(
 	const std::string& cameraTags, const std::string& rgbdTags, const std::string& traj,
-	const std::string& out, const std::string& args)
+	const std::string& out, const std::string& args, const std::string& lights = "")
 {
-	const std::string world = writeWorld(cameraTags, rgbdTags);
+	const std::string world = writeWorld(cameraTags, rgbdTags, kLandmark.z, lights);
 	const bool ok = runDatasetGen(world, traj, out, args) == 0;
 	std::remove(world.c_str());
 	return ok;
@@ -1588,6 +1593,247 @@ void test_depth_errors()
 	std::remove(world.c_str());
 	std::remove(traj.c_str());
 }
+
+/** The largest difference between the images of two datasets with the same
+ * timestamp, in intensity levels. Only those at both ends may be missing in one
+ * of them, since their exposure would be out of the dataset. */
+int maxLevelDifference(const std::string& outA, const std::string& outB)
+{
+	const auto a = loadImages(outA);
+	const auto b = loadImages(outB);
+	int d = 0;
+	size_t numPairs = 0;
+	for (const auto& imageA : a)
+	{
+		const auto it = std::find_if(
+			b.begin(), b.end(),
+			[&](const auto& imageB) {
+				return std::abs(mrpt::system::timeDifference(
+						   imageA->timestamp, imageB->timestamp)) < 1e-6;
+			});
+		if (it == b.end())
+		{
+			continue;
+		}
+		numPairs++;
+		const auto& ia = imageA->image;
+		const auto& ib = (*it)->image;
+		EXPECT_TRUE(ia.getWidth() == ib.getWidth() && ia.getHeight() == ib.getHeight());
+		for (int v = 0; v < static_cast<int>(ia.getHeight()); v++)
+		{
+			const uint8_t* ra = ia.ptrLine<uint8_t>(v);
+			const uint8_t* rb = ib.ptrLine<uint8_t>(v);
+			for (size_t k = 0; k < ia.getWidth() * ia.channels(); k++)
+			{
+				d = std::max(d, std::abs(static_cast<int>(ra[k]) - rb[k]));
+			}
+		}
+	}
+	EXPECT_TRUE(numPairs > 0 && numPairs + 2 >= std::max(a.size(), b.size()));
+	return numPairs > 0 ? d : 255;
+}
+
+/** The first image of the RGB-D camera of writeWorld() with these tags. */
+mrpt::obs::CObservation3DRangeScan::Ptr rgbdFrame(
+	const std::string& rgbdTags, const std::string& traj, const std::string& lights = "")
+{
+	const std::string out = tempPath("rgbd.rawlog");
+	EXPECT_TRUE(runWithTags("", rgbdTags, traj, out, "--duration 0.2 --seed 3", lights));
+	mrpt::img::CImage::setImagesPathBase(imagesDirOf(out));
+	mrpt::obs::CObservation3DRangeScan::Ptr frame;
+	for (const auto& o : loadObservations(out))
+	{
+		if (auto d = std::dynamic_pointer_cast<mrpt::obs::CObservation3DRangeScan>(o); d)
+		{
+			d->load();
+			d->intensityImage.forceLoad();
+			frame = d;
+			break;
+		}
+	}
+	removeOutputs(out);
+	return frame;
+}
+
+void test_antialiasing()
+{
+	if (!mvsim::CameraDistortionOptions::antialiasingSupported())
+	{
+		std::cout << "[SKIPPED] Antialiasing needs a newer MRPT version\n";
+		return;
+	}
+	const std::string traj = writeTrajectory(0.0);
+	const std::string args = "--duration 0.2 --seed 3";
+	const std::string smooth = "<antialiasing_samples>4</antialiasing_samples>";
+	const std::string exposure = "<exposure_time>0.01</exposure_time>";
+	const std::string outA = tempPath("aa_a.rawlog");
+	const std::string outB = tempPath("aa_b.rawlog");
+
+	EXPECT_TRUE(runWithTags("", "", traj, outA, args));
+	EXPECT_TRUE(runWithTags(smooth, "", traj, outB, args));
+	EXPECT_GT(maxLevelDifference(outA, outB), 20);	// at edges
+	const auto gt =
+		mrpt::containers::yaml::FromFile(mrpt::system::fileNameChangeExtension(outB, "gt.yaml"));
+	EXPECT_TRUE(gt["sensors"]["cam1"]["intrinsics"]["antialiasing_samples"].as<int>() == 4);
+
+	// The same images if formed on the CPU:
+	EXPECT_TRUE(runWithTags(smooth + exposure, "", traj, outA, args));
+	EXPECT_TRUE(maxLevelDifference(outA, outB) <= 1);
+
+	// Fisheye images:
+	const std::string fisheye = "<distortion_model>kannala_brandt</distortion_model>";
+	EXPECT_TRUE(runWithTags(fisheye, "", traj, outA, args));
+	EXPECT_TRUE(runWithTags(fisheye + smooth, "", traj, outB, args));
+	EXPECT_GT(maxLevelDifference(outA, outB), 20);
+
+	// RGB-D cameras: only the edges of the RGB image change.
+	const auto rgbd = rgbdFrame("", traj);
+	const auto smoothRgbd =
+		rgbdFrame("<rgb_antialiasing_samples>4</rgb_antialiasing_samples>", traj);
+	EXPECT_TRUE(rgbd && smoothRgbd);
+	if (rgbd && smoothRgbd)
+	{
+		EXPECT_TRUE(rgbd->rangeImage == smoothRgbd->rangeImage);
+		EXPECT_GT(differingPixels(rgbd->intensityImage, smoothRgbd->intensityImage), 0);
+	}
+
+	removeOutputs(outA);
+	removeOutputs(outB);
+	std::remove(traj.c_str());
+}
+
+void test_hdr()
+{
+	if (!mvsim::CameraHDROptions::supported())
+	{
+		std::cout << "[SKIPPED] HDR images need a newer MRPT version\n";
+		return;
+	}
+	const std::string traj = writeTrajectory(0.0);
+	const std::string args = "--duration 0.2 --seed 3";
+	const std::string sun = "<light_diffuse>5</light_diffuse>";
+	const std::string hdr = "<hdr>true</hdr><hdr_white_balance>0.5</hdr_white_balance>";
+	const std::string exposure = "<exposure_time>0.01</exposure_time>";
+	const std::string outA = tempPath("hdr_a.rawlog");
+	const std::string outB = tempPath("hdr_b.rawlog");
+
+	// Images developed on the GPU and on the CPU look the same:
+	EXPECT_TRUE(runWithTags(hdr, "", traj, outA, args, sun));
+	EXPECT_TRUE(runWithTags(hdr + exposure, "", traj, outB, args, sun));
+	const int gpuVsCpu = maxLevelDifference(outA, outB);
+	EXPECT_TRUE(gpuVsCpu <= 2);
+
+	// ...also if made of several renders:
+	const std::string rolling =
+		"<rolling_shutter_line_time>1e-5</rolling_shutter_line_time>"
+		"<rolling_shutter_bands>4</rolling_shutter_bands>";
+	EXPECT_TRUE(runWithTags(hdr + rolling, "", traj, outB, args, sun));
+	const int bands = maxLevelDifference(outA, outB);
+	EXPECT_TRUE(bands == 0);
+
+	// A camera that turns, with a slow exposure, in a scene of high contrast
+	// (the sun is behind the wall). The image size is not a multiple of the
+	// blocks used to measure the exposure.
+	const std::string turning = writeTrajectory(0.0, 0.0, 1.0);
+	const std::string sunBehind =
+		"<light_ambient>0.02</light_ambient><light_diffuse>8</light_diffuse>"
+		"<light_azimuth_deg>0</light_azimuth_deg><light_elevation_deg>30</light_elevation_deg>";
+	const std::string slow =
+		"<hdr_auto_adaptation>0.3</hdr_auto_adaptation>"
+		"<ncols>1030</ncols><nrows>590</nrows><cx>515</cx><cy>295</cy>";
+	const std::string onCpu = "<vignetting_v1>1e-12</vignetting_v1>";
+	const std::string longer = "--duration 0.4 --seed 3";
+	int turningDiff = 0;
+	for (const char* glow : {"<hdr_glow>0</hdr_glow>", "<hdr_glow>0.2</hdr_glow>"})
+	{
+		EXPECT_TRUE(runWithTags(hdr + slow + glow, "", turning, outA, longer, sunBehind));
+		EXPECT_TRUE(runWithTags(hdr + slow + glow + onCpu, "", turning, outB, longer, sunBehind));
+		const int d = maxLevelDifference(outA, outB);
+		std::cout << "HDR: turning camera, " << glow << ": " << d << " levels\n";
+		turningDiff = std::max(turningDiff, d);
+	}
+	EXPECT_TRUE(turningDiff <= 3);
+	std::remove(turning.c_str());
+
+	// RGB-D cameras: only the RGB image changes.
+	const auto rgbdDefault = rgbdFrame("", traj, sun);
+	const auto rgbdHdr = rgbdFrame("<rgb_hdr>true</rgb_hdr>", traj, sun);
+	EXPECT_TRUE(rgbdDefault && rgbdHdr);
+	if (rgbdDefault && rgbdHdr)
+	{
+		EXPECT_TRUE(rgbdDefault->rangeImage == rgbdHdr->rangeImage);
+		const auto& im = rgbdHdr->intensityImage;
+		EXPECT_GT(
+			differingPixels(rgbdDefault->intensityImage, im), im.getWidth() * im.getHeight() / 2);
+	}
+
+	// They are not the default images:
+	EXPECT_TRUE(runWithTags(hdr, "", traj, outA, args, sun));
+	EXPECT_TRUE(runWithTags("", "", traj, outB, args, sun));
+	EXPECT_GT(maxLevelDifference(outA, outB), 20);
+
+	// Fisheye images: without exposure, tone curve nor any light above 1, HDR
+	// changes nothing.
+	const std::string fisheye = "<distortion_model>kannala_brandt</distortion_model>" + exposure;
+	const std::string neutral =
+		"<hdr>true</hdr><hdr_auto_exposure>false</hdr_auto_exposure>"
+		"<hdr_tone_curve>clip</hdr_tone_curve><hdr_glow>0</hdr_glow>";
+	EXPECT_TRUE(runWithTags(fisheye, "", traj, outA, args));
+	EXPECT_TRUE(runWithTags(fisheye + neutral, "", traj, outB, args));
+	const int fisheyeDiff = maxLevelDifference(outA, outB);
+	EXPECT_TRUE(fisheyeDiff <= 1);
+	std::cout << "HDR: GPU vs CPU: " << gpuVsCpu << " levels, in bands: " << bands
+			  << ", neutral fisheye: " << fisheyeDiff << "\n";
+
+	// The exposure ignores the pixels out of the image circle. With a dark key,
+	// no pixel saturates:
+	const double key = 0.02;
+	const std::string circle =
+		fisheye +
+		"<hdr>true</hdr><hdr_tone_curve>clip</hdr_tone_curve><hdr_glow>0</hdr_glow>"
+		"<hdr_auto_key>0.02</hdr_auto_key><image_circle_fov_deg>50</image_circle_fov_deg>";
+	EXPECT_TRUE(runWithTags(circle, "", traj, outA, args, sun));
+	const auto images = loadImages(outA);
+	EXPECT_TRUE(!images.empty());
+	double sumLog = 0;
+	size_t n = 0;
+	int maxLevel = 0;
+	int numNotBlack = 0;
+	const double circleRadius = 500 * mrpt::DEG2RAD(25.0);	// [px]
+	for (int v = 0; !images.empty() && v < 480; v++)
+	{
+		const uint8_t* row = images[0]->image.ptrLine<uint8_t>(v);
+		for (int u = 0; u < 640; u++)
+		{
+			const double r = std::hypot(u - 320.0, v - 240.0);
+			const uint8_t* px = row + 3 * u;
+			if (r > circleRadius + 1)
+			{
+				numNotBlack += (px[0] != 0 || px[1] != 0 || px[2] != 0) ? 1 : 0;
+			}
+			else if (r < circleRadius - 1)
+			{
+				sumLog += std::log(
+					0.2126 * srgbDecode(px[0]) + 0.7152 * srgbDecode(px[1]) +
+					0.0722 * srgbDecode(px[2]));
+				maxLevel = std::max<int>({maxLevel, px[0], px[1], px[2]});
+				n++;
+			}
+		}
+	}
+	// The image would be much brighter if they counted. Not exact, since the
+	// exposure is measured on the averages of blocks of pixels:
+	const double average = std::exp(sumLog / static_cast<double>(n));
+	std::cout << "HDR: average luminance in the image circle: " << average
+			  << ", maximum level: " << maxLevel << "\n";
+	EXPECT_LT(maxLevel, 255);
+	EXPECT_TRUE(numNotBlack == 0);
+	EXPECT_NEAR(average, key, 0.15 * key);
+
+	removeOutputs(outA);
+	removeOutputs(outB);
+	std::remove(traj.c_str());
+}
 }  // namespace
 
 int main()
@@ -1618,6 +1864,8 @@ int main()
 		test_cpu_image_formation();
 		test_grayscale();
 		test_grayscale_motion();
+		test_antialiasing();
+		test_hdr();
 	}
 	catch (const std::exception& e)
 	{

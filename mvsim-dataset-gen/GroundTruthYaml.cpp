@@ -475,6 +475,27 @@ void writeCameraImage(
 				o << indent << "response: {model: srgb}\n";
 			}
 		}
+		if (im.antialiasingSamples > 1)
+		{
+			o << indent << "antialiasing_samples: " << im.antialiasingSamples << "\n";
+		}
+		if (const auto& h = im.hdr; h.enabled)
+		{
+			o << indent << "hdr: {";
+			if (h.autoExposure)
+			{
+				o << "exposure: auto, key: " << num(h.autoKey) << ", min_ev: " << num(h.autoMinEV)
+				  << ", max_ev: " << num(h.autoMaxEV);
+			}
+			else
+			{
+				o << "exposure: manual, ev: " << num(h.exposureEV);
+			}
+			// The adaptation is also that of the white balance:
+			o << ", adaptation: " << num(h.autoAdaptation)
+			  << ", white_balance: " << num(h.whiteBalance) << ", glow: " << num(h.glow)
+			  << ", tone_curve: " << h.toneCurve << "}\n";
+		}
 		if (im.grayscale)
 		{
 			o << indent << "encoding: mono8\n";
