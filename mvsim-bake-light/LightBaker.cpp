@@ -533,29 +533,31 @@ class Baker
 				max[i] = static_cast<float>(o_.bounds->max[i]);
 			}
 		}
-		std::array<size_t, 3> size = {0, 0, 0};
-		double total = 1;
-		constexpr size_t kMaxPerAxis = 2048;  // As in CIrradianceVolume
+		std::array<double, 3> count = {0, 0, 0};  // Maybe too large for an integer
+		constexpr double kMaxPerAxis = 2048;  // As in CIrradianceVolume
 		bool tooLong = false;
 		for (int i = 0; i < 3; i++)
 		{
 			ASSERTMSG_(max[i] >= min[i], "There are no objects to compute the light for");
 			// Away from the limits, where walls and floors usually are:
 			min[i] += 0.4f * o_.step;
-			size[i] =
-				1 + static_cast<size_t>(std::max(1.0f, std::ceil((max[i] - min[i]) / o_.step)));
-			total *= static_cast<double>(size[i]);
-			tooLong = tooLong || size[i] > kMaxPerAxis;
+			count[i] = 1 + std::max(1.0, std::ceil(static_cast<double>(max[i] - min[i]) / o_.step));
+			tooLong = tooLong || count[i] > kMaxPerAxis;
 		}
+		const double total = count[0] * count[1] * count[2];
 		constexpr double kMaxProbes = 1e7;
 		if (total > kMaxProbes || tooLong)
 		{
 			THROW_EXCEPTION_FMT(
-				"Too many probes (%.1f million, %zu x %zu x %zu) for the region from (%.1f, %.1f, "
+				"Too many probes (%.4g million, %.4g x %.4g x %.4g) for the region from (%.1f, "
+				"%.1f, "
 				"%.1f) to (%.1f, %.1f, %.1f): set smaller --bounds, or a larger --step",
-				1e-6 * total, size[0], size[1], size[2], min[0], min[1], min[2], max[0], max[1],
+				1e-6 * total, count[0], count[1], count[2], min[0], min[1], min[2], max[0], max[1],
 				max[2]);
 		}
+		const std::array<size_t, 3> size = {
+			static_cast<size_t>(count[0]), static_cast<size_t>(count[1]),
+			static_cast<size_t>(count[2])};
 		volume.setGrid(size, {min[0], min[1], min[2]}, o_.step);
 		log(mrpt::format(
 			"%zu x %zu x %zu probes, from (%.02f, %.02f, %.02f)", size[0], size[1], size[2], min[0],
@@ -700,12 +702,12 @@ class Baker
 	void iterate(CIrradianceVolume& next, int numRays, int iteration, bool refine)
 	{
 		constexpr int kGroups = 8;	// Enough to estimate the noise
-		const int groupRays = std::max(1, numRays / kGroups);
+		const int64_t groupRays = std::max(1, numRays / kGroups);
 		int seed = (iteration + 1) << 16;
 
 		std::vector<Samples> samples(numProbes_);
 		std::vector<uint8_t> isNoisy(numProbes_, 1);
-		const auto addGroups = [&](int numGroups)
+		const auto addGroups = [&](int64_t numGroups, int64_t totalRays)
 		{
 			parallelFor(
 				regions_.size(), 1,
@@ -716,26 +718,33 @@ class Baker
 					{
 						const auto [ix, iy, iz] = indicesOf(next, k);
 						const auto position = next.probePosition(ix, iy, iz);
-						for (int g = 0; isNoisy[k] != 0 && g < numGroups; g++)
+						for (int64_t g = 0; isNoisy[k] != 0 && g < numGroups; g++)
 						{
-							addSamples(samples[k], region.guide, position, groupRays, k, seed + g);
+							const auto n = static_cast<int>(
+								totalRays * (g + 1) / numGroups - totalRays * g / numGroups);
+							addSamples(
+								samples[k], region.guide, position, n, k,
+								seed + static_cast<int>(g));
 						}
 					}
 					region.guide.update();
 				});
-			seed += numGroups;
+			seed += static_cast<int>(numGroups);
 		};
-		addGroups(kGroups);
+		int64_t rays = std::max(kGroups, numRays);
+		addGroups(kGroups, rays);
 
-		for (int groups = kGroups; refine && 2 * groups * groupRays <= o_.maxRays; groups *= 2)
+		for (int64_t groups = kGroups; refine && rays + groups * groupRays <= o_.maxRays;
+			 groups *= 2)
 		{
 			const size_t n = findNoisyProbes(next, samples, isNoisy);
-			log(mrpt::format("%zu probes need more than %i rays", n, groups * groupRays));
+			log(mrpt::format("%zu probes need more than %i rays", n, static_cast<int>(rays)));
 			if (n == 0)
 			{
 				break;
 			}
-			addGroups(groups);
+			addGroups(groups, groups * groupRays);
+			rays += groups * groupRays;
 		}
 
 		forEachProbe(

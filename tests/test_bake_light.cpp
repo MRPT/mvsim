@@ -228,6 +228,27 @@ void test_opaque_textures()
 	EXPECT_LT(lightAt(*v, {2.0f, 1.5f, 1.0f}, {0, 0, 1}), 0.4);
 }
 
+void test_invalid_grids()
+{
+	const auto scene = emptyScene();
+	addRoom(*scene, 200, false);
+	for (const float step : {1e-30f, 1e-3f})
+	{
+		auto o = defaultOptions();
+		o.step = step;
+		std::string error;
+		try
+		{
+			mvsim_bake_light::bake(*scene->getViewport(), o);
+		}
+		catch (const std::exception& e)
+		{
+			error = e.what();
+		}
+		EXPECT_TRUE(error.find("Too many probes") != std::string::npos);
+	}
+}
+
 void test_solids()
 {
 	const auto scene = emptyScene();
@@ -458,6 +479,7 @@ int main()
 		test_walls();
 		test_lamp_models();
 		test_opaque_textures();
+		test_invalid_grids();
 		test_solids();
 		test_threads();
 		test_render_offset();

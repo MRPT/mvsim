@@ -20,7 +20,7 @@ std::string World::describeLights() const
 {
 	const auto& lo = lightOptions_;
 	std::string s = mrpt::format(
-		"sun: azimuth=%.03f deg, elevation=%.03f deg, light_diffuse=%.04f, "
+		"sun: azimuth=%.6g deg, elevation=%.6g deg, light_diffuse=%.6g, "
 		"light_color=#%02x%02x%02x, ambient_sky_color=#%02x%02x%02x",
 		mrpt::RAD2DEG(lo.light_azimuth), mrpt::RAD2DEG(lo.light_elevation), lo.light_diffuse,
 		lo.light_color.R, lo.light_color.G, lo.light_color.B, lo.ambient_sky_color.R,
@@ -28,9 +28,9 @@ std::string World::describeLights() const
 	for (const auto& l : lo.extra_lights)
 	{
 		s += mrpt::format(
-			"; %s light: position=(%.03f %.03f %.03f), direction=(%.03f %.03f %.03f), "
-			"diffuse=%.04f, color=(%.03f %.03f %.03f), range=%.03f, "
-			"attenuation=(%.04f %.04f %.04f)",
+			"; %s light: position=(%.6g %.6g %.6g), direction=(%.6g %.6g %.6g), "
+			"diffuse=%.6g, color=(%.6g %.6g %.6g), range=%.6g, "
+			"attenuation=(%.6g %.6g %.6g)",
 			l.type == mrpt::viz::TLightType::Spot ? "spot" : "point", l.position.x, l.position.y,
 			l.position.z, l.direction.x, l.direction.y, l.direction.z, l.diffuse, l.color.R,
 			l.color.G, l.color.B, l.range, l.attenuation_constant, l.attenuation_linear,
@@ -38,7 +38,7 @@ std::string World::describeLights() const
 		if (l.type == mrpt::viz::TLightType::Spot)
 		{
 			s += mrpt::format(
-				", cone=(%.02f %.02f) deg", l.spot_inner_cutoff_deg, l.spot_outer_cutoff_deg);
+				", cone=(%.6g %.6g) deg", l.spot_inner_cutoff_deg, l.spot_outer_cutoff_deg);
 		}
 	}
 	return s;
