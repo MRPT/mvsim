@@ -272,7 +272,11 @@ void test_shadow_distance()
 	try
 	{
 		world.load_from_XML(
-			worldXml("", "<sensor_shadow_max_distance>-1</sensor_shadow_max_distance>"), ".");
+			worldXml(
+				"",
+				"<shadow_max_distance>-1</shadow_max_distance>"
+				"<sensor_shadow_max_distance>-1</sensor_shadow_max_distance>"),
+			".");
 	}
 	catch (const std::exception&)
 	{

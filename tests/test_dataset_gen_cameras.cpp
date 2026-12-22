@@ -1594,18 +1594,30 @@ void test_depth_errors()
 	std::remove(traj.c_str());
 }
 
-/** The largest difference between two sequences of images, in intensity
- * levels. */
+/** The largest difference between the images of two datasets with the same
+ * timestamp, in intensity levels. Only those at both ends may be missing in one
+ * of them, since their exposure would be out of the dataset. */
 int maxLevelDifference(const std::string& outA, const std::string& outB)
 {
 	const auto a = loadImages(outA);
 	const auto b = loadImages(outB);
-	EXPECT_TRUE(!a.empty() && !b.empty());
-	int d = a.empty() || b.empty() ? 255 : 0;
-	for (size_t i = 0; i < std::min(a.size(), b.size()); i++)
+	int d = 0;
+	size_t numPairs = 0;
+	for (const auto& imageA : a)
 	{
-		const auto& ia = a[i]->image;
-		const auto& ib = b[i]->image;
+		const auto it = std::find_if(
+			b.begin(), b.end(),
+			[&](const auto& imageB) {
+				return std::abs(mrpt::system::timeDifference(
+						   imageA->timestamp, imageB->timestamp)) < 1e-6;
+			});
+		if (it == b.end())
+		{
+			continue;
+		}
+		numPairs++;
+		const auto& ia = imageA->image;
+		const auto& ib = (*it)->image;
 		EXPECT_TRUE(ia.getWidth() == ib.getWidth() && ia.getHeight() == ib.getHeight());
 		for (int v = 0; v < static_cast<int>(ia.getHeight()); v++)
 		{
@@ -1617,7 +1629,8 @@ int maxLevelDifference(const std::string& outA, const std::string& outB)
 			}
 		}
 	}
-	return d;
+	EXPECT_TRUE(numPairs > 0 && numPairs + 2 >= std::max(a.size(), b.size()));
+	return numPairs > 0 ? d : 255;
 }
 
 /** The first image of the RGB-D camera of writeWorld() with these tags. */
