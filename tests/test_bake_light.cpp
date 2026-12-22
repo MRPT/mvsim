@@ -34,6 +34,7 @@ int main()
 #include <cstdlib>
 #include <fstream>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 
@@ -458,9 +459,14 @@ void test_missing_remote_file()
 	EXPECT_TRUE(w.irradianceVolumeFile() == url);
 	EXPECT_TRUE(w.irradianceVolume() == nullptr);
 
+	const std::string log = xml + ".log";
 	const std::string cmd =
-		std::string("\"") + MVSIM_BAKE_LIGHT_EXE_PATH + "\" \"" + xml + "\" > /dev/null 2>&1";
-	EXPECT_TRUE(std::system(cmd.c_str()) != 0);	 // --output is required
+		std::string("\"") + MVSIM_BAKE_LIGHT_EXE_PATH + "\" \"" + xml + "\" > \"" + log + "\" 2>&1";
+	EXPECT_TRUE(std::system(cmd.c_str()) != 0);
+	std::stringstream output;
+	output << std::ifstream(log).rdbuf();
+	EXPECT_TRUE(output.str().find("use --output to create a new file") != std::string::npos);
+	mrpt::system::deleteFile(log);
 	mrpt::system::deleteFile(xml);
 }
 

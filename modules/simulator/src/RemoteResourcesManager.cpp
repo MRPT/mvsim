@@ -139,14 +139,15 @@ std::string RemoteResourcesManager::handle_remote_uri(const std::string& uri)
 		// network errors leaving behind a truncated/partial file. This allows for
 		// an initial attempt plus two retries:
 		constexpr int maxDownloadAttempts = 3;
-		// Downloaded with another name, so interrupted downloads, or those of another
-		// process, are never used:
+		// Downloaded with another name, so interrupted downloads, or those of other
+		// objects or processes, are never used:
 #ifndef _WIN32
 		const auto processId = static_cast<long>(::getpid());
 #else
 		const auto processId = static_cast<long>(::_getpid());
 #endif
-		const std::string partFil = mrpt::format("%s.%li.part", localFil.c_str(), processId);
+		const std::string partFil = mrpt::format(
+			"%s.%li.%p.part", localFil.c_str(), processId, static_cast<const void*>(this));
 		int ret = -1;
 		for (int attempt = 0; attempt < maxDownloadAttempts; attempt++)
 		{
@@ -208,6 +209,7 @@ std::string RemoteResourcesManager::handle_remote_uri(const std::string& uri)
 			mrpt::system::deleteFile(localFil);
 			if (!mrpt::system::renameFile(partFil, localFil, &errMsg))
 			{
+				mrpt::system::deleteFile(partFil);
 				THROW_EXCEPTION_FMT(
 					"[mvsim] Error saving '%s': %s", localFil.c_str(), errMsg.c_str());
 			}
