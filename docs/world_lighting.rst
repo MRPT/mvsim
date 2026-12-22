@@ -20,13 +20,13 @@ The primary directional light (sun-like, infinitely far away, parallel rays) is 
 Its direction is controlled via azimuth and elevation angles, and it always casts shadows
 (if ``enable_shadows`` is true).
 
-- ``<light_color>#ffffff</light_color>``: The light color (see formatting for :ref:`%color <world_value_parsing>`).
+- ``<light_color>#fff4e6</light_color>``: The light color (see formatting for :ref:`%color <world_value_parsing>`).
 
 - ``<light_diffuse>0.8</light_diffuse>``: Diffuse intensity of the directional light (0 to 1).
 
-- ``<light_specular>0.6</light_specular>``: Specular intensity of the directional light (0 to 1).
+- ``<light_specular>0.2</light_specular>``: Specular intensity of the directional light (0 to 1).
 
-- ``<light_azimuth_deg>45.0</light_azimuth_deg>`` and ``<light_elevation_deg>70.0</light_elevation_deg>``:
+- ``<light_azimuth_deg>45.0</light_azimuth_deg>`` and ``<light_elevation_deg>45.0</light_elevation_deg>``:
   The orbit-like azimuth and elevation angles (in **degrees**) of the directional light source.
   For example, an elevation of ``90`` means a pure vertical (downwards) light.
 
@@ -209,8 +209,8 @@ Shadows control
 - ``<shadow_cascades>4</shadow_cascades>``. Number of `cascaded shadow maps <https://en.wikipedia.org/wiki/Shadow_mapping#Cascaded_shadow_maps>`_ (1 to 4)
   for the GUI view. More cascades give sharper shadows near the camera, but each one is an additional shadow map rendering pass.
 
-- ``<sensor_shadow_cascades>1</sensor_shadow_cascades>``. Like ``shadow_cascades``, but for camera sensors (RGB cameras and the RGB
-  part of RGBD cameras). The default of one cascade makes camera images several times faster to render. Increase it if
+- ``<sensor_shadow_cascades>2</sensor_shadow_cascades>``. Like ``shadow_cascades``, but for camera sensors (RGB cameras and the RGB
+  part of RGBD cameras). Use 1 for faster images, or up to 4 if
   sharp shadows close to the cameras are important. Depth images and LiDARs never render shadows.
 
 - ``<shadow_max_distance>0</shadow_max_distance>`` and ``<sensor_shadow_max_distance>0</sensor_shadow_max_distance>``.
@@ -254,9 +254,9 @@ Shadows control
       <!-- Primary directional light (sun) -->
       <light_azimuth_deg>160.0</light_azimuth_deg>
       <light_elevation_deg>40.0</light_elevation_deg>
-      <light_color>#ffffff</light_color>
+      <light_color>#fff4e6</light_color>
       <light_diffuse>0.8</light_diffuse>
-      <light_specular>0.6</light_specular>
+      <light_specular>0.2</light_specular>
 
       <!-- Hemisphere ambient lighting -->
       <light_ambient>0.4</light_ambient>
@@ -266,7 +266,7 @@ Shadows control
       <!-- Shadow settings -->
       <enable_shadows>true</enable_shadows>
       <!-- <shadow_map_size>4096</shadow_map_size> -->
-      <!-- <sensor_shadow_cascades>2</sensor_shadow_cascades> -->
+      <!-- <sensor_shadow_cascades>1</sensor_shadow_cascades> -->
 
       <!-- Point light: overhead lamp -->
       <point_light>

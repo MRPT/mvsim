@@ -115,8 +115,9 @@ struct CameraDistortionOptions
 	 * only (the interactive simulator renders RGB images and warns). */
 	bool grayscale = false;
 
-	/** Antialiasing (smooth edges): samples per pixel (1: none). */
-	int antialiasingSamples = 1;
+	/** Antialiasing (smooth edges): samples per pixel (1: none; 0: automatic,
+	 * see effectiveAntialiasingSamples()). */
+	int antialiasingSamples = 0;
 
 	/** High dynamic range, exposure, etc. */
 	CameraHDROptions hdr;
@@ -126,6 +127,10 @@ struct CameraDistortionOptions
 
 	/** Whether the MRPT version in use has antialiasing. */
 	static bool antialiasingSupported();
+
+	/** The samples per pixel to use: if automatic, 4, or 1 if the MRPT version
+	 * in use has no antialiasing. */
+	int effectiveAntialiasingSamples() const;
 
 	/** Sets the antialiasing of a new renderer. Ignored if not supported. */
 	void applyTo(mrpt::opengl::CFBORender::Parameters& p) const;

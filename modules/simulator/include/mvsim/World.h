@@ -1078,7 +1078,7 @@ class World : public mrpt::system::COutputLogger
 
 		/// Cascaded shadow map splits (1-4) for camera sensors. Each one
 		/// costs a full shadow map pass per rendered image.
-		int sensor_shadow_cascades = 1;
+		int sensor_shadow_cascades = 2;
 
 		/// Maximum distance [m] from the camera with shadows, for the GUI view
 		/// and for camera sensors. Shorter ones give sharper shadows.
@@ -1091,7 +1091,7 @@ class World : public mrpt::system::COutputLogger
 		std::string irradiance_volume;
 
 		double light_azimuth = mrpt::DEG2RAD(45.0);
-		double light_elevation = mrpt::DEG2RAD(70.0);
+		double light_elevation = mrpt::DEG2RAD(45.0);
 
 		float light_clip_plane_min = 0.1f;
 		float light_clip_plane_max = 900.0f;
@@ -1100,10 +1100,10 @@ class World : public mrpt::system::COutputLogger
 		float shadow_bias_cam2frag = 1e-5;
 		float shadow_bias_normal = 1e-4;
 
-		mrpt::img::TColor light_color = {0xff, 0xff, 0xff, 0xff};
+		mrpt::img::TColor light_color = {0xff, 0xf4, 0xe6, 0xff};
 		float light_ambient = 0.4f;
 		float light_diffuse = 0.8f;
-		float light_specular = 0.6f;
+		float light_specular = 0.2f;
 
 		/// Hemisphere ambient sky color (surfaces facing up)
 		mrpt::img::TColor ambient_sky_color = {0xe0, 0xe8, 0xff, 0xff};

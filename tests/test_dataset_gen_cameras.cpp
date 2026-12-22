@@ -1664,12 +1664,13 @@ void test_antialiasing()
 	}
 	const std::string traj = writeTrajectory(0.0);
 	const std::string args = "--duration 0.2 --seed 3";
+	const std::string none = "<antialiasing_samples>1</antialiasing_samples>";
 	const std::string smooth = "<antialiasing_samples>4</antialiasing_samples>";
 	const std::string exposure = "<exposure_time>0.01</exposure_time>";
 	const std::string outA = tempPath("aa_a.rawlog");
 	const std::string outB = tempPath("aa_b.rawlog");
 
-	EXPECT_TRUE(runWithTags("", "", traj, outA, args));
+	EXPECT_TRUE(runWithTags(none, "", traj, outA, args));
 	EXPECT_TRUE(runWithTags(smooth, "", traj, outB, args));
 	EXPECT_GT(maxLevelDifference(outA, outB), 20);	// at edges
 	const auto gt =
@@ -1682,7 +1683,7 @@ void test_antialiasing()
 
 	// Fisheye images:
 	const std::string fisheye = "<distortion_model>kannala_brandt</distortion_model>";
-	EXPECT_TRUE(runWithTags(fisheye, "", traj, outA, args));
+	EXPECT_TRUE(runWithTags(fisheye + none, "", traj, outA, args));
 	EXPECT_TRUE(runWithTags(fisheye + smooth, "", traj, outB, args));
 	EXPECT_GT(maxLevelDifference(outA, outB), 20);
 
@@ -1695,6 +1696,12 @@ void test_antialiasing()
 	{
 		EXPECT_TRUE(rgbd->rangeImage == smoothRgbd->rangeImage);
 		EXPECT_GT(differingPixels(rgbd->intensityImage, smoothRgbd->intensityImage), 0);
+	}
+	const auto autoRgbd = rgbdFrame("<rgb_antialiasing_samples>0</rgb_antialiasing_samples>", traj);
+	EXPECT_TRUE(autoRgbd != nullptr);
+	if (autoRgbd && smoothRgbd)
+	{
+		EXPECT_TRUE(differingPixels(autoRgbd->intensityImage, smoothRgbd->intensityImage) == 0);
 	}
 
 	removeOutputs(outA);
@@ -1733,13 +1740,15 @@ void test_hdr()
 
 	// A camera that turns, with a slow exposure, in a scene of high contrast
 	// (the sun is behind the wall). The image size is not a multiple of the
-	// blocks used to measure the exposure.
+	// blocks used to measure the exposure. Without antialiasing, which gives other
+	// edges on the CPU next to very bright areas.
 	const std::string turning = writeTrajectory(0.0, 0.0, 1.0);
 	const std::string sunBehind =
 		"<light_ambient>0.02</light_ambient><light_diffuse>8</light_diffuse>"
 		"<light_azimuth_deg>0</light_azimuth_deg><light_elevation_deg>30</light_elevation_deg>";
 	const std::string slow =
 		"<hdr_auto_adaptation>0.3</hdr_auto_adaptation>"
+		"<antialiasing_samples>1</antialiasing_samples>"
 		"<ncols>1030</ncols><nrows>590</nrows><cx>515</cx><cy>295</cy>";
 	const std::string onCpu = "<vignetting_v1>1e-12</vignetting_v1>";
 	const std::string longer = "--duration 0.4 --seed 3";

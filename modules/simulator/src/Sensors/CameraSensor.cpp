@@ -343,11 +343,20 @@ bool CameraDistortionOptions::antialiasingSupported()
 #endif
 }
 
+int CameraDistortionOptions::effectiveAntialiasingSamples() const
+{
+	if (antialiasingSamples != 0)
+	{
+		return antialiasingSamples;
+	}
+	return antialiasingSupported() ? 4 : 1;
+}
+
 void CameraDistortionOptions::applyTo(
 	[[maybe_unused]] mrpt::opengl::CFBORender::Parameters& p) const
 {
 #if defined(MRPT_OPENGL_HAS_ANTIALIASING)
-	p.samples = static_cast<unsigned int>(antialiasingSamples);
+	p.samples = static_cast<unsigned int>(effectiveAntialiasingSamples());
 #endif
 }
 
@@ -438,8 +447,8 @@ void CameraDistortionOptions::applyTo(mrpt::img::TCamera& cam) const
 		std::isfinite(imageCircleFovDeg) && imageCircleFovDeg >= 0 && imageCircleFovDeg <= 360,
 		"<image_circle_fov_deg> must be a number between 0 and 360");
 	ASSERTMSG_(
-		antialiasingSamples >= 1 && antialiasingSamples <= 64,
-		"<antialiasing_samples> must be between 1 and 64");
+		antialiasingSamples >= 0 && antialiasingSamples <= 64,
+		"<antialiasing_samples> must be between 0 and 64");
 	hdr.check();
 
 	if (distortionModel == "plumb_bob")

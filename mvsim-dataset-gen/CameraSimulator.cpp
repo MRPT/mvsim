@@ -1451,7 +1451,7 @@ DepthCameraSim::DepthCameraSim(
 	rgb_.rollingShutterLineTime = opts.rollingShutterLineTime;
 	rgb_.rollingShutterBands = opts.rollingShutterBands;
 	rgb_.hdr = opts.hdr;
-	rgb_.antialiasingSamples = opts.antialiasingSamples;
+	rgb_.antialiasingSamples = opts.effectiveAntialiasingSamples();
 	limitRollingShutterBands(rgb_);
 	ASSERTMSG_(
 		opts.imageCircleFovDeg == 0,
