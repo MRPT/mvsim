@@ -1731,15 +1731,21 @@ void test_hdr()
 	double sumLog = 0;
 	size_t n = 0;
 	int maxLevel = 0;
+	int numNotBlack = 0;
 	const double circleRadius = 500 * mrpt::DEG2RAD(25.0);	// [px]
 	for (int v = 0; !images.empty() && v < 480; v++)
 	{
 		const uint8_t* row = images[0]->image.ptrLine<uint8_t>(v);
 		for (int u = 0; u < 640; u++)
 		{
-			if (std::hypot(u - 320.0, v - 240.0) < circleRadius - 1)
+			const double r = std::hypot(u - 320.0, v - 240.0);
+			const uint8_t* px = row + 3 * u;
+			if (r > circleRadius + 1)
 			{
-				const uint8_t* px = row + 3 * u;
+				numNotBlack += (px[0] != 0 || px[1] != 0 || px[2] != 0) ? 1 : 0;
+			}
+			else if (r < circleRadius - 1)
+			{
 				sumLog += std::log(
 					0.2126 * srgbDecode(px[0]) + 0.7152 * srgbDecode(px[1]) +
 					0.0722 * srgbDecode(px[2]));
@@ -1754,6 +1760,7 @@ void test_hdr()
 	std::cout << "HDR: average luminance in the image circle: " << average
 			  << ", maximum level: " << maxLevel << "\n";
 	EXPECT_LT(maxLevel, 255);
+	EXPECT_TRUE(numNotBlack == 0);
 	EXPECT_NEAR(average, key, 0.15 * key);
 
 	removeOutputs(outA);

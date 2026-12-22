@@ -676,6 +676,12 @@ void ImageFormation::form(
 				for (int u = 0; u < width_; u++)
 				{
 					const size_t i = static_cast<size_t>(v) * width_ + u;
+					if (irradiance[3 * i] < 0)
+					{
+						// Out of the image circle
+						std::fill_n(row + nCh * u, nCh, uint8_t(0));
+						continue;
+					}
 					// Gray: the luminance of the linear irradiance (Rec. 709).
 					auto light = pixelLight(irradiance, i);
 					if (hdr_.enabled)
@@ -1314,27 +1320,15 @@ void CubeFisheyeRenderer::render(
 					}
 				});
 		}
-		if (model_.hdr.enabled)
-		{
-			// Pixels out of the image circle do not count for the exposure:
-			for (size_t i = 0; i < lut_.size(); i++)
-			{
-				if (lut_[i].face < 0)
-				{
-					irradiance_[3 * i] = -1.0f;
-				}
-			}
-		}
-		formation_->form(irradiance_, frames_++, out);
-		const size_t nCh = out.channels();
+		// Pixels out of the image circle do not count for the exposure, and are black:
 		for (size_t i = 0; i < lut_.size(); i++)
 		{
 			if (lut_[i].face < 0)
 			{
-				uint8_t* px = out.ptrLine<uint8_t>(static_cast<int>(i / W)) + nCh * (i % W);
-				std::fill(px, px + nCh, uint8_t(0));
+				irradiance_[3 * i] = -1.0f;
 			}
 		}
+		formation_->form(irradiance_, frames_++, out);
 		return;
 	}
 
