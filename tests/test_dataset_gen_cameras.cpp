@@ -1662,7 +1662,7 @@ void test_hdr()
 	const std::string onCpu = "<vignetting_v1>1e-12</vignetting_v1>";
 	const std::string longer = "--duration 0.4 --seed 3";
 	int turningDiff = 0;
-	for (const std::string& glow : {"<hdr_glow>0</hdr_glow>", "<hdr_glow>0.2</hdr_glow>"})
+	for (const char* glow : {"<hdr_glow>0</hdr_glow>", "<hdr_glow>0.2</hdr_glow>"})
 	{
 		EXPECT_TRUE(runWithTags(hdr + slow + glow, "", turning, outA, longer, sunBehind));
 		EXPECT_TRUE(runWithTags(hdr + slow + glow + onCpu, "", turning, outB, longer, sunBehind));
