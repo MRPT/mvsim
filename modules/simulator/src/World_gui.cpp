@@ -75,10 +75,14 @@ void World::LightOptions::parse_from(
 	}
 	shadow_cascades = std::clamp(shadow_cascades, 1, 4);
 	sensor_shadow_cascades = std::clamp(sensor_shadow_cascades, 1, 4);
-	for (const float d : {shadow_max_distance, sensor_shadow_max_distance})
+	for (float* d : {&shadow_max_distance, &sensor_shadow_max_distance})
 	{
-		ASSERTMSG_(
-			std::isfinite(d) && d >= 0,
+		if (std::isfinite(*d) && *d >= 0)
+		{
+			continue;
+		}
+		*d = 0;	 // These options may be used again, if another world is loaded
+		THROW_EXCEPTION(
 			"<shadow_max_distance> and <sensor_shadow_max_distance> must be finite, non-negative "
 			"numbers (0: automatic)");
 	}

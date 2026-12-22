@@ -116,8 +116,9 @@ std::string writeWorld(
 	return path;
 }
 
-/** The vehicle moves along +Y at `speed`, from y0 at kT0. */
-std::string writeTrajectory(double speed = kSpeed, double y0 = 0)
+/** The vehicle moves along +Y at `speed`, from y0 at kT0, and turns at
+ * `yawRate` [rad/s]. */
+std::string writeTrajectory(double speed = kSpeed, double y0 = 0, double yawRate = 0)
 {
 	const std::string path = tempPath("cameras.tum");
 	std::ofstream f(path);
@@ -125,7 +126,8 @@ std::string writeTrajectory(double speed = kSpeed, double y0 = 0)
 	for (int i = 0; i <= 40; i++)
 	{
 		const double t = 0.1 * i;
-		f << kT0 + t << " 0 " << y0 + speed * t << " 0 0 0 0 1\n";
+		f << kT0 + t << " 0 " << y0 + speed * t << " 0 0 0 " << std::sin(0.5 * yawRate * t) << " "
+		  << std::cos(0.5 * yawRate * t) << "\n";
 	}
 	return path;
 }
@@ -1592,8 +1594,8 @@ void test_depth_errors()
 	std::remove(traj.c_str());
 }
 
-/** The largest difference between two sequences of images of a still camera,
- * in intensity levels. */
+/** The largest difference between two sequences of images, in intensity
+ * levels. */
 int maxLevelDifference(const std::string& outA, const std::string& outB)
 {
 	const auto a = loadImages(outA);
@@ -1647,7 +1649,59 @@ void test_hdr()
 	const int bands = maxLevelDifference(outA, outB);
 	EXPECT_TRUE(bands == 0);
 
+	// A camera that turns, with a slow exposure, in a scene of high contrast
+	// (the sun is behind the wall). The image size is not a multiple of the
+	// blocks used to measure the exposure.
+	const std::string turning = writeTrajectory(0.0, 0.0, 1.0);
+	const std::string sunBehind =
+		"<light_ambient>0.02</light_ambient><light_diffuse>8</light_diffuse>"
+		"<light_azimuth_deg>0</light_azimuth_deg><light_elevation_deg>30</light_elevation_deg>";
+	const std::string slow =
+		"<hdr_auto_adaptation>0.3</hdr_auto_adaptation>"
+		"<ncols>1030</ncols><nrows>590</nrows><cx>515</cx><cy>295</cy>";
+	const std::string onCpu = "<vignetting_v1>1e-12</vignetting_v1>";
+	const std::string longer = "--duration 0.4 --seed 3";
+	int turningDiff = 0;
+	for (const std::string& glow : {"<hdr_glow>0</hdr_glow>", "<hdr_glow>0.2</hdr_glow>"})
+	{
+		EXPECT_TRUE(runWithTags(hdr + slow + glow, "", turning, outA, longer, sunBehind));
+		EXPECT_TRUE(runWithTags(hdr + slow + glow + onCpu, "", turning, outB, longer, sunBehind));
+		const int d = maxLevelDifference(outA, outB);
+		std::cout << "HDR: turning camera, " << glow << ": " << d << " levels\n";
+		turningDiff = std::max(turningDiff, d);
+	}
+	EXPECT_TRUE(turningDiff <= 3);
+	std::remove(turning.c_str());
+
+	// RGB-D cameras: only the RGB image changes.
+	const auto rgbdFrame = [&](const std::string& tags)
+	{
+		EXPECT_TRUE(runWithTags("", tags, traj, outB, args, sun));
+		mrpt::img::CImage::setImagesPathBase(imagesDirOf(outB));
+		for (const auto& o : loadObservations(outB))
+		{
+			if (auto d = std::dynamic_pointer_cast<mrpt::obs::CObservation3DRangeScan>(o); d)
+			{
+				d->load();
+				d->intensityImage.forceLoad();
+				return d;
+			}
+		}
+		return mrpt::obs::CObservation3DRangeScan::Ptr();
+	};
+	const auto rgbdDefault = rgbdFrame("");
+	const auto rgbdHdr = rgbdFrame("<rgb_hdr>true</rgb_hdr>");
+	EXPECT_TRUE(rgbdDefault && rgbdHdr);
+	if (rgbdDefault && rgbdHdr)
+	{
+		EXPECT_TRUE(rgbdDefault->rangeImage == rgbdHdr->rangeImage);
+		const auto& im = rgbdHdr->intensityImage;
+		EXPECT_GT(
+			differingPixels(rgbdDefault->intensityImage, im), im.getWidth() * im.getHeight() / 2);
+	}
+
 	// They are not the default images:
+	EXPECT_TRUE(runWithTags(hdr, "", traj, outA, args, sun));
 	EXPECT_TRUE(runWithTags("", "", traj, outB, args, sun));
 	EXPECT_GT(maxLevelDifference(outA, outB), 20);
 

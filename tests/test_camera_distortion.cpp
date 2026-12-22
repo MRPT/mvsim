@@ -234,6 +234,21 @@ void test_shadow_distance()
 {
 	mvsim::World world;
 	world.headless(true);
+
+	// An invalid distance is rejected, and forgotten:
+	bool failed = false;
+	try
+	{
+		world.load_from_XML(
+			worldXml("", "<sensor_shadow_max_distance>-1</sensor_shadow_max_distance>"), ".");
+	}
+	catch (const std::exception&)
+	{
+		failed = true;
+	}
+	EXPECT_TRUE(failed);
+	EXPECT_NEAR(world.sensor_shadow_max_distance(), 0, 1e-6);
+
 	world.load_from_XML(
 		worldXml("", "<sensor_shadow_max_distance>15</sensor_shadow_max_distance>"), ".");
 

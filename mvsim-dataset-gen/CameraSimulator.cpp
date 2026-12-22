@@ -258,8 +258,9 @@ double exposureSampleTime(const CameraImageModel& m, double t, int k, int n)
 }
 
 /** Renders the mean linear irradiance (row-major RGB, [0, 1], or without an
- * upper limit with HDR) over the exposure, band by band with a rolling shutter (each band exposed
- * around its own time). Updates the largest step between renders [px]. */
+ * upper limit with HDR) over the exposure, band by band with a rolling shutter
+ * (each band exposed around its own time). Updates the largest step between
+ * renders [px]. */
 void renderRgbExposed(
 	mrpt::opengl::CFBORender& r, CameraScene& scene, const TrajectorySource& traj,
 	const CameraImageModel& m, double t, std::vector<float>& irradiance, double& maxStep)
@@ -557,17 +558,22 @@ std::array<double, 3> ImageFormation::pixelLight(
 
 std::array<double, 3> ImageFormation::measureExposure(const std::vector<float>& irradiance)
 {
-	// As the MRPT renderer does, from the averages of square blocks:
+	// As the MRPT renderer does, from the averages of square blocks. The last
+	// ones are not used if incomplete, except in the smallest images:
 	constexpr int kMaxBlocks = 64;
 	int block = 4;
-	while ((std::max(width_, height_) + block - 1) / block > kMaxBlocks)
+	int nU = (width_ + 3) / 4;
+	int nV = (height_ + 3) / 4;
+	while (std::max(nU, nV) > kMaxBlocks)
 	{
 		block *= 2;
+		nU = std::max(1, nU / 2);
+		nV = std::max(1, nV / 2);
 	}
 	std::vector<std::array<double, 3>> means;
-	for (int v0 = 0; v0 < height_; v0 += block)
+	for (int v0 = 0; v0 < nV * block; v0 += block)
 	{
-		for (int u0 = 0; u0 < width_; u0 += block)
+		for (int u0 = 0; u0 < nU * block; u0 += block)
 		{
 			std::array<double, 3> sum{};
 			int n = 0;
@@ -1368,8 +1374,14 @@ RgbCameraSim::RgbCameraSim(
 {
 	checkLabelIsFileName(label);
 	limitRollingShutterBands(model_);
+	// Options without effect, so the ground truth does not report them:
+	if (model_.grayscale)
+	{
+		model_.hdr.whiteBalance = 0;
+	}
 	if (model_.camera.distortion == mrpt::img::DistortionModel::kannala_brandt)
 	{
+		model_.hdr.glow = 0;
 		ASSERTMSG_(
 			model_.rollingShutterLineTime <= 0,
 			"Camera '" + label +

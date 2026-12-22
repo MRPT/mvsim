@@ -367,8 +367,9 @@ High dynamic range and exposure
 By default, all light above 1 is clipped to white, and there is no exposure. With ``hdr`` set to
 ``true``, camera images keep the light of the whole scene, and convert it into an image as a real
 camera does. Use it in worlds with much brighter areas than others, e.g. sunlit windows seen from
-inside a room, with the ``light_diffuse`` of the sun well above 1. It requires MRPT >= 3.9.0
-(ignored with a warning in older versions).
+inside a room, with the ``light_diffuse`` of the sun well above 1. It requires MRPT >= 3.9.0: with
+older versions, the simulator ignores it with a warning, and :doc:`mvsim-dataset-gen` stops with an
+error.
 
 - ``hdr_auto_exposure``: ``true`` (default) for an automatic exposure, which makes the average
   (logarithmic) luminance of each image ``hdr_auto_key`` (default: 0.24), changing the light by
@@ -387,8 +388,11 @@ For RGB-D cameras, tags have the prefix ``rgb_`` (e.g. ``rgb_hdr``), and the dep
 change. The exposure does not depend on ``exposure_time``, which only sets the motion blur.
 :doc:`mvsim-dataset-gen` gives the same images, with these differences: an image made of several
 renders (rolling shutter, motion blur) has one exposure only; blur, vignetting and gray images are
-computed from the light before it is clipped; and fisheye lenses have no glow. To make the shadows
-of indoor scenes sharper, see ``sensor_shadow_max_distance`` in :doc:`world_lighting`.
+computed from the light before it is clipped; and fisheye lenses have no glow. The exposure of
+images formed on the GPU and on the CPU may differ slightly.
+
+To make the shadows of indoor scenes sharper, see ``sensor_shadow_max_distance`` in
+:doc:`world_lighting`.
 
 .. code-block:: xml
 
