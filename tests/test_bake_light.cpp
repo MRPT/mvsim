@@ -24,9 +24,11 @@ int main()
 #include <mrpt/opengl/CFBORender.h>
 #include <mrpt/system/filesystem.h>
 #include <mrpt/viz/CBox.h>
+#include <mrpt/viz/CTexturedPlane.h>
 #include <mrpt/viz/Scene.h>
 #include <mvsim/World.h>
 
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
@@ -188,6 +190,44 @@ void test_walls()
 	EXPECT_NEAR(brightest, 0, 1e-3);
 }
 
+void test_lamp_models()
+{
+	// A model around a light, which does not cast shadows, does not hide it:
+	std::array<float, 2> light{};
+	for (const bool castShadows : {false, true})
+	{
+		const auto scene = emptyScene();
+		addRoom(*scene, 128, true);
+		addBox(*scene, {1.9, 1.4, 1.9}, {2.1, 1.6, 2.1}, 200)->castShadows(castShadows);
+		scene->getViewport()->lightParameters().lights = {TLight::PointLight({2.0f, 1.5f, 2.0f})};
+		auto o = defaultOptions();
+		o.skyZenith = o.skyHorizon = {0, 0, 0};
+		const auto v = mvsim_bake_light::bake(*scene->getViewport(), o);
+		light[castShadows ? 1 : 0] = lightAt(*v, {2.0f, 1.5f, 0.0f}, {0, 0, 1});
+	}
+	std::cout << "Lamp model without and with shadows: " << light[0] << ", " << light[1] << "\n";
+	EXPECT_GT(light[0], 0.05);
+	EXPECT_NEAR(light[1], 0, 1e-3);
+}
+
+void test_opaque_textures()
+{
+	// The alpha channel of a texture is ignored in opaque objects:
+	const auto scene = emptyScene();
+	mrpt::img::CImage texture(8, 8, mrpt::img::CH_RGBA);
+	texture.filledRectangle({0, 0}, {7, 7}, mrpt::img::TColor(100, 100, 100, 20));
+	auto roof = mrpt::viz::CTexturedPlane::Create(-50, 50, -50, 50);
+	roof->setLocation(0, 0, 3);
+	roof->assignImage(texture);
+	roof->setAlphaMode(mrpt::viz::TAlphaMode::Opaque);
+	roof->enableLighting(true);
+	scene->insert(roof);
+	auto o = defaultOptions();
+	o.skyZenith = o.skyHorizon = {1, 1, 1};
+	const auto v = mvsim_bake_light::bake(*scene->getViewport(), o);
+	EXPECT_LT(lightAt(*v, {2.0f, 1.5f, 1.0f}, {0, 0, 1}), 0.4);
+}
+
 void test_solids()
 {
 	const auto scene = emptyScene();
@@ -324,6 +364,38 @@ double meanLevel(const mrpt::img::CImage& im, int u0, int v0, int size)
 	return sum / (size * size);
 }
 
+/** Volumes in worlds with large coordinates */
+void test_render_offset()
+{
+	const std::string base = mrpt::system::getTempFileName();
+	const std::string file = base + ".light";
+	const std::string xml = writeWorld(base + ".world.xml", file, 3);
+	CIrradianceVolume volume;
+	volume.setGrid({2, 3, 4}, {1.23f, 4.56f, 0.06f}, 0.15f);
+	const mrpt::math::TVector3D offset(-1234567.3, -4412345.7, 0);
+	for (const double moved : {0.0, 10.0})
+	{
+		mvsim::World a;
+		a.headless(true);
+		a.worldRenderOffsetPropose(offset);
+		a.load_from_XML_file(xml);
+		a.saveIrradianceVolume(volume, file);
+		mvsim::World b;
+		b.headless(true);
+		b.worldRenderOffsetPropose(offset + mrpt::math::TVector3D(moved, 0, 0));
+		b.load_from_XML_file(xml);
+		const auto loaded = b.irradianceVolume();
+		EXPECT_TRUE(loaded != nullptr);
+		if (loaded)
+		{
+			EXPECT_NEAR(loaded->origin().x, 1.23 + moved, 1e-4);
+			EXPECT_NEAR(loaded->origin().y, 4.56, 1e-4);
+		}
+	}
+	mrpt::system::deleteFile(file);
+	mrpt::system::deleteFile(xml);
+}
+
 void test_tool()
 {
 	const std::string base = mrpt::system::getTempFileName();
@@ -384,8 +456,11 @@ int main()
 		test_closed_room();
 		test_sun_reflections();
 		test_walls();
+		test_lamp_models();
+		test_opaque_textures();
 		test_solids();
 		test_threads();
+		test_render_offset();
 		test_tool();
 	}
 	catch (const std::exception& e)

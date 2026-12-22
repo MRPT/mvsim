@@ -66,6 +66,7 @@ struct Surface
 struct BakeScene
 {
 	mvsim::rt::RayScene rays;
+	mvsim::rt::RayScene shadowCasters;	//!< Without lamp models, etc.
 	std::vector<Surface> surfaces;	//!< Of each primitive
 	std::vector<TLight> lights;	 //!< In world coordinates
 	std::array<float, 3> min = {
@@ -86,12 +87,14 @@ class SceneCollector
    public:
 	explicit SceneCollector(BakeScene& out) : out_(out) {}
 
-	void add(const mrpt::viz::CVisualObject& obj, const Matrix44& parent)
+	void add(
+		const mrpt::viz::CVisualObject& obj, const Matrix44& parent, bool parentCastsShadows = true)
 	{
 		if (!obj.isVisible())
 		{
 			return;
 		}
+		const bool castsShadows = parentCastsShadows && obj.castShadows();
 		Matrix44 pose = parent;
 		pose.asEigen() =
 			parent.asEigen() * obj.getCPose().getHomogeneousMatrixVal<Matrix44>().asEigen();
@@ -117,7 +120,7 @@ class SceneCollector
 			{
 				if (child)
 				{
-					add(*child, pose);
+					add(*child, pose, castsShadows);
 				}
 			}
 			return;
@@ -129,7 +132,7 @@ class SceneCollector
 		{
 			if (o->isLightEnabled())
 			{
-				addTriangles(o->shaderTrianglesBuffer(), pose, {}, emitted);
+				addTriangles(o->shaderTrianglesBuffer(), pose, {}, emitted, castsShadows);
 			}
 		}
 		if (const auto* o =
@@ -140,6 +143,10 @@ class SceneCollector
 			if (o->textureImageHasBeenAssigned())
 			{
 				texture = meanOf(o->getTextureImage(), o->getTextureAlphaImage());
+				if (o->effectiveAlphaMode() == mrpt::viz::TAlphaMode::Opaque)
+				{
+					texture.opacity = 1;
+				}
 			}
 			RGB glow = emitted;
 			if (o->emissiveMapHasBeenAssigned())
@@ -153,7 +160,7 @@ class SceneCollector
 			addTriangles(
 				o->shaderTexturedTrianglesBuffer(), pose,
 				o->textureImageHasBeenAssigned() ? std::optional<ImageMean>(texture) : std::nullopt,
-				glow);
+				glow, castsShadows);
 		}
 	}
 
@@ -243,7 +250,7 @@ class SceneCollector
 
 	void addTriangles(
 		const std::vector<mrpt::viz::TTriangle>& triangles, const Matrix44& pose,
-		const std::optional<ImageMean>& texture, const RGB& emitted)
+		const std::optional<ImageMean>& texture, const RGB& emitted, bool castsShadows)
 	{
 		// Normals of scaled objects:
 		Matrix44 normalPose = Matrix44::Identity();
@@ -297,6 +304,10 @@ class SceneCollector
 
 			std::get<mvsim::rt::Triangle>(primitive.geometry) = {p[0], p[1], p[2]};
 			out_.rays.addPrimitive(primitive);
+			if (castsShadows)
+			{
+				out_.shadowCasters.addPrimitive(primitive);
+			}
 
 			// The ground, which may be huge, does not count for the size of the volume:
 			if (std::abs(s.normal.z) < 0.99)
@@ -524,6 +535,8 @@ class Baker
 		}
 		std::array<size_t, 3> size = {0, 0, 0};
 		double total = 1;
+		constexpr size_t kMaxPerAxis = 2048;  // As in CIrradianceVolume
+		bool tooLong = false;
 		for (int i = 0; i < 3; i++)
 		{
 			ASSERTMSG_(max[i] >= min[i], "There are no objects to compute the light for");
@@ -532,14 +545,16 @@ class Baker
 			size[i] =
 				1 + static_cast<size_t>(std::max(1.0f, std::ceil((max[i] - min[i]) / o_.step)));
 			total *= static_cast<double>(size[i]);
+			tooLong = tooLong || size[i] > kMaxPerAxis;
 		}
 		constexpr double kMaxProbes = 1e7;
-		if (total > kMaxProbes)
+		if (total > kMaxProbes || tooLong)
 		{
 			THROW_EXCEPTION_FMT(
-				"Too many probes (%.0f million) for the region from (%.1f, %.1f, %.1f) to (%.1f, "
-				"%.1f, %.1f): set smaller --bounds, or a larger --step",
-				1e-6 * total, min[0], min[1], min[2], max[0], max[1], max[2]);
+				"Too many probes (%.1f million, %zu x %zu x %zu) for the region from (%.1f, %.1f, "
+				"%.1f) to (%.1f, %.1f, %.1f): set smaller --bounds, or a larger --step",
+				1e-6 * total, size[0], size[1], size[2], min[0], min[1], min[2], max[0], max[1],
+				max[2]);
 		}
 		volume.setGrid(size, {min[0], min[1], min[2]}, o_.step);
 		log(mrpt::format(
@@ -931,7 +946,7 @@ class Baker
 				}
 			}
 			const double e = attenuation * l.diffuse * dot(ray.dir, normal);
-			if (e <= 0 || scene_.rays.castRay(ray))
+			if (e <= 0 || scene_.shadowCasters.castRay(ray))
 			{
 				continue;
 			}
@@ -962,6 +977,7 @@ CIrradianceVolume::Ptr mvsim_bake_light::bake(
 		}
 	}
 	scene.rays.build();
+	scene.shadowCasters.build();
 	if (options.log)
 	{
 		options.log(

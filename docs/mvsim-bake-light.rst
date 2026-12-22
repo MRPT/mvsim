@@ -30,7 +30,8 @@ Usage
          <irradiance_volume>my_house.light</irradiance_volume>
       </lights>
 
-2. Compute it. It takes from seconds to a few minutes, using all CPU cores, but no GPU:
+2. Compute it. It takes from seconds for a room, to tens of minutes for large buildings, using all CPU
+   cores, but no GPU:
 
    .. code-block:: bash
 
@@ -41,7 +42,8 @@ Usage
    than the light in a room.
 
 Run it again after changing the static objects or the lights of the world. MVSim shows a warning if the
-sun or the other lights are not those the file was computed for, but it does not check the objects.
+lights in ``<lights>`` are not those the file was computed for, but it does not check the objects, nor
+their light groups.
 
 Options
 -------
@@ -52,10 +54,10 @@ Options
 - ``--rays N`` (default: 512): minimum number of rays from each point.
 - ``--noise RATIO`` (default: 0.05): where the relative error of the light is larger, more rays are
   used, up to ``--max-rays N`` (default: 4096). Use smaller values if walls look blotchy.
-- ``--bounces N`` (default: 6): how many times light is reflected.
+- ``--bounces N`` (default: 10): how many times light is reflected again, after its first reflection.
 - ``--bounds X_MIN Y_MIN Z_MIN X_MAX Y_MAX Z_MAX``: region to compute. By default, that of all
   static objects, except horizontal planes, such as the ground. Out of it, the light is
-  ``<light_ambient>``.
+  ``<light_ambient>``. It must cover whole buildings: any surface out of it is taken as outdoors.
 - ``--sky RATIO`` (default: 0.4): light of the sky, relative to ``<light_diffuse>``. Its color is
   ``<ambient_sky_color>``.
 - ``--threads N``: by default, all CPU cores.
@@ -69,5 +71,8 @@ What it includes
 - Lights: the sky, the sun (``<light_diffuse>``), ``<point_light>`` and ``<spot_light>``, light
   groups of blocks, and the objects that emit light. The file only has the reflections of the sun and
   the lamps: their direct light is added while rendering, with its shadows.
-- Vehicles, actors and moving blocks receive this light, but they do not change it.
+- Vehicles and actors receive this light, but they do not change it.
+- All blocks are included where they are at the beginning, even those that can move. If one moves
+  later, its shadow remains, and the place where it was gets ``<light_ambient>``.
+- The light does not change while simulating: if a lamp is switched off, its reflections remain.
 - Only the images of cameras use it: not the MVSim window, nor depth images or LiDARs.

@@ -326,7 +326,7 @@ int main()
 		catch (const std::exception& e)
 		{
 			std::cout << "[SKIPPED] No OpenGL rendering available: " << e.what() << "\n";
-			return 0;
+			return g_failures ? 1 : 0;
 		}
 
 		const auto obs = getImage(worldXml(distortion));

@@ -21,17 +21,25 @@ std::string World::describeLights() const
 	const auto& lo = lightOptions_;
 	std::string s = mrpt::format(
 		"sun: azimuth=%.03f deg, elevation=%.03f deg, light_diffuse=%.04f, "
-		"light_color=#%02x%02x%02x",
+		"light_color=#%02x%02x%02x, ambient_sky_color=#%02x%02x%02x",
 		mrpt::RAD2DEG(lo.light_azimuth), mrpt::RAD2DEG(lo.light_elevation), lo.light_diffuse,
-		lo.light_color.R, lo.light_color.G, lo.light_color.B);
+		lo.light_color.R, lo.light_color.G, lo.light_color.B, lo.ambient_sky_color.R,
+		lo.ambient_sky_color.G, lo.ambient_sky_color.B);
 	for (const auto& l : lo.extra_lights)
 	{
 		s += mrpt::format(
 			"; %s light: position=(%.03f %.03f %.03f), direction=(%.03f %.03f %.03f), "
-			"diffuse=%.04f, color=(%.03f %.03f %.03f), range=%.03f",
+			"diffuse=%.04f, color=(%.03f %.03f %.03f), range=%.03f, "
+			"attenuation=(%.04f %.04f %.04f)",
 			l.type == mrpt::viz::TLightType::Spot ? "spot" : "point", l.position.x, l.position.y,
 			l.position.z, l.direction.x, l.direction.y, l.direction.z, l.diffuse, l.color.R,
-			l.color.G, l.color.B, l.range);
+			l.color.G, l.color.B, l.range, l.attenuation_constant, l.attenuation_linear,
+			l.attenuation_quadratic);
+		if (l.type == mrpt::viz::TLightType::Spot)
+		{
+			s += mrpt::format(
+				", cone=(%.02f %.02f) deg", l.spot_inner_cutoff_deg, l.spot_outer_cutoff_deg);
+		}
 	}
 	return s;
 }
@@ -64,10 +72,10 @@ CIrradianceVolume::Ptr translated(
 
 void World::saveIrradianceVolume(const CIrradianceVolume& volume, const std::string& fileName) const
 {
-	// The volume goes first, so CIrradianceVolume::loadFromFile() can read these files:
+	// The volume goes first, so CIrradianceVolume::loadFromFile() can read these files.
+	// It is in rendering coordinates, since world ones may be too large for floats:
 	mrpt::io::CCompressedOutputStream f(fileName);
-	mrpt::serialization::archiveFrom(f)
-		<< *translated(volume, -worldRenderOffset()) << describeLights();
+	mrpt::serialization::archiveFrom(f) << volume << worldRenderOffset() << describeLights();
 }
 
 std::string World::irradianceVolumeFile() const
@@ -90,9 +98,10 @@ CIrradianceVolume::ConstPtr World::irradianceVolume() const
 												"'. Create it with: mvsim-bake-light <world.xml>");
 
 	CIrradianceVolume volume;
+	mrpt::math::TVector3D offset;
 	std::string lights;
 	mrpt::io::CCompressedInputStream f(fileName);
-	mrpt::serialization::archiveFrom(f) >> volume >> lights;
+	mrpt::serialization::archiveFrom(f) >> volume >> offset >> lights;
 
 	if (const auto now = describeLights(); lights != now)
 	{
@@ -102,7 +111,7 @@ CIrradianceVolume::ConstPtr World::irradianceVolume() const
 				"' is for other lights: run mvsim-bake-light again.\n - File: " + lights +
 				"\n - World: " + now);
 	}
-	irradianceVolume_ = translated(volume, worldRenderOffset());
+	irradianceVolume_ = translated(volume, worldRenderOffset() - offset);
 	return irradianceVolume_;
 }
 

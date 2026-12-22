@@ -11,6 +11,7 @@
 #include <mvsim/World.h>
 
 #include <CLI/CLI.hpp>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -48,7 +49,9 @@ int run(int argc, char** argv)
 	cli.add_option("--noise", options.maxNoise, "Relative error to stop adding rays to a probe")
 		->capture_default_str()
 		->check(CLI::PositiveNumber);
-	cli.add_option("--bounces", options.bounces, "Number of times that light is reflected")
+	cli.add_option(
+		   "--bounces", options.bounces,
+		   "Number of further reflections of light, after the first one")
 		->capture_default_str()
 		->check(CLI::Range(0, 100));
 	cli.add_option(
@@ -73,6 +76,11 @@ int run(int argc, char** argv)
 			!outputFile.empty(),
 			"Use --output, or add an <irradiance_volume> tag to the <lights> of the world");
 	}
+	// Before the computation, which may be long:
+	const auto outputDir = std::filesystem::absolute(outputFile).parent_path();
+	ASSERTMSG_(
+		std::filesystem::is_directory(outputDir),
+		"The output directory does not exist: '" + outputDir.string() + "'");
 	if (!bounds.empty())
 	{
 		const auto offset = world.worldRenderOffset();

@@ -42,8 +42,8 @@ struct BakeOptions
 	 * average with its neighbors makes it about four times smaller. */
 	float maxNoise = 0.05f;
 
-	/** Times that light is reflected */
-	int bounces = 6;
+	/** Times that light is reflected again, after its first reflection */
+	int bounces = 10;
 
 	/** Light of the sky at the zenith and at the horizon, in the units of the
 	 * other lights: a white surface under a uniform sky would look like this. */
