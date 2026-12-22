@@ -15,6 +15,8 @@
 #ifndef _WIN32
 #include <sys/wait.h>
 #include <unistd.h>
+#else
+#include <process.h>
 #endif
 
 #include "xml_utils.h"
@@ -137,8 +139,14 @@ std::string RemoteResourcesManager::handle_remote_uri(const std::string& uri)
 		// network errors leaving behind a truncated/partial file. This allows for
 		// an initial attempt plus two retries:
 		constexpr int maxDownloadAttempts = 3;
-		// Downloaded with another name, so interrupted downloads are never used:
-		const std::string partFil = localFil + ".part";
+		// Downloaded with another name, so interrupted downloads, or those of another
+		// process, are never used:
+#ifndef _WIN32
+		const auto pid = static_cast<long>(::getpid());
+#else
+		const auto pid = static_cast<long>(::_getpid());
+#endif
+		const std::string partFil = mrpt::format("%s.%li.part", localFil.c_str(), pid);
 		int ret = -1;
 		for (int attempt = 0; attempt < maxDownloadAttempts; attempt++)
 		{
@@ -188,6 +196,7 @@ std::string RemoteResourcesManager::handle_remote_uri(const std::string& uri)
 		}
 		if (ret != 0)
 		{
+			mrpt::system::deleteFile(partFil);
 			THROW_EXCEPTION_FMT(
 				"[mvsim] Error (code=%i) running wget to acquire remote resource: %s", ret,
 				zipOrFileURI.c_str());

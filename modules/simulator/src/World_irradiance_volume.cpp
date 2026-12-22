@@ -91,12 +91,12 @@ std::string World::irradianceVolumeFile() const
 CIrradianceVolume::ConstPtr World::irradianceVolume() const
 {
 	auto lck = mrpt::lockHelper(irradianceVolumeMtx_);
-	if (irradianceVolume_ || lightOptions_.irradiance_volume.empty())
+	const std::string& fileName = irradianceVolumeLocalFile_;
+	if (irradianceVolume_ || fileName.empty())
 	{
 		return irradianceVolume_;
 	}
 
-	const std::string fileName = xmlPathToActualPath(lightOptions_.irradiance_volume);
 	ASSERTMSG_(
 		mrpt::system::fileExists(fileName), "<irradiance_volume> file not found: '" + fileName +
 												"'. Create it with: mvsim-bake-light <world.xml>");

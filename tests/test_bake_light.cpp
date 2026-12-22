@@ -419,6 +419,23 @@ void test_render_offset()
 	mrpt::system::deleteFile(xmlUri);
 }
 
+/** Without network, the world has no precomputed light, but it works */
+void test_missing_remote_file()
+{
+	const std::string url = "http://127.0.0.1:1/missing_test_volume.light";
+	const std::string xml = writeWorld(mrpt::system::getTempFileName() + ".world.xml", url, 3);
+	mvsim::World w;
+	w.headless(true);
+	w.load_from_XML_file(xml);
+	EXPECT_TRUE(w.irradianceVolumeFile() == url);
+	EXPECT_TRUE(w.irradianceVolume() == nullptr);
+
+	const std::string cmd =
+		std::string("\"") + MVSIM_BAKE_LIGHT_EXE_PATH + "\" \"" + xml + "\" > /dev/null 2>&1";
+	EXPECT_TRUE(std::system(cmd.c_str()) != 0);	 // --output is required
+	mrpt::system::deleteFile(xml);
+}
+
 void test_tool()
 {
 	const std::string base = mrpt::system::getTempFileName();
@@ -485,6 +502,7 @@ int main()
 		test_solids();
 		test_threads();
 		test_render_offset();
+		test_missing_remote_file();
 		test_tool();
 	}
 	catch (const std::exception& e)

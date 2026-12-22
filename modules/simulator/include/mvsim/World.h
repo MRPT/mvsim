@@ -796,8 +796,8 @@ class World : public mrpt::system::COutputLogger
 
 #if defined(MRPT_VIZ_HAS_IRRADIANCE_VOLUME)
 	/** The precomputed indirect light for camera sensors (`<irradiance_volume>`),
-	 * in rendering coordinates, or nullptr if there is none. The file is loaded,
-	 * and downloaded if it is a URL, the first time. */
+	 * in rendering coordinates, or nullptr if there is none, or it is a URL that could
+	 * not be downloaded. The file is loaded the first time. */
 	mrpt::viz::CIrradianceVolume::ConstPtr irradianceVolume() const;
 
 	/** The absolute path of the `<irradiance_volume>` file, which may not exist, or
@@ -1147,6 +1147,8 @@ class World : public mrpt::system::COutputLogger
 	LightOptions lightOptions_;
 
 #if defined(MRPT_VIZ_HAS_IRRADIANCE_VOLUME)
+	/** Local copy of `<irradiance_volume>`, or empty if it could not be downloaded */
+	std::string irradianceVolumeLocalFile_;
 	mutable std::mutex irradianceVolumeMtx_;
 	mutable mrpt::viz::CIrradianceVolume::ConstPtr irradianceVolume_;
 #endif

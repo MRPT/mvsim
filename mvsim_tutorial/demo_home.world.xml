@@ -200,7 +200,8 @@
 		<texture_size_x>1.0</texture_size_x>
 		<texture_size_y>1.0</texture_size_y>
 	</element>
-	<!-- Its upper side: a slab with thickness casts better shadows along the top of the walls -->
+	<!-- Its upper side, at the top of the exterior walls: a slab with thickness casts better
+	     shadows along the ceiling -->
 	<element class="horizontal_plane">
 		<x_min>0</x_min> <y_min>0</y_min>
 		<x_max>12</x_max> <y_max>11</y_max>
@@ -217,7 +218,7 @@
 	<!-- South facade, with the front door into the hallway -->
 	<element class="vertical_plane">
 		<x0>0</x0> <y0>0</y0> <x1>12</x1> <y1>0</y1>
-		<height>${WALL_H}</height> <thickness>${EXT_WALL_T}</thickness>
+		<height>$f{${WALL_H}+0.2}</height> <thickness>${EXT_WALL_T}</thickness>
 		<texture>${PH}/painted_plaster_wall_diff_1k.jpg</texture>
 		<normal_map>${PH}/painted_plaster_wall_nor_gl_1k.png</normal_map>
 		<texture_size_x>2.0</texture_size_x> <texture_size_y>2.0</texture_size_y>
@@ -229,7 +230,7 @@
 	<!-- East facade -->
 	<element class="vertical_plane">
 		<x0>12</x0> <y0>0</y0> <x1>12</x1> <y1>11</y1>
-		<height>${WALL_H}</height> <thickness>${EXT_WALL_T}</thickness>
+		<height>$f{${WALL_H}+0.2}</height> <thickness>${EXT_WALL_T}</thickness>
 		<texture>${PH}/painted_plaster_wall_diff_1k.jpg</texture>
 		<normal_map>${PH}/painted_plaster_wall_nor_gl_1k.png</normal_map>
 		<texture_size_x>2.0</texture_size_x> <texture_size_y>2.0</texture_size_y>
@@ -240,7 +241,7 @@
 	<!-- North facade -->
 	<element class="vertical_plane">
 		<x0>12</x0> <y0>11</y0> <x1>0</x1> <y1>11</y1>
-		<height>${WALL_H}</height> <thickness>${EXT_WALL_T}</thickness>
+		<height>$f{${WALL_H}+0.2}</height> <thickness>${EXT_WALL_T}</thickness>
 		<texture>${PH}/painted_plaster_wall_diff_1k.jpg</texture>
 		<normal_map>${PH}/painted_plaster_wall_nor_gl_1k.png</normal_map>
 		<texture_size_x>2.0</texture_size_x> <texture_size_y>2.0</texture_size_y>
@@ -250,7 +251,7 @@
 	<!-- West facade -->
 	<element class="vertical_plane">
 		<x0>0</x0> <y0>11</y0> <x1>0</x1> <y1>0</y1>
-		<height>${WALL_H}</height> <thickness>${EXT_WALL_T}</thickness>
+		<height>$f{${WALL_H}+0.2}</height> <thickness>${EXT_WALL_T}</thickness>
 		<texture>${PH}/painted_plaster_wall_diff_1k.jpg</texture>
 		<normal_map>${PH}/painted_plaster_wall_nor_gl_1k.png</normal_map>
 		<texture_size_x>2.0</texture_size_x> <texture_size_y>2.0</texture_size_y>

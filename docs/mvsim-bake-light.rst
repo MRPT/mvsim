@@ -41,8 +41,9 @@ Usage
    with the high dynamic range of cameras (``hdr``, see :doc:`sensors`), since the sun is much brighter
    than the light in a room.
 
-The file can also be a URL, which is downloaded only once, and kept with the 3D models and textures: publish new
-versions under a new name. The worlds ``demo_home`` and ``demo_warehouse`` are examples of it. In that case, use
+The file can also be a URL, which is downloaded only once, while loading the world, and kept with the 3D models
+and textures: publish new versions under a new name. If it cannot be downloaded, the simulator uses
+``<light_ambient>`` instead, and :doc:`mvsim-dataset-gen` stops with an error. The worlds ``demo_home`` and ``demo_warehouse`` are examples of it. In that case, use
 ``--output`` to compute a new file.
 
 Run it again after changing the static objects or the lights of the world. MVSim shows a warning if the

@@ -198,7 +198,8 @@
 		<normal_map>${PH}/plastered_wall_04_nor_gl_1k.png</normal_map>
 		<texture_size_x>3.2</texture_size_x> <texture_size_y>3.2</texture_size_y>
 	</element>
-	<!-- Its upper side: a slab with thickness casts better shadows along the top of the walls -->
+	<!-- Its upper side, at the top of the walls: a slab with thickness casts better
+	     shadows along the ceiling -->
 	<element class="horizontal_plane">
 		<x_min>-15</x_min> <y_min>-13</y_min> <x_max>20</x_max> <y_max>13</y_max> <z>$f{${CEILING_HEIGHT}+0.2}</z>
 		<cull_face>FRONT</cull_face>
@@ -343,7 +344,7 @@
 	<!-- South facade, with high windows -->
 	<element class="vertical_plane">
 		<x0>-15</x0> <y0>-13</y0> <x1>20</x1> <y1>-13</y1>
-		<height>${CEILING_HEIGHT}</height> <thickness>${WALL_T}</thickness>
+		<height>$f{${CEILING_HEIGHT}+0.2}</height> <thickness>${WALL_T}</thickness>
 		<texture>${PH}/corrugated_iron_02_diff_1k.jpg</texture>
 		<normal_map>${PH}/corrugated_iron_02_nor_gl_1k.png</normal_map>
 		<texture_size_x>2.7</texture_size_x> <texture_size_y>2.7</texture_size_y>
@@ -354,7 +355,7 @@
 	<!-- East facade: two dock doors and an office window -->
 	<element class="vertical_plane">
 		<x0>20</x0> <y0>-13</y0> <x1>20</x1> <y1>13</y1>
-		<height>${CEILING_HEIGHT}</height> <thickness>${WALL_T}</thickness>
+		<height>$f{${CEILING_HEIGHT}+0.2}</height> <thickness>${WALL_T}</thickness>
 		<texture>${PH}/corrugated_iron_02_diff_1k.jpg</texture>
 		<normal_map>${PH}/corrugated_iron_02_nor_gl_1k.png</normal_map>
 		<texture_size_x>2.7</texture_size_x> <texture_size_y>2.7</texture_size_y>
@@ -365,7 +366,7 @@
 	<!-- North facade: office window and high windows -->
 	<element class="vertical_plane">
 		<x0>20</x0> <y0>13</y0> <x1>-15</x1> <y1>13</y1>
-		<height>${CEILING_HEIGHT}</height> <thickness>${WALL_T}</thickness>
+		<height>$f{${CEILING_HEIGHT}+0.2}</height> <thickness>${WALL_T}</thickness>
 		<texture>${PH}/corrugated_iron_02_diff_1k.jpg</texture>
 		<normal_map>${PH}/corrugated_iron_02_nor_gl_1k.png</normal_map>
 		<texture_size_x>2.7</texture_size_x> <texture_size_y>2.7</texture_size_y>
@@ -377,7 +378,7 @@
 	<!-- West facade, with a door to the walkway -->
 	<element class="vertical_plane">
 		<x0>-15</x0> <y0>13</y0> <x1>-15</x1> <y1>-13</y1>
-		<height>${CEILING_HEIGHT}</height> <thickness>${WALL_T}</thickness>
+		<height>$f{${CEILING_HEIGHT}+0.2}</height> <thickness>${WALL_T}</thickness>
 		<texture>${PH}/corrugated_iron_02_diff_1k.jpg</texture>
 		<normal_map>${PH}/corrugated_iron_02_nor_gl_1k.png</normal_map>
 		<texture_size_x>2.7</texture_size_x> <texture_size_y>2.7</texture_size_y>
@@ -434,7 +435,7 @@
 	<!-- Partition to the hall: wide bay door, office door and office windows -->
 	<element class="vertical_plane">
 		<x0>12</x0> <y0>3</y0> <x1>12</x1> <y1>13</y1>
-		<height>${ROOM_H}</height> <thickness>${PARTITION_T}</thickness>
+		<height>$f{${ROOM_H}+0.2}</height> <thickness>${PARTITION_T}</thickness>
 		<texture>${PH}/plastered_wall_04_diff_1k.jpg</texture>
 		<normal_map>${PH}/plastered_wall_04_nor_gl_1k.png</normal_map>
 		<texture_size_x>3.2</texture_size_x> <texture_size_y>3.2</texture_size_y>
@@ -446,7 +447,7 @@
 	<!-- Office / bay -->
 	<element class="vertical_plane">
 		<x0>12</x0> <y0>8</y0> <x1>20</x1> <y1>8</y1>
-		<height>${ROOM_H}</height> <thickness>${PARTITION_T}</thickness>
+		<height>$f{${ROOM_H}+0.2}</height> <thickness>${PARTITION_T}</thickness>
 		<texture>${PH}/plastered_wall_04_diff_1k.jpg</texture>
 		<normal_map>${PH}/plastered_wall_04_nor_gl_1k.png</normal_map>
 		<texture_size_x>3.2</texture_size_x> <texture_size_y>3.2</texture_size_y>
@@ -455,7 +456,7 @@
 	<!-- Bay / dock -->
 	<element class="vertical_plane">
 		<x0>12</x0> <y0>3</y0> <x1>20</x1> <y1>3</y1>
-		<height>${ROOM_H}</height> <thickness>${PARTITION_T}</thickness>
+		<height>$f{${ROOM_H}+0.2}</height> <thickness>${PARTITION_T}</thickness>
 		<texture>${PH}/plastered_wall_04_diff_1k.jpg</texture>
 		<normal_map>${PH}/plastered_wall_04_nor_gl_1k.png</normal_map>
 		<texture_size_x>3.2</texture_size_x> <texture_size_y>3.2</texture_size_y>
