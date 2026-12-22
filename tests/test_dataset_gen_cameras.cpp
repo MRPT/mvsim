@@ -1697,6 +1697,12 @@ void test_antialiasing()
 		EXPECT_TRUE(rgbd->rangeImage == smoothRgbd->rangeImage);
 		EXPECT_GT(differingPixels(rgbd->intensityImage, smoothRgbd->intensityImage), 0);
 	}
+	const auto autoRgbd = rgbdFrame("<rgb_antialiasing_samples>0</rgb_antialiasing_samples>", traj);
+	EXPECT_TRUE(autoRgbd != nullptr);
+	if (autoRgbd && smoothRgbd)
+	{
+		EXPECT_TRUE(differingPixels(autoRgbd->intensityImage, smoothRgbd->intensityImage) == 0);
+	}
 
 	removeOutputs(outA);
 	removeOutputs(outB);
