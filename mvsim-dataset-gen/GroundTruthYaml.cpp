@@ -485,13 +485,15 @@ void writeCameraImage(
 			if (h.autoExposure)
 			{
 				o << "exposure: auto, key: " << num(h.autoKey) << ", min_ev: " << num(h.autoMinEV)
-				  << ", max_ev: " << num(h.autoMaxEV) << ", adaptation: " << num(h.autoAdaptation);
+				  << ", max_ev: " << num(h.autoMaxEV);
 			}
 			else
 			{
 				o << "exposure: manual, ev: " << num(h.exposureEV);
 			}
-			o << ", white_balance: " << num(h.whiteBalance) << ", glow: " << num(h.glow)
+			// The adaptation is also that of the white balance:
+			o << ", adaptation: " << num(h.autoAdaptation)
+			  << ", white_balance: " << num(h.whiteBalance) << ", glow: " << num(h.glow)
 			  << ", tone_curve: " << h.toneCurve << "}\n";
 		}
 		if (im.grayscale)
