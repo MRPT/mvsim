@@ -1620,6 +1620,28 @@ int maxLevelDifference(const std::string& outA, const std::string& outB)
 	return d;
 }
 
+/** The first image of the RGB-D camera of writeWorld() with these tags. */
+mrpt::obs::CObservation3DRangeScan::Ptr rgbdFrame(
+	const std::string& rgbdTags, const std::string& traj, const std::string& lights = "")
+{
+	const std::string out = tempPath("rgbd.rawlog");
+	EXPECT_TRUE(runWithTags("", rgbdTags, traj, out, "--duration 0.2 --seed 3", lights));
+	mrpt::img::CImage::setImagesPathBase(imagesDirOf(out));
+	mrpt::obs::CObservation3DRangeScan::Ptr frame;
+	for (const auto& o : loadObservations(out))
+	{
+		if (auto d = std::dynamic_pointer_cast<mrpt::obs::CObservation3DRangeScan>(o); d)
+		{
+			d->load();
+			d->intensityImage.forceLoad();
+			frame = d;
+			break;
+		}
+	}
+	removeOutputs(out);
+	return frame;
+}
+
 void test_antialiasing()
 {
 	if (!mvsim::CameraDistortionOptions::antialiasingSupported())
@@ -1644,6 +1666,23 @@ void test_antialiasing()
 	// The same images if formed on the CPU:
 	EXPECT_TRUE(runWithTags(smooth + exposure, "", traj, outA, args));
 	EXPECT_TRUE(maxLevelDifference(outA, outB) <= 1);
+
+	// Fisheye images:
+	const std::string fisheye = "<distortion_model>kannala_brandt</distortion_model>";
+	EXPECT_TRUE(runWithTags(fisheye, "", traj, outA, args));
+	EXPECT_TRUE(runWithTags(fisheye + smooth, "", traj, outB, args));
+	EXPECT_GT(maxLevelDifference(outA, outB), 20);
+
+	// RGB-D cameras: only the edges of the RGB image change.
+	const auto rgbd = rgbdFrame("", traj);
+	const auto smoothRgbd =
+		rgbdFrame("<rgb_antialiasing_samples>4</rgb_antialiasing_samples>", traj);
+	EXPECT_TRUE(rgbd && smoothRgbd);
+	if (rgbd && smoothRgbd)
+	{
+		EXPECT_TRUE(rgbd->rangeImage == smoothRgbd->rangeImage);
+		EXPECT_GT(differingPixels(rgbd->intensityImage, smoothRgbd->intensityImage), 0);
+	}
 
 	removeOutputs(outA);
 	removeOutputs(outB);
@@ -1704,23 +1743,8 @@ void test_hdr()
 	std::remove(turning.c_str());
 
 	// RGB-D cameras: only the RGB image changes.
-	const auto rgbdFrame = [&](const std::string& tags)
-	{
-		EXPECT_TRUE(runWithTags("", tags, traj, outB, args, sun));
-		mrpt::img::CImage::setImagesPathBase(imagesDirOf(outB));
-		for (const auto& o : loadObservations(outB))
-		{
-			if (auto d = std::dynamic_pointer_cast<mrpt::obs::CObservation3DRangeScan>(o); d)
-			{
-				d->load();
-				d->intensityImage.forceLoad();
-				return d;
-			}
-		}
-		return mrpt::obs::CObservation3DRangeScan::Ptr();
-	};
-	const auto rgbdDefault = rgbdFrame("");
-	const auto rgbdHdr = rgbdFrame("<rgb_hdr>true</rgb_hdr>");
+	const auto rgbdDefault = rgbdFrame("", traj, sun);
+	const auto rgbdHdr = rgbdFrame("<rgb_hdr>true</rgb_hdr>", traj, sun);
 	EXPECT_TRUE(rgbdDefault && rgbdHdr);
 	if (rgbdDefault && rgbdHdr)
 	{

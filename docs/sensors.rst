@@ -405,8 +405,12 @@ Antialiasing
 
 With ``antialiasing_samples`` above 1 (e.g. 4; default: 1, disabled), the edges of objects are
 smooth in camera images, as each pixel averages the light of several points. For RGB-D cameras the
-tag is ``rgb_antialiasing_samples``, and the depth image does not change. It requires
-MRPT >= 3.9.0 (ignored with a warning in older versions).
+tag is ``rgb_antialiasing_samples``, and the depth image does not change. The number of samples is
+limited to what the graphics driver supports. It requires MRPT >= 3.9.0: with older versions, the
+simulator ignores it with a warning, and :doc:`mvsim-dataset-gen` stops with an error.
+
+With ``hdr``, edges next to very bright areas are smoother in images formed on the GPU than in those
+formed on the CPU (see below), which average the light of all samples before the exposure.
 
 Exposure, vignetting, camera response and gray images (offline datasets)
 ########################################################################

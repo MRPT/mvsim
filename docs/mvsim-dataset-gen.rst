@@ -227,8 +227,9 @@ and the depth errors.
   ``response_gamma`` (0: sRGB) encodes it, and the pixel noise is added
   last, from a hash of the seed, frame, pixel and channel. With all of them
   off, images are the same as without these options.
-- **High dynamic range** (``hdr`` options, see :doc:`sensors`): also with
-  ``--noiseless``. Each image has one exposure, even if it is made of several
+- **High dynamic range and antialiasing** (``hdr`` options and
+  ``antialiasing_samples``, see :doc:`sensors`): also with ``--noiseless``.
+  With HDR, each image has one exposure, even if it is made of several
   renders: that of its first band with a rolling shutter alone, else the
   exposure of the mean light. Fisheye lenses have no glow.
 - **Gray images** (``camera`` sensors with ``grayscale``, a monochrome
@@ -576,7 +577,7 @@ format, ``mvsim/dataset_gt/1``:
   if images are formed on the CPU ``exposure_time_s``,
   ``exposure_max_samples`` (with an exposure), ``vignetting`` (``[v1, v2,
   v3]``) and ``response`` (``{model: srgb}`` or ``{model: gamma, gamma:
-  g}``), ``antialiasing_samples`` (if above 1), ``hdr`` (its options, if
+  g}``), ``antialiasing_samples`` (the requested ones, if above 1), ``hdr`` (its options, if
   enabled), ``encoding: mono8`` (gray
   images only), and ``files`` (the path
   pattern of the images, relative to the dataset).

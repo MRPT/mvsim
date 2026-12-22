@@ -1483,14 +1483,13 @@ DepthCameraSim::DepthCameraSim(
 			"images)");
 
 	// One render gives both images if both cameras see the same view, as in
-	// the interactive simulator (also without antialiasing only):
+	// the interactive simulator:
 	const auto& rc = rgb_.camera;
 	const auto& dc = depth_.camera;
 	const double relPoseError =
 		(pattern_.relativePoseIntensityWRTDepth - depthOpticalRot()).asVectorVal().norm();
-	singlePass_ = sensor.senseRgb() && sensor.senseDepth() && rgb_.antialiasingSamples == 1 &&
-				  rc.ncols == dc.ncols && rc.nrows == dc.nrows &&
-				  rc.intrinsicParams == dc.intrinsicParams &&
+	singlePass_ = sensor.senseRgb() && sensor.senseDepth() && rc.ncols == dc.ncols &&
+				  rc.nrows == dc.nrows && rc.intrinsicParams == dc.intrinsicParams &&
 				  rc.distortion == mrpt::img::DistortionModel::none && relPoseError < 1e-6 &&
 				  rgb_.rollingShutterLineTime <= 0 && rgb_.clipMin == depth_.clipMin &&
 				  rgb_.clipMax >= depth_.clipMax;
