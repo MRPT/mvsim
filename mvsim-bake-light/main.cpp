@@ -75,6 +75,9 @@ int run(int argc, char** argv)
 		ASSERTMSG_(
 			!outputFile.empty(),
 			"Use --output, or add an <irradiance_volume> tag to the <lights> of the world");
+		ASSERTMSG_(
+			!mvsim::RemoteResourcesManager::is_remote(outputFile),
+			"The <irradiance_volume> of the world is a URL: use --output to create a new file");
 	}
 	// Before the computation, which may be long:
 	const auto outputDir = std::filesystem::absolute(outputFile).parent_path();

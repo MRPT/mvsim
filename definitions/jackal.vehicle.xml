@@ -135,6 +135,7 @@
         sensor_name="cam1"
         distortion_model="$env{MVSIM_CAMERA_DISTORTION|none}" k1="-0.25" k2="0.07"
         image_noise_std="$env{MVSIM_CAMERA_NOISE_STD|0}"
+        hdr="${hdr|false}" hdr_white_balance="${hdr_white_balance|0}"
         />
     </if>
 

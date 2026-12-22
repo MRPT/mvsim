@@ -52,6 +52,11 @@
 		<!-- Sun: the roof blocks it, so it only enters through windows and the open dock door -->
 		<light_azimuth_deg>-75.0</light_azimuth_deg>
 		<light_elevation_deg>35.0</light_elevation_deg>
+		<light_color>#fff4e6</light_color>
+		<!-- Precomputed indirect light, for camera sensors only. After changing the lights
+		     or the static objects of this world, compute it again with mvsim-bake-light. -->
+		<irradiance_volume>https://mrpt.github.io/mvsim-models/lights/demo_warehouse_v1.light</irradiance_volume>
+		<sensor_shadow_max_distance>30</sensor_shadow_max_distance>
 		<light_ambient>0.30</light_ambient>
 		<ambient_ground_color>#9a958c</ambient_ground_color>
 
@@ -193,12 +198,26 @@
 		<normal_map>${PH}/plastered_wall_04_nor_gl_1k.png</normal_map>
 		<texture_size_x>3.2</texture_size_x> <texture_size_y>3.2</texture_size_y>
 	</element>
+	<!-- Its upper side, at the top of the walls: a slab with thickness casts better
+	     shadows along the ceiling -->
+	<element class="horizontal_plane">
+		<x_min>-15</x_min> <y_min>-13</y_min> <x_max>20</x_max> <y_max>13</y_max> <z>$f{${CEILING_HEIGHT}+0.2}</z>
+		<cull_face>FRONT</cull_face>
+		<texture>${PH}/plastered_wall_04_diff_1k.jpg</texture>
+		<texture_size_x>3.2</texture_size_x> <texture_size_y>3.2</texture_size_y>
+	</element>
 	<!-- Ceiling of the office and the bay -->
 	<element class="horizontal_plane">
 		<x_min>12</x_min> <y_min>3</y_min> <x_max>20</x_max> <y_max>13</y_max> <z>${ROOM_H}</z>
 		<cull_face>FRONT</cull_face>
 		<texture>${PH}/plastered_wall_04_diff_1k.jpg</texture>
 		<normal_map>${PH}/plastered_wall_04_nor_gl_1k.png</normal_map>
+		<texture_size_x>3.2</texture_size_x> <texture_size_y>3.2</texture_size_y>
+	</element>
+	<element class="horizontal_plane">
+		<x_min>12</x_min> <y_min>3</y_min> <x_max>20</x_max> <y_max>13</y_max> <z>$f{${ROOM_H}+0.2}</z>
+		<cull_face>FRONT</cull_face>
+		<texture>${PH}/plastered_wall_04_diff_1k.jpg</texture>
 		<texture_size_x>3.2</texture_size_x> <texture_size_y>3.2</texture_size_y>
 	</element>
 
@@ -325,7 +344,7 @@
 	<!-- South facade, with high windows -->
 	<element class="vertical_plane">
 		<x0>-15</x0> <y0>-13</y0> <x1>20</x1> <y1>-13</y1>
-		<height>${CEILING_HEIGHT}</height> <thickness>${WALL_T}</thickness>
+		<height>$f{${CEILING_HEIGHT}+0.2}</height> <thickness>${WALL_T}</thickness>
 		<texture>${PH}/corrugated_iron_02_diff_1k.jpg</texture>
 		<normal_map>${PH}/corrugated_iron_02_nor_gl_1k.png</normal_map>
 		<texture_size_x>2.7</texture_size_x> <texture_size_y>2.7</texture_size_y>
@@ -336,7 +355,7 @@
 	<!-- East facade: two dock doors and an office window -->
 	<element class="vertical_plane">
 		<x0>20</x0> <y0>-13</y0> <x1>20</x1> <y1>13</y1>
-		<height>${CEILING_HEIGHT}</height> <thickness>${WALL_T}</thickness>
+		<height>$f{${CEILING_HEIGHT}+0.2}</height> <thickness>${WALL_T}</thickness>
 		<texture>${PH}/corrugated_iron_02_diff_1k.jpg</texture>
 		<normal_map>${PH}/corrugated_iron_02_nor_gl_1k.png</normal_map>
 		<texture_size_x>2.7</texture_size_x> <texture_size_y>2.7</texture_size_y>
@@ -347,7 +366,7 @@
 	<!-- North facade: office window and high windows -->
 	<element class="vertical_plane">
 		<x0>20</x0> <y0>13</y0> <x1>-15</x1> <y1>13</y1>
-		<height>${CEILING_HEIGHT}</height> <thickness>${WALL_T}</thickness>
+		<height>$f{${CEILING_HEIGHT}+0.2}</height> <thickness>${WALL_T}</thickness>
 		<texture>${PH}/corrugated_iron_02_diff_1k.jpg</texture>
 		<normal_map>${PH}/corrugated_iron_02_nor_gl_1k.png</normal_map>
 		<texture_size_x>2.7</texture_size_x> <texture_size_y>2.7</texture_size_y>
@@ -359,7 +378,7 @@
 	<!-- West facade, with a door to the walkway -->
 	<element class="vertical_plane">
 		<x0>-15</x0> <y0>13</y0> <x1>-15</x1> <y1>-13</y1>
-		<height>${CEILING_HEIGHT}</height> <thickness>${WALL_T}</thickness>
+		<height>$f{${CEILING_HEIGHT}+0.2}</height> <thickness>${WALL_T}</thickness>
 		<texture>${PH}/corrugated_iron_02_diff_1k.jpg</texture>
 		<normal_map>${PH}/corrugated_iron_02_nor_gl_1k.png</normal_map>
 		<texture_size_x>2.7</texture_size_x> <texture_size_y>2.7</texture_size_y>
@@ -416,7 +435,7 @@
 	<!-- Partition to the hall: wide bay door, office door and office windows -->
 	<element class="vertical_plane">
 		<x0>12</x0> <y0>3</y0> <x1>12</x1> <y1>13</y1>
-		<height>${ROOM_H}</height> <thickness>${PARTITION_T}</thickness>
+		<height>$f{${ROOM_H}+0.2}</height> <thickness>${PARTITION_T}</thickness>
 		<texture>${PH}/plastered_wall_04_diff_1k.jpg</texture>
 		<normal_map>${PH}/plastered_wall_04_nor_gl_1k.png</normal_map>
 		<texture_size_x>3.2</texture_size_x> <texture_size_y>3.2</texture_size_y>
@@ -428,7 +447,7 @@
 	<!-- Office / bay -->
 	<element class="vertical_plane">
 		<x0>12</x0> <y0>8</y0> <x1>20</x1> <y1>8</y1>
-		<height>${ROOM_H}</height> <thickness>${PARTITION_T}</thickness>
+		<height>$f{${ROOM_H}+0.2}</height> <thickness>${PARTITION_T}</thickness>
 		<texture>${PH}/plastered_wall_04_diff_1k.jpg</texture>
 		<normal_map>${PH}/plastered_wall_04_nor_gl_1k.png</normal_map>
 		<texture_size_x>3.2</texture_size_x> <texture_size_y>3.2</texture_size_y>
@@ -437,7 +456,7 @@
 	<!-- Bay / dock -->
 	<element class="vertical_plane">
 		<x0>12</x0> <y0>3</y0> <x1>20</x1> <y1>3</y1>
-		<height>${ROOM_H}</height> <thickness>${PARTITION_T}</thickness>
+		<height>$f{${ROOM_H}+0.2}</height> <thickness>${PARTITION_T}</thickness>
 		<texture>${PH}/plastered_wall_04_diff_1k.jpg</texture>
 		<normal_map>${PH}/plastered_wall_04_nor_gl_1k.png</normal_map>
 		<texture_size_x>3.2</texture_size_x> <texture_size_y>3.2</texture_size_y>
@@ -450,6 +469,7 @@
 		default_sensors="true"
 		lidar2d_raytrace="true"
 		headlights="true"
+		hdr="true" hdr_white_balance="0.5"
 	/>
 	<!-- lidar2d_raytrace: Use accurate 3D raytrace mode for the 2D lidar sensor too -->
 

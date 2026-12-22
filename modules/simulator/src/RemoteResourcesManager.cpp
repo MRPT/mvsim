@@ -15,6 +15,8 @@
 #ifndef _WIN32
 #include <sys/wait.h>
 #include <unistd.h>
+#else
+#include <process.h>
 #endif
 
 #include "xml_utils.h"
@@ -137,6 +139,15 @@ std::string RemoteResourcesManager::handle_remote_uri(const std::string& uri)
 		// network errors leaving behind a truncated/partial file. This allows for
 		// an initial attempt plus two retries:
 		constexpr int maxDownloadAttempts = 3;
+		// Downloaded with another name, so interrupted downloads, or those of other
+		// objects or processes, are never used:
+#ifndef _WIN32
+		const auto processId = static_cast<long>(::getpid());
+#else
+		const auto processId = static_cast<long>(::_getpid());
+#endif
+		const std::string partFil = mrpt::format(
+			"%s.%li.%p.part", localFil.c_str(), processId, static_cast<const void*>(this));
 		int ret = -1;
 		for (int attempt = 0; attempt < maxDownloadAttempts; attempt++)
 		{
@@ -152,13 +163,13 @@ std::string RemoteResourcesManager::handle_remote_uri(const std::string& uri)
 				if (insecure_skip_tls_verify)
 				{
 					::execlp(
-						"wget", "wget", "-q", "--no-check-certificate", "-O", localFil.c_str(),
+						"wget", "wget", "-q", "--no-check-certificate", "-O", partFil.c_str(),
 						zipOrFileURI.c_str(), static_cast<char*>(nullptr));
 				}
 				else
 				{
 					::execlp(
-						"wget", "wget", "-q", "-O", localFil.c_str(), zipOrFileURI.c_str(),
+						"wget", "wget", "-q", "-O", partFil.c_str(), zipOrFileURI.c_str(),
 						static_cast<char*>(nullptr));
 				}
 				::_exit(127);
@@ -172,7 +183,7 @@ std::string RemoteResourcesManager::handle_remote_uri(const std::string& uri)
 #else
 			const auto cmd = mrpt::format(
 				"wget -q %s-O \"%s\" \"%s\"",
-				insecure_skip_tls_verify ? "--no-check-certificate " : "", localFil.c_str(),
+				insecure_skip_tls_verify ? "--no-check-certificate " : "", partFil.c_str(),
 				zipOrFileURI.c_str());
 			ret = ::system(cmd.c_str());
 #endif
@@ -186,9 +197,22 @@ std::string RemoteResourcesManager::handle_remote_uri(const std::string& uri)
 		}
 		if (ret != 0)
 		{
+			mrpt::system::deleteFile(partFil);
 			THROW_EXCEPTION_FMT(
 				"[mvsim] Error (code=%i) running wget to acquire remote resource: %s", ret,
 				zipOrFileURI.c_str());
+		}
+		std::string errMsg;
+		if (!mrpt::system::renameFile(partFil, localFil, &errMsg))
+		{
+			// On Windows, existing files are not replaced:
+			mrpt::system::deleteFile(localFil);
+			if (!mrpt::system::renameFile(partFil, localFil, &errMsg))
+			{
+				mrpt::system::deleteFile(partFil);
+				THROW_EXCEPTION_FMT(
+					"[mvsim] Error saving '%s': %s", localFil.c_str(), errMsg.c_str());
+			}
 		}
 	};
 

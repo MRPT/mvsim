@@ -34,6 +34,7 @@ int main()
 #include <cstdlib>
 #include <fstream>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 
@@ -391,6 +392,7 @@ void test_render_offset()
 	const std::string base = mrpt::system::getTempFileName();
 	const std::string file = base + ".light";
 	const std::string xml = writeWorld(base + ".world.xml", file, 3);
+	const std::string xmlUri = writeWorld(base + "_uri.world.xml", "file://" + file, 3);
 	CIrradianceVolume volume;
 	volume.setGrid({2, 3, 4}, {1.23f, 4.56f, 0.06f}, 0.15f);
 	const mrpt::math::TVector3D offset(-1234567.3, -4412345.7, 0);
@@ -404,7 +406,7 @@ void test_render_offset()
 		mvsim::World b;
 		b.headless(true);
 		b.worldRenderOffsetPropose(offset + mrpt::math::TVector3D(moved, 0, 0));
-		b.load_from_XML_file(xml);
+		b.load_from_XML_file(xmlUri);
 		const auto loaded = b.irradianceVolume();
 		EXPECT_TRUE(loaded != nullptr);
 		if (loaded)
@@ -414,6 +416,57 @@ void test_render_offset()
 		}
 	}
 	mrpt::system::deleteFile(file);
+	mrpt::system::deleteFile(xml);
+	mrpt::system::deleteFile(xmlUri);
+}
+
+/** Relative paths are those of the file with the tag, also in included files */
+void test_included_file()
+{
+	const std::string dir = mrpt::system::getTempFileName() + "_dir";
+	EXPECT_TRUE(mrpt::system::createDirectory(dir));
+	EXPECT_TRUE(mrpt::system::createDirectory(dir + "/sub"));
+	const std::string included = dir + "/sub/room.world.xml";
+	(void)writeWorld(included, "room.light", 3);
+	const std::string xml = dir + "/main.world.xml";
+	{
+		std::ofstream f(xml);
+		f << R"(<mvsim_world version="1.0"><include file="sub/room.world.xml" /></mvsim_world>)";
+	}
+	CIrradianceVolume volume;
+	volume.setGrid({2, 3, 4}, {1.0f, 2.0f, 0.0f}, 0.5f);
+	mvsim::World w;
+	w.headless(true);
+	w.load_from_XML_file(xml);
+	const std::string file = w.irradianceVolumeFile();
+	EXPECT_TRUE(mrpt::system::pathJoin({dir, "sub", "room.light"}) == file);
+	w.saveIrradianceVolume(volume, file);
+	EXPECT_TRUE(w.irradianceVolume() != nullptr);
+	for (const auto& f : {file, xml, included})
+	{
+		mrpt::system::deleteFile(f);
+	}
+}
+
+/** Without network, the world has no precomputed light, but it works */
+void test_missing_remote_file()
+{
+	const std::string url = "http://127.0.0.1:1/missing_test_volume.light";
+	const std::string xml = writeWorld(mrpt::system::getTempFileName() + ".world.xml", url, 3);
+	mvsim::World w;
+	w.headless(true);
+	w.load_from_XML_file(xml);
+	EXPECT_TRUE(w.irradianceVolumeFile() == url);
+	EXPECT_TRUE(w.irradianceVolume() == nullptr);
+
+	const std::string log = xml + ".log";
+	const std::string cmd =
+		std::string("\"") + MVSIM_BAKE_LIGHT_EXE_PATH + "\" \"" + xml + "\" > \"" + log + "\" 2>&1";
+	EXPECT_TRUE(std::system(cmd.c_str()) != 0);
+	std::stringstream output;
+	output << std::ifstream(log).rdbuf();
+	EXPECT_TRUE(output.str().find("use --output to create a new file") != std::string::npos);
+	mrpt::system::deleteFile(log);
 	mrpt::system::deleteFile(xml);
 }
 
@@ -483,6 +536,8 @@ int main()
 		test_solids();
 		test_threads();
 		test_render_offset();
+		test_included_file();
+		test_missing_remote_file();
 		test_tool();
 	}
 	catch (const std::exception& e)
