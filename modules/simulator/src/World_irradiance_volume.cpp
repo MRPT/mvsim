@@ -81,7 +81,11 @@ void World::saveIrradianceVolume(const CIrradianceVolume& volume, const std::str
 std::string World::irradianceVolumeFile() const
 {
 	const auto& file = lightOptions_.irradiance_volume;
-	return file.empty() ? "" : local_to_abs_path(file);
+	if (file.empty() || RemoteResourcesManager::is_remote(file))
+	{
+		return file;
+	}
+	return xmlPathToActualPath(file);
 }
 
 CIrradianceVolume::ConstPtr World::irradianceVolume() const
@@ -92,7 +96,7 @@ CIrradianceVolume::ConstPtr World::irradianceVolume() const
 		return irradianceVolume_;
 	}
 
-	const std::string fileName = irradianceVolumeFile();
+	const std::string fileName = xmlPathToActualPath(lightOptions_.irradiance_volume);
 	ASSERTMSG_(
 		mrpt::system::fileExists(fileName), "<irradiance_volume> file not found: '" + fileName +
 												"'. Create it with: mvsim-bake-light <world.xml>");

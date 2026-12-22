@@ -391,6 +391,7 @@ void test_render_offset()
 	const std::string base = mrpt::system::getTempFileName();
 	const std::string file = base + ".light";
 	const std::string xml = writeWorld(base + ".world.xml", file, 3);
+	const std::string xmlUri = writeWorld(base + "_uri.world.xml", "file://" + file, 3);
 	CIrradianceVolume volume;
 	volume.setGrid({2, 3, 4}, {1.23f, 4.56f, 0.06f}, 0.15f);
 	const mrpt::math::TVector3D offset(-1234567.3, -4412345.7, 0);
@@ -404,7 +405,7 @@ void test_render_offset()
 		mvsim::World b;
 		b.headless(true);
 		b.worldRenderOffsetPropose(offset + mrpt::math::TVector3D(moved, 0, 0));
-		b.load_from_XML_file(xml);
+		b.load_from_XML_file(xmlUri);
 		const auto loaded = b.irradianceVolume();
 		EXPECT_TRUE(loaded != nullptr);
 		if (loaded)
@@ -415,6 +416,7 @@ void test_render_offset()
 	}
 	mrpt::system::deleteFile(file);
 	mrpt::system::deleteFile(xml);
+	mrpt::system::deleteFile(xmlUri);
 }
 
 void test_tool()

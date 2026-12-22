@@ -45,6 +45,11 @@
 		<!-- Sun: the ceiling blocks it, so it only enters through windows -->
 		<light_azimuth_deg>-60.0</light_azimuth_deg>
 		<light_elevation_deg>40.0</light_elevation_deg>
+		<light_color>#fff4e6</light_color>
+		<!-- Precomputed indirect light, for camera sensors only. After changing the lights
+		     or the static objects of this world, compute it again with mvsim-bake-light. -->
+		<irradiance_volume>https://mrpt.github.io/mvsim-models/lights/demo_home_v1.light</irradiance_volume>
+		<sensor_shadow_max_distance>15</sensor_shadow_max_distance>
 		<light_ambient>0.3</light_ambient>
 		<ambient_ground_color>#a8a090</ambient_ground_color>
 
@@ -192,6 +197,16 @@
 		<cull_face>FRONT</cull_face>
 		<texture>${PH}/white_plaster_02_diff_1k.jpg</texture>
 		<normal_map>${PH}/white_plaster_02_nor_gl_1k.png</normal_map>
+		<texture_size_x>1.0</texture_size_x>
+		<texture_size_y>1.0</texture_size_y>
+	</element>
+	<!-- Its upper side: a slab with thickness casts better shadows along the top of the walls -->
+	<element class="horizontal_plane">
+		<x_min>0</x_min> <y_min>0</y_min>
+		<x_max>12</x_max> <y_max>11</y_max>
+		<z>$f{${WALL_H}+0.2}</z>
+		<cull_face>FRONT</cull_face>
+		<texture>${PH}/white_plaster_02_diff_1k.jpg</texture>
 		<texture_size_x>1.0</texture_size_x>
 		<texture_size_y>1.0</texture_size_y>
 	</element>
@@ -619,6 +634,7 @@
 			sensor_name="camera1"
 			sensor_period_sec="0.10"
 			show_3d_pointcloud="false"
+			hdr="true" hdr_white_balance="0.5"
 			distortion_model="$env{MVSIM_CAMERA_DISTORTION|none}" k1="-0.25" k2="0.07"
 			image_noise_std="$env{MVSIM_CAMERA_NOISE_STD|0}"
 		/>
