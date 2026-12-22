@@ -996,6 +996,13 @@ int main(int argc, char** argv)
 				std::cerr << "[mvsim-dataset-gen] Warning: no robust OpenGL context: a GPU fault "
 							 "could corrupt camera images unnoticed.\n";
 			}
+#if defined(MRPT_VIZ_HAS_IRRADIANCE_VOLUME)
+			// Datasets must not depend on the network:
+			ASSERTMSG_(
+				world.irradianceVolumeFile().empty() || world.irradianceVolume(),
+				"The <irradiance_volume> of the world is not available: '" +
+					world.irradianceVolumeFile() + "'");
+#endif
 			cameraScene = std::make_unique<CameraScene>(world, movingBlocksForCameras);
 			imageWriter = std::make_shared<ImageWriter>(imageThreads);
 			const double camNoiseScale = noiseless ? 0.0 : noiseScale;

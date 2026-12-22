@@ -219,7 +219,7 @@ Shadows control
   at no cost. The default of 0 is automatic: 40 m for camera sensors, and proportional to the zoom for the GUI view.
   For cameras in a house, 15 m is enough.
 
-- ``<irradiance_volume>FILE</irradiance_volume>``. File with the precomputed indirect light of the world, for the
+- ``<irradiance_volume>FILE</irradiance_volume>``. File (or URL) with the precomputed indirect light of the world, for the
   images of camera sensors, created with :doc:`mvsim-bake-light`. Default: none, with ``light_ambient`` everywhere.
 
 

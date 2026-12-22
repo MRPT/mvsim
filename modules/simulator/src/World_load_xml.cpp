@@ -290,6 +290,23 @@ void World::parse_tag_lights(const XmlParserContext& ctx)
 		logStr(
 			mrpt::system::LVL_WARN, "Ignoring <irradiance_volume>: it needs a newer MRPT version");
 	}
+#else
+	// Downloaded now, if it is a URL, so the simulation never waits for it:
+	irradianceVolumeLocalFile_.clear();
+	try
+	{
+		if (!lightOptions_.irradiance_volume.empty())
+		{
+			irradianceVolumeLocalFile_ = xmlPathToActualPath(lightOptions_.irradiance_volume);
+		}
+	}
+	catch (const std::exception& e)
+	{
+		logStr(
+			mrpt::system::LVL_ERROR,
+			"Using <light_ambient>, since <irradiance_volume> could not be downloaded: " +
+				mrpt::exception_to_str(e));
+	}
 #endif
 }
 
