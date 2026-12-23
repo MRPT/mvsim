@@ -215,10 +215,11 @@ lighter pixels represent higher elevations and darker pixels represent lower ele
 
 **Subtags:**
 
-* **<elevation_image>** - Path to the elevation bitmap (grayscale image)
+* **<elevation_image>** - Path to the elevation bitmap (grayscale image, 8 or 16 bits per pixel; use
+  16-bit PNGs for real terrain models, since 256 levels give visible steps)
 * **<elevation_data_matrix>** - Alternative to image: inline elevation matrix data
-* **<elevation_image_min_z>** - Minimum height in world units (darkest pixels)
-* **<elevation_image_max_z>** - Maximum height in world units (lightest pixels)
+* **<elevation_image_min_z>** - Minimum height in world units (the darkest pixel of the image)
+* **<elevation_image_max_z>** - Maximum height in world units (the lightest pixel of the image)
 * **<texture_image>** - Path to texture image for the elevation mesh
 * **<normal_map_image>** - Optional normal map for the texture image (rotated together with it)
 * **<mesh_color>** - Mesh color in HEX RGB format (e.g., #FF0000)

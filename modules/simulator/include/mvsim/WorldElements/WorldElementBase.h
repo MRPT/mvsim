@@ -69,6 +69,10 @@ class WorldElementBase : public CVisualObject, public Simulable
 	 * running. */
 	virtual void onSimulableObjectsChanged() {}
 
+	/** True for solid ground surfaces (terrain), which have nothing below
+	 * them: a point under one is inside the ground. */
+	virtual bool isSolidGround() const { return false; }
+
    protected:
 	void notifySimulableSetPose(const mrpt::math::TPose3D& newPose) override;
 };

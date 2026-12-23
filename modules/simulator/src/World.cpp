@@ -17,6 +17,7 @@
 #include <mrpt/version.h>
 #include <mvsim/World.h>
 
+#include <cmath>
 #include <filesystem>
 #include <map>
 
@@ -506,7 +507,7 @@ void World::forEachElevationAt(const mrpt::math::TPoint2D& worldXY, const Functo
 		{
 			if (const auto optZ = obj->getElevationAt(worldXY); optZ)
 			{
-				f(*optZ);
+				f(*optZ, obj->isSolidGround());
 			}
 		}
 		if (auto it = elevationIndex_.find(lutCoord); it != elevationIndex_.end())
@@ -515,7 +516,7 @@ void World::forEachElevationAt(const mrpt::math::TPoint2D& worldXY, const Functo
 			{
 				if (const auto optZ = obj->getElevationAt(worldXY); optZ)
 				{
-					f(*optZ);
+					f(*optZ, obj->isSolidGround());
 				}
 			}
 		}
@@ -532,7 +533,7 @@ void World::forEachElevationAt(const mrpt::math::TPoint2D& worldXY, const Functo
 			}
 			if (const auto optZ = obj->getElevationAt(worldXY); optZ)
 			{
-				f(*optZ);
+				f(*optZ, false);
 			}
 		}
 	};
@@ -547,7 +548,7 @@ void World::forEachElevationAt(const mrpt::math::TPoint2D& worldXY, const Functo
 std::set<float> World::getElevationsAt(const mrpt::math::TPoint2D& worldXY) const
 {
 	std::set<float> ret;
-	forEachElevationAt(worldXY, [&ret](float z) { ret.insert(z); });
+	forEachElevationAt(worldXY, [&ret](float z, bool) { ret.insert(z); });
 
 	// if none:
 	if (ret.empty())
@@ -574,18 +575,35 @@ std::optional<std::any> World::getPropertyAt(
 
 float World::getHighestElevationUnder(const mrpt::math::TPoint3Df& pt) const
 {
-	// The highest elevation not above the query point, or 0 if none:
+	// The highest elevation not above the query point. If none, the point is
+	// inside the terrain (nothing is below it): its surface, else 0.
 	std::optional<float> highest;
+	std::optional<float> groundAbove;
 	forEachElevationAt(
 		{pt.x, pt.y},
-		[&](float z)
+		[&](float z, bool solidGround)
 		{
-			if (z <= pt.z && (!highest || z > *highest))
+			if (!std::isfinite(z))
 			{
-				highest = z;
+				return;
+			}
+			if (z <= pt.z)
+			{
+				if (!highest || z > *highest)
+				{
+					highest = z;
+				}
+			}
+			else if (solidGround && (!groundAbove || z < *groundAbove))
+			{
+				groundAbove = z;
 			}
 		});
-	return highest.value_or(.0f);
+	if (highest)
+	{
+		return *highest;
+	}
+	return groundAbove.value_or(.0f);
 }
 
 namespace

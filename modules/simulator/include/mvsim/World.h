@@ -838,8 +838,8 @@ class World : public mrpt::system::COutputLogger
 	 */
 	std::set<float> getElevationsAt(const mrpt::math::TPoint2D& worldXY) const;
 
-	/// with query points the center of a wheel, this returns the highest "ground" under it, or .0
-	/// if nothing found.
+	/// with query points the center of a wheel, this returns the highest "ground" under it. If
+	/// none, the lowest solid ground (elevation map) above it, or else .0.
 	float getHighestElevationUnder(const mrpt::math::TPoint3Df& queryPt) const;
 
 	/** Must be called when world elements are added or moved, so the spatial
@@ -1329,7 +1329,7 @@ class World : public mrpt::system::COutputLogger
 
 	void internal_update_elevation_index() const;
 
-	/** Calls f(z) for each elevation at the given point. */
+	/** Calls f(z, isSolidGround) for each elevation at the given point. */
 	template <typename Functor>
 	void forEachElevationAt(const mrpt::math::TPoint2D& worldXY, const Functor& f) const;
 
@@ -1684,7 +1684,7 @@ class World : public mrpt::system::COutputLogger
 		double maxWorkableStepHeight = 0.10;
 		double speed = .0;
 		mrpt::math::TPolygon2D contour;
-		const std::vector<float>* wheel_heights = nullptr;
+		/// Ground height under each contour point, above the wheels plane [m]
 		std::vector<float> contour_heights;
 		std::vector<TFixturePtr> collide_fixtures;
 	};

@@ -34,6 +34,15 @@ const char* WORLD_XML = R"(
     <init_pose>20 0 45</init_pose>
     <x_min>-1</x_min> <x_max>1</x_max> <y_min>-1</y_min> <y_max>1</y_max> <z>0.5</z>
   </element>
+  <element class="elevation_map">
+    <resolution>10.0</resolution>
+    <elevation_data_matrix>[5 5 5; 5 5 5; 5 5 5]</elevation_data_matrix>
+    <corner_min_x>100</corner_min_x>
+    <corner_min_y>100</corner_min_y>
+  </element>
+  <element class="horizontal_plane">
+    <x_min>100</x_min> <x_max>105</x_max> <y_min>100</y_min> <y_max>105</y_max> <z>-2</z>
+  </element>
   <element class="horizontal_plane">
     <x_min>2000</x_min> <x_max>4000</x_max> <y_min>2000</y_min> <y_max>4000</y_max> <z>-1</z>
   </element>
@@ -88,6 +97,12 @@ int main()
 
 	// Nothing there:
 	EXPECT_NEAR(elev(world, 50, 50), 0.0, 1e-4);
+
+	// Terrain: from above, from inside it (nothing below: its surface), and
+	// with a lower level under it, which is kept:
+	EXPECT_NEAR(elev(world, 110, 110, 10.0), 5.0, 1e-4);
+	EXPECT_NEAR(elev(world, 110, 110, 0.4), 5.0, 1e-4);
+	EXPECT_NEAR(elev(world, 102, 102, 0.4), -2.0, 1e-4);
 
 	// A very large plane (too large to be indexed by cell):
 	EXPECT_NEAR(elev(world, 3000, 3000), -1.0, 1e-4);

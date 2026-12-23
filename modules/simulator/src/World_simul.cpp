@@ -18,6 +18,7 @@
 #include <mrpt/version.h>
 #include <mvsim/World.h>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace mvsim;
@@ -576,8 +577,6 @@ void World::internal_simul_pre_step_terrain_elevation()
 	mrpt::tfest::TMatchingPairList corrs;
 	mrpt::poses::CPose3D optimalTf;
 
-	std::map<const VehicleBase*, std::vector<float>> wheel_heights_per_vehicle;
-
 	const World::VehicleList& lstVehs = getListOfVehicles();
 	for (auto& [name, veh] : lstVehs)
 	{
@@ -605,10 +604,6 @@ void World::internal_simul_pre_step_terrain_elevation()
 			bool all_equal = true;
 			std::optional<float> equal_zs;
 
-			// Store wheels height for the posterior stage of collision detection:
-			auto& wheelHeights = wheel_heights_per_vehicle[veh.get()];
-			wheelHeights.resize(nWheels);
-
 			for (size_t iW = 0; iW < nWheels; iW++)
 			{
 				const Wheel& wheel = veh->getWheelInfo(iW);
@@ -627,8 +622,6 @@ void World::internal_simul_pre_step_terrain_elevation()
 
 				// Get "the ground" under my wheel axis:
 				const float z = this->getHighestElevationUnder(gPtWheelsAxis);
-
-				wheelHeights[iW] = z;
 
 				if (!equal_zs)
 				{
@@ -722,6 +715,27 @@ void World::internal_simul_pre_step_terrain_elevation()
 				new_pose.pitch = optimalTf.pitch();
 				new_pose.roll = optimalTf.roll();
 			}
+			else if (corrs.size() == 2)
+			{
+				// Two wheels only (e.g. a differential robot): the height and roll
+				// of the rigid axle between them; no pitch information.
+				const auto& a = corrs[0];
+				const auto& b = corrs[1];
+				const double dy = b.local.y - a.local.y;
+				const double dz = b.global.z - a.global.z;
+				new_pose.pitch = 0;
+				if (std::abs(dy) > 1e-6)
+				{
+					// Height at the vehicle origin (local y=0) along the axle:
+					new_pose.z = a.global.z + (0.0 - a.local.y) * dz / dy;
+					new_pose.roll = std::asin(std::clamp(dz / dy, -1.0, 1.0));
+				}
+				else
+				{
+					new_pose.z = 0.5 * (a.global.z + b.global.z);
+					new_pose.roll = 0;
+				}
+			}
 
 			veh->setPose(new_pose);
 
@@ -773,12 +787,6 @@ void World::internal_simul_pre_step_terrain_elevation()
 		const auto& tw = veh->getRefVelocityGlobal();
 		ipv.speed = mrpt::math::TVector2D(tw.vx, tw.vy).norm();
 
-		if (auto it = wheel_heights_per_vehicle.find(veh.get());
-			it != wheel_heights_per_vehicle.end())
-		{
-			ipv.wheel_heights = &it->second;
-		}
-
 		objIdx++;
 	}
 
@@ -813,24 +821,21 @@ void World::internal_simul_pre_step_terrain_elevation()
 
 		TInfoPerCollidableobj& ipv = e.value();
 
-		ASSERT_(ipv.wheel_heights);
-		// Get mean wheels elevation:
-		float avrg_wheels_z = .0f;
-		for (const auto z : *ipv.wheel_heights)
-		{
-			avrg_wheels_z += z;
-		}
-		avrg_wheels_z /= 1.0f * ipv.wheel_heights->size();
-
 		ipv.contour_heights.assign(ipv.contour.size(), 0);
-		// 1) get obstacles around the vehicle:
+		// 1) get obstacles around the vehicle: the ground under each contour
+		// point, above the plane of the wheels there (a uniform slope is not an
+		// obstacle, only a step on it). The ground is searched below a point
+		// right above the contour point on that plane, so a tilted vehicle
+		// samples it where its contour is:
 		for (size_t k = 0; k < ipv.contour.size(); k++)
 		{
-			const auto ptLocal = mrpt::math::TPoint3D(
-				ipv.contour.at(k).x, ipv.contour.at(k).y, ipv.representativeHeight);
-			const auto ptGlobal = ipv.pose.composePoint(ptLocal);
-			const float z = getHighestElevationUnder(ptGlobal);
-			ipv.contour_heights.at(k) = z;
+			const auto ptOnPlane = ipv.pose.composePoint(
+				mrpt::math::TPoint3D(ipv.contour.at(k).x, ipv.contour.at(k).y, 0));
+			const auto query = mrpt::math::TPoint3Df(
+				static_cast<float>(ptOnPlane.x), static_cast<float>(ptOnPlane.y),
+				static_cast<float>(ptOnPlane.z + ipv.representativeHeight));
+			const float z = getHighestElevationUnder(query);
+			ipv.contour_heights.at(k) = z - static_cast<float>(ptOnPlane.z);
 		}
 		// 2) Create a Box2D "ground body" with square "fixtures" so the
 		// vehicle can collide with the occ. grid:
@@ -869,8 +874,7 @@ void World::internal_simul_pre_step_terrain_elevation()
 				ipv.collide_fixtures[k].fixture = ipv.collide_body->CreateFixture(&fixtureDef);
 			}
 
-			const bool is_collision =
-				(ipv.contour_heights[k] - avrg_wheels_z) > ipv.maxWorkableStepHeight;
+			const bool is_collision = ipv.contour_heights[k] > ipv.maxWorkableStepHeight;
 
 			if (!is_collision)
 			{
@@ -888,9 +892,13 @@ void World::internal_simul_pre_step_terrain_elevation()
 					dynamic_cast<b2PolygonShape*>(ipv.collide_fixtures[k].fixture->GetShape());
 				ASSERT_(poly != nullptr);
 
-				const auto ptLocal = mrpt::math::TPoint3D(
-					ipv.contour.at(k).x, ipv.contour.at(k).y, ipv.representativeHeight);
-				auto ptGlobal = ipv.pose.composePoint(ptLocal);
+				// At the contour point of the (2D, full size) Box2D chassis:
+				const double cosYaw = std::cos(ipv.pose.yaw());
+				const double sinYaw = std::sin(ipv.pose.yaw());
+				const auto& c = ipv.contour.at(k);
+				auto ptGlobal = mrpt::math::TPoint2D(
+					ipv.pose.x() + cosYaw * c.x - sinYaw * c.y,
+					ipv.pose.y() + sinYaw * c.x + cosYaw * c.y);
 				ptGlobal.x = mrpt::round(ptGlobal.x / obsW) * obsW;
 				ptGlobal.y = mrpt::round(ptGlobal.y / obsW) * obsW;
 
