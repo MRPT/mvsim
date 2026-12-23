@@ -52,3 +52,6 @@ Parameters for worlds in local coordinates and GNSS geodetic reference:
 Parameters for worlds with local coordinates as `UTM coordinates <https://en.wikipedia.org/wiki/Universal_Transverse_Mercator_coordinate_system>`_:
 
 - ``<world_is_utm>true</world_is_utm>``: Indicates that world coordinates are UTM coordinates, defined in the zone of the reference (lat,lon) geodetic coordinates.
+  Heights (z) are over the WGS84 ellipsoid. GNSS readings use the exact UTM to geodetic conversion,
+  so the grid convergence and the scale factor of the projection are taken into account, and
+  orientations in ENU (e.g. IMUs) include the grid convergence at the reference point.

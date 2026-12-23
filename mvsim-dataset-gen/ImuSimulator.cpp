@@ -101,7 +101,7 @@ mrpt::obs::CObservationIMU::Ptr mvsim_dataset_gen::simulateImuSample(
 
 	if (measureOrientation)
 	{
-		const double w2enu = world.georeferenceOptions().world_to_enu_rotation;
+		const double w2enu = world.georeferenceOptions().worldToEnuRotation();
 
 		mrpt::math::CVectorFixed<double, 3> oriNoiseVec;
 		if (orientationStdNoise > 0)

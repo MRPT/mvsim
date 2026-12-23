@@ -251,6 +251,59 @@ int main()
 		std::cerr << "Exception: " << e.what() << std::endl;
 		return 1;
 	}
+	// UTM world away from the central meridian (zone 30, ~0.9 deg East of it): the
+	// readings must match the exact UTM conversion (grid convergence and scale
+	// factor included), and the IMU yaw must include the grid convergence.
+	try
+	{
+		const double lat0 = 37.65;
+		const double lon0 = -2.07;
+		const std::string geoLine =
+			"<latitude>36.0</latitude> <longitude>-2.0</longitude> <height>100.0</height>";
+		std::string xml = kWorldXml;
+		xml.replace(
+			xml.find(geoLine), geoLine.size(),
+			mrpt::format(
+				"<latitude>%.2f</latitude> <longitude>%.2f</longitude> <height>100.0</height>"
+				"<world_is_utm>true</world_is_utm>",
+				lat0, lon0));
+		mvsim::World world;
+		world.headless(true);
+		world.load_from_XML(xml, ".");
+		const auto& g = world.georeferenceOptions();
+		// Convergence: atan(tan(lon0 - (-3)) * sin(lat0)) = 0.568 deg:
+		EXPECT_NEAR(mrpt::RAD2DEG(g.worldToEnuRotation()), -0.568, 0.005);
+
+		const auto gnss = std::dynamic_pointer_cast<mvsim::GNSS>(
+			world.getListOfVehicles().begin()->second->getSensors().at(0));
+		ASSERT_(gnss);
+		mrpt::random::CRandomGenerator rng;
+		for (const auto& [dx, dy] :
+			 std::vector<std::pair<double, double>>{{0, 0}, {350, 0}, {0, 350}, {-300, 250}})
+		{
+			const double x = g.utmRef.x + dx;
+			const double y = g.utmRef.y + dy;
+			const auto obs = gnss->simulateReading(
+				mrpt::poses::CPose3D(x, y, 120.0, 0, 0, 0), 0.5, mrpt::Clock::now(), rng,
+				0.0 /* noiseless */);
+			ASSERT_(obs && obs->has_GGA_datum());
+			const auto& f = obs->getMsgByClass<mrpt::obs::gnss::Message_NMEA_GGA>().fields;
+			mrpt::topography::TGeodeticCoords truth;
+			mrpt::topography::UTMToGeodetic(
+				mrpt::topography::TUTMCoords(x, y, 120.0), g.utm_zone, 'N', truth);
+			const mrpt::topography::TGeodeticCoords got(
+				f.latitude_degrees, f.longitude_degrees, f.altitude_meters);
+			mrpt::math::TPoint3D d;
+			mrpt::topography::geodeticToENU_WGS84(got, d, truth);
+			EXPECT_LT(std::hypot(d.x, d.y), 0.01);
+			EXPECT_LT(std::abs(d.z), 0.01);
+		}
+	}
+	catch (const std::exception& e)
+	{
+		std::cerr << "Exception: " << e.what() << std::endl;
+		return 1;
+	}
 	if (g_failures)
 	{
 		std::cerr << g_failures << " failure(s)\n";
