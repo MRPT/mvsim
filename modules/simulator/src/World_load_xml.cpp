@@ -626,7 +626,8 @@ mrpt::math::TPoint3D World::GeoreferenceOptions::worldToEnu(const mrpt::math::TP
 			.composePoint(p);
 	}
 	mrpt::topography::TGeodeticCoords geo;
-	mrpt::topography::UTMToGeodetic(p, utm_zone, utm_band >= 'N' ? 'N' : 'S', geo);
+	mrpt::topography::UTMToGeodetic(
+		p, utm_zone, georefCoord.lat.decimal_value >= 0 ? 'N' : 'S', geo);
 	mrpt::math::TPoint3D enu;
 	mrpt::topography::geodeticToENU_WGS84(geo, enu, georefCoord);
 	return enu;

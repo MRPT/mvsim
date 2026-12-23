@@ -7,7 +7,7 @@
   +-------------------------------------------------------------------------+ */
 
 // GNSS sensor: fix type, degradation events (outages, quality changes,
-// position jumps) and no-coverage regions.
+// position jumps), no-coverage regions, and readings in UTM worlds.
 
 #include <mrpt/core/format.h>
 #include <mrpt/obs/CObservationGPS.h>
@@ -251,13 +251,12 @@ int main()
 		std::cerr << "Exception: " << e.what() << std::endl;
 		return 1;
 	}
-	// UTM world away from the central meridian (zone 30, ~0.9 deg East of it): the
+	// UTM worlds away from the central meridian (North/East and South/West of it):
 	// readings must match the exact UTM conversion (grid convergence and scale
-	// factor included), and the IMU yaw must include the grid convergence.
-	try
+	// factor included), and the world to ENU rotation (used for IMU orientations)
+	// must be the grid convergence.
+	const auto testUtmWorld = [&](double lat0, double lon0, double expectedRotDeg)
 	{
-		const double lat0 = 37.65;
-		const double lon0 = -2.07;
 		const std::string geoLine =
 			"<latitude>36.0</latitude> <longitude>-2.0</longitude> <height>100.0</height>";
 		std::string xml = kWorldXml;
@@ -271,8 +270,8 @@ int main()
 		world.headless(true);
 		world.load_from_XML(xml, ".");
 		const auto& g = world.georeferenceOptions();
-		// Convergence: atan(tan(lon0 - (-3)) * sin(lat0)) = 0.568 deg:
-		EXPECT_NEAR(mrpt::RAD2DEG(g.worldToEnuRotation()), -0.568, 0.005);
+		// -atan(tan(lon0 - central meridian) * sin(lat0)):
+		EXPECT_NEAR(mrpt::RAD2DEG(g.worldToEnuRotation()), expectedRotDeg, 0.005);
 
 		const auto gnss = std::dynamic_pointer_cast<mvsim::GNSS>(
 			world.getListOfVehicles().begin()->second->getSensors().at(0));
@@ -288,16 +287,22 @@ int main()
 				0.0 /* noiseless */);
 			ASSERT_(obs && obs->has_GGA_datum());
 			const auto& f = obs->getMsgByClass<mrpt::obs::gnss::Message_NMEA_GGA>().fields;
-			mrpt::topography::TGeodeticCoords truth;
-			mrpt::topography::UTMToGeodetic(
-				mrpt::topography::TUTMCoords(x, y, 120.0), g.utm_zone, 'N', truth);
-			const mrpt::topography::TGeodeticCoords got(
-				f.latitude_degrees, f.longitude_degrees, f.altitude_meters);
-			mrpt::math::TPoint3D d;
-			mrpt::topography::geodeticToENU_WGS84(got, d, truth);
-			EXPECT_LT(std::hypot(d.x, d.y), 0.01);
-			EXPECT_LT(std::abs(d.z), 0.01);
+			// Back to UTM, with the forward projection:
+			double ux = 0;
+			double uy = 0;
+			int zone = 0;
+			char band = 0;
+			mrpt::topography::GeodeticToUTM(
+				f.latitude_degrees, f.longitude_degrees, ux, uy, zone, band);
+			EXPECT_NEAR(zone, g.utm_zone, 0.1);
+			EXPECT_LT(std::hypot(ux - x, uy - y), 0.01);
+			EXPECT_LT(std::abs(f.altitude_meters - 120.0), 0.01);
 		}
+	};
+	try
+	{
+		testUtmWorld(37.65, -2.07, -0.568);
+		testUtmWorld(-33.9, 18.4, -1.451);
 	}
 	catch (const std::exception& e)
 	{

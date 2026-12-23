@@ -1171,7 +1171,8 @@ class World : public mrpt::system::COutputLogger
 		mrpt::topography::TGeodeticCoords georefCoord;
 
 		/** Optional world rotation (in radians, in degrees in the XML file)
-		 *  wrt ENU frame: 0 (default) means +X points East.
+		 *  wrt ENU frame: 0 (default) means +X points East. Always 0 in UTM
+		 *  worlds: use worldToEnuRotation() for the actual rotation.
 		 */
 		double world_to_enu_rotation = .0;
 

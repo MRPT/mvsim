@@ -248,7 +248,7 @@ void IMU::internal_simulate_imu(const TSimulContext& context)
 	if (measure_orientation_)
 	{
 		// If using geo-referenced coordinates, get world to ENU rotation:
-		const auto& w2enu = parent()->georeferenceOptions().worldToEnuRotation();
+		const double w2enu = parent()->georeferenceOptions().worldToEnuRotation();
 
 		// Get vehicle pose on the world:
 		const auto& p = mrpt::poses::CPose3D(vehicle_.getChassisPose());
