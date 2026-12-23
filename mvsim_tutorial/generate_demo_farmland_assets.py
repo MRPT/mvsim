@@ -21,13 +21,15 @@ local roads near Velez-Rubio (Almeria, Spain), rebuilt from:
 
 World frame: X/Y along the UTM zone 30N (ETRS89, EPSG:25830) grid axes, origin
 at ORIGIN_UTM, in true meters (UTM grid distances times the grid and height
-scale factor). Its rotation to the local ENU frame (the grid convergence) is
+scale factor). Its rotation to the local ENU frame (minus the grid convergence) is
 printed at the end, together with the rest of the <georeference> values.
 
 Data licenses: IGN/CNIG data (orthophoto, PNOA-LiDAR) are CC BY 4.0
-"(c) Instituto Geografico Nacional"; Cadastre data: "(c) Direccion General del
-Catastro"; OpenStreetMap data: ODbL, "(c) OpenStreetMap contributors"; the detail
-texture: CC0, cgbookcase.com (from the mvsim-models repository).
+"(c) Instituto Geografico Nacional" (PNOA-LiDAR in Andalucia, also Junta de
+Andalucia, REDIAM); Cadastre data: "(c) Direccion General del Catastro";
+OpenStreetMap data: ODbL, "(c) OpenStreetMap contributors"; the detail texture:
+CC0, cgbookcase.com (from the mvsim-models repository). They are listed in the
+README.txt written with the assets.
 
 Usage:
   pip install numpy scipy pillow pyproj "laspy[lazrs]"
@@ -37,9 +39,14 @@ Usage:
 The LAZ tile (2x2 km, PNOA-LiDAR) can be downloaded from the CNIG download center
 (https://centrodedescargas.cnig.es, "LiDAR"), or for Andalucia from the REDIAM
 portal. Any PNOA LAZ tile covering BOX_UTM works (the 3rd coverage is denser).
+
+For another area, change the constants below: BOX_UTM, ORIGIN_UTM, UTM_EPSG (if in
+another UTM zone), GEOID_UNDULATION, EXTRA_LANES, ROUTE, the names and the LiDAR
+credit; then paste the printed values into the world XML.
 """
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -55,14 +62,23 @@ from scipy import ndimage
 from scipy.interpolate import griddata
 from scipy.spatial import cKDTree
 
-# Area, in EPSG:25830 (UTM 30N) coordinates:
+# Area, in UTM coordinates of this EPSG code (ETRS89 / UTM zone 30N):
+UTM_EPSG = 25830
 BOX_UTM = (582000.0, 4166240.0, 582700.0, 4166850.0)  # xmin, ymin, xmax, ymax
 ORIGIN_UTM = (582350.0, 4166545.0)
 ORTHO_RES = 0.25  # [m/pixel]
 TEXTURE_RES = 0.1  # [m/pixel] of the ground texture
 DTM_RES = 1.0  # [m] (UTM grid units)
-GEOID_UNDULATION = 50.0  # [m] approximate EGM08 value at the site
+# Geoid undulation at the site [m] (EGM08, ellipsoidal minus LiDAR heights); it
+# changes from place to place:
+GEOID_UNDULATION = 50.0
+# Maximum fraction of the area without LiDAR points (e.g. beyond the LAZ tiles):
+MAX_UNCOVERED = 0.01
 USER_AGENT = "mvsim-world-generator/1.0"
+# Names in the output files, and the credit of the LiDAR data:
+WORLD_NAME = "demo_farmland"  # mvsim_tutorial/<WORLD_NAME>.world.xml
+AREA_NAME = "Farmland near Velez-Rubio (Almeria, Spain)"
+LIDAR_CREDIT = "Instituto Geografico Nacional - CNIG / Junta de Andalucia (REDIAM)"
 
 # Lanes missing in OpenStreetMap, traced on the orthophoto (UTM). The first point
 # is an OSM node of the road it starts from, so it becomes a junction.
@@ -132,13 +148,35 @@ WALL_COLORS = {  # by cadastral use
 # ---------------------------------------------------------------------------
 # Downloads
 # ---------------------------------------------------------------------------
-def fetch(url, path):
-    if os.path.exists(path) and os.path.getsize(path) > 0:
+def fetch(url, cache, name, xml_root=None):
+    """Downloads url once into the cache directory, as `name` plus a hash of the URL.
+
+    The response must be an image or, if `xml_root` is given, XML with that root element,
+    so that service errors (e.g. an XML exception report with HTTP 200) are not cached.
+    """
+    base, ext = os.path.splitext(name)
+    path = os.path.join(cache, "%s_%s%s" % (base, hashlib.sha256(url.encode()).hexdigest()[:16], ext))
+    if os.path.exists(path):
         return path
     print("Downloading:", url)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=300) as r, open(path, "wb") as f:
-        f.write(r.read())
+    with urllib.request.urlopen(req, timeout=300) as r:
+        content_type = r.headers.get("Content-Type", "")
+        data = r.read()
+    if xml_root is None:
+        ok = content_type.startswith("image/")
+    else:
+        try:
+            ok = ET.fromstring(data).tag.split("}")[-1] == xml_root
+        except ET.ParseError:
+            ok = False
+    if not ok:
+        raise RuntimeError("Unexpected response (%s) from %s:\n%s" % (
+            content_type, url, data[:1000].decode(errors="replace")))
+    tmp = path + ".part"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
     return path
 
 
@@ -149,21 +187,21 @@ def download_all(cache):
     h = int(round((ymax - ymin) / ORTHO_RES))
     ortho = fetch(
         "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap"
-        "&LAYERS=OI.OrthoimageCoverage&STYLES=&CRS=EPSG:25830"
+        f"&LAYERS=OI.OrthoimageCoverage&STYLES=&CRS=EPSG:{UTM_EPSG}"
         f"&BBOX={xmin},{ymin},{xmax},{ymax}&WIDTH={w}&HEIGHT={h}&FORMAT=image/jpeg",
-        os.path.join(cache, "ortho.jpg"))
-    cat = "http://ovc.catastro.meh.es/INSPIRE/wfsBU.aspx?service=wfs&version=2.0.0" \
-          "&request=GetFeature&srsname=EPSG::25830&bbox=%f,%f,%f,%f&typenames=" % BOX_UTM
-    parts = fetch(cat + "BU:BuildingPart", os.path.join(cache, "building_parts.gml"))
-    buildings = fetch(cat + "BU:Building", os.path.join(cache, "buildings.gml"))
-    to_ll = Transformer.from_crs(25830, 4326, always_xy=True)
+        cache, "ortho.jpg")
+    cat = "https://ovc.catastro.meh.es/INSPIRE/wfsBU.aspx?service=wfs&version=2.0.0" \
+          "&request=GetFeature&srsname=EPSG::%d&bbox=%f,%f,%f,%f&typenames=" % ((UTM_EPSG,) + BOX_UTM)
+    parts = fetch(cat + "BU:BuildingPart", cache, "building_parts.gml", "FeatureCollection")
+    buildings = fetch(cat + "BU:Building", cache, "buildings.gml", "FeatureCollection")
+    to_ll = Transformer.from_crs(UTM_EPSG, 4326, always_xy=True)
     lon0, lat0 = to_ll.transform(xmin - 50, ymin - 50)
     lon1, lat1 = to_ll.transform(xmax + 50, ymax + 50)
     osm = fetch(
         "https://api.openstreetmap.org/api/0.6/map?bbox=%.5f,%.5f,%.5f,%.5f"
-        % (lon0, lat0, lon1, lat1), os.path.join(cache, "osm.xml"))
-    detail = fetch(DETAIL_TEXTURE_URL, os.path.join(cache, "detail_texture.png"))
-    detail_normal = fetch(DETAIL_NORMAL_URL, os.path.join(cache, "detail_normal.png"))
+        % (lon0, lat0, lon1, lat1), cache, "osm.xml", "osm")
+    detail = fetch(DETAIL_TEXTURE_URL, cache, "detail_texture.png")
+    detail_normal = fetch(DETAIL_NORMAL_URL, cache, "detail_normal.png")
     return ortho, parts, buildings, osm, detail, detail_normal
 
 
@@ -171,7 +209,7 @@ def download_all(cache):
 # Georeference: UTM grid -> world (true meters, grid axes) -> ENU
 # ---------------------------------------------------------------------------
 def georeference(height):
-    to_ll = Transformer.from_crs(25830, 4326, always_xy=True)
+    to_ll = Transformer.from_crs(UTM_EPSG, 4326, always_xy=True)
     to_ecef = Transformer.from_crs(4979, 4978, always_xy=True)
     lon0, lat0 = to_ll.transform(*ORIGIN_UTM)
     la, lo = math.radians(lat0), math.radians(lon0)
@@ -263,6 +301,13 @@ class LidarGrids:
             parts["c"].append(np.asarray(las.classification, dtype=np.uint8)[m])
         x, y, z, c = (np.concatenate(parts[k]) for k in ("x", "y", "z", "c"))
         print("LiDAR points in the area:", x.size)
+        # Cells of 5 m without any point (fill_holes() would make them flat terrain):
+        cov = grid_reduce(x, y, np.ones(x.size), 5.0, xmin, ymin, int(np.ceil((xmax - xmin) / 5.0)),
+                          int(np.ceil((ymax - ymin) / 5.0)), "mean")
+        uncovered = float(np.isnan(cov).mean())
+        if uncovered > MAX_UNCOVERED:
+            raise SystemExit("The LAZ files cover only %.1f%% of the area: pass all the tiles of BOX_UTM"
+                             % (100 * (1 - uncovered)))
         self.nx = int(round((xmax - xmin) / DTM_RES)) + 1
         self.ny = int(round((ymax - ymin) / DTM_RES)) + 1
         g = c == 2
@@ -302,7 +347,7 @@ class LidarGrids:
 # Roads
 # ---------------------------------------------------------------------------
 def load_roads(osm_file):
-    to_utm = Transformer.from_crs(4326, 25830, always_xy=True)
+    to_utm = Transformer.from_crs(4326, UTM_EPSG, always_xy=True)
     root = ET.parse(osm_file).getroot()
     nodes = {}
     for n in root.iter("node"):
@@ -313,27 +358,52 @@ def load_roads(osm_file):
         if "highway" not in tags:
             continue
         pts = [nodes[nd.get("ref")] for nd in w.findall("nd") if nd.get("ref") in nodes]
-        # One-way roads: 1 along the OSM way, -1 against it, 0 two-way:
-        oneway = {"yes": 1, "true": 1, "1": 1, "-1": -1, "reverse": -1}.get(tags.get("oneway", ""), 0)
+        # One-way roads: 1 along the OSM way, -1 against it, 0 two-way (roundabouts are one-way
+        # unless tagged otherwise):
+        implied = "yes" if tags.get("junction") in ("roundabout", "circular") else ""
+        oneway = {"yes": 1, "true": 1, "1": 1, "-1": -1, "reverse": -1}.get(tags.get("oneway", implied), 0)
         roads.append({"id": "osm_" + w.get("id"), "type": tags["highway"],
                       "name": tags.get("name", ""), "surface": tags.get("surface", ""), "utm": pts,
                       "oneway": oneway})
     for k, lane in enumerate(EXTRA_LANES):
         roads.append({"id": "lane_%d" % k, "type": lane["type"], "name": lane["name"],
                       "surface": lane.get("surface", ""),
-                      "utm": [tuple(map(float, p)) for p in lane["utm"]]})
+                      "utm": [tuple(map(float, p)) for p in lane["utm"]], "oneway": lane.get("oneway", 0)})
     return roads
 
 
 def clip_polyline(pts, box):
-    """Pieces of a polyline inside the box (vertices outside are dropped)."""
+    """Pieces of a polyline inside the box, cut at its edges."""
     xmin, ymin, xmax, ymax = box
-    pieces = [[]]
-    for x, y in pts:
-        if xmin <= x <= xmax and ymin <= y <= ymax:
-            pieces[-1].append((x, y))
-        elif pieces[-1]:
-            pieces.append([])
+    pieces = []
+    cur = []
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        # Liang-Barsky: the part t0..t1 of the segment inside the box
+        dx = x1 - x0
+        dy = y1 - y0
+        t0 = 0.0
+        t1 = 1.0
+        for p, q in ((-dx, x0 - xmin), (dx, xmax - x0), (-dy, y0 - ymin), (dy, ymax - y0)):
+            if p == 0:
+                if q < 0:
+                    t0 = 2.0  # parallel to that edge, and outside
+            elif p < 0:
+                t0 = max(t0, q / p)
+            else:
+                t1 = min(t1, q / p)
+        if t0 >= t1:
+            if cur:
+                pieces.append(cur)
+                cur = []
+            continue
+        if not cur:
+            cur.append((x0 + t0 * dx, y0 + t0 * dy))
+        cur.append((x0 + t1 * dx, y0 + t1 * dy))
+        if t1 < 1.0:
+            pieces.append(cur)
+            cur = []
+    if cur:
+        pieces.append(cur)
     return [p for p in pieces if len(p) >= 2]
 
 
@@ -435,7 +505,7 @@ def road_graph(roads, to_world, snap=3.0, merge=6.0):
     out = []
     for rid, r, p in pieces:
         pts = [to_world(x, y) for x, y in p]
-        out.append({"id": rid, "type": r["type"], "name": r["name"],
+        out.append({"id": rid, "type": r["type"], "name": r["name"], "oneway": r.get("oneway", 0),
                     "points": [[round(x, 2), round(y, 2)] for x, y in pts]})
     jout = []
     for jn in junctions:
@@ -447,8 +517,10 @@ def road_graph(roads, to_world, snap=3.0, merge=6.0):
 def route_graph_geojson(graph, junctions, to_lonlat):
     """The road graph as a route graph file in the GeoJSON format of nav2_route, read by
     mrpt_route_planner: a node at every polyline vertex and junction, and an edge for
-    each direction of every road segment, with the road id and type, its drivable width
-    and the lane offset (to the right of the travel direction) as metadata [m].
+    each direction of every road segment (only the allowed one on one-way roads), with
+    metadata: the road id and type, the width of its tree-free band (twice ROAD_HALF_WIDTH,
+    wider than the road surface) and the lane offset (to the right of the travel
+    direction; 0 on one-way roads) [m].
     Coordinates are geodetic (frame "wgs84"), from world ones with to_lonlat()."""
     polylines = {r["id"]: [tuple(p) for p in r["points"]] for r in graph}
     # A junction which is not a vertex of one of its roads splits it there:
@@ -471,10 +543,10 @@ def route_graph_geojson(graph, junctions, to_lonlat):
                 node_ids[key] = len(nodes)
                 nodes.append(key)
             ids.append(node_ids[key])
+        oneway = r.get("oneway", 0)
         meta = {"road": r["id"], "type": r["type"],
                 "width": 2 * ROAD_HALF_WIDTH.get(r["type"], 3.0),
-                "lane_offset": LANE_OFFSET.get(r["type"], LANE_OFFSET_DEFAULT)}
-        oneway = r.get("oneway", 0)
+                "lane_offset": 0.0 if oneway else LANE_OFFSET.get(r["type"], LANE_OFFSET_DEFAULT)}
         for a, b in zip(ids, ids[1:]):
             if a == b:
                 continue
@@ -496,11 +568,12 @@ def write_route_graph(features, path):
     """Writes a GeoJSON feature collection, one feature per line."""
     with open(path, "w") as f:
         f.write('{"type": "FeatureCollection",\n'
-                ' "description": "Drivable road graph of demo_farmland.world.xml, WGS84 [lon, lat]",\n'
+                ' "description": "Drivable road graph of %s.world.xml, WGS84 [lon, lat]; edge metadata [m]:'
+                ' width of the tree-free band of the road, lane_offset to the right",\n'
                 ' "license": "ODbL-1.0 (derived from OpenStreetMap data)",\n'
                 ' "source": "(c) OpenStreetMap contributors (ODbL), plus lanes traced on the PNOA orthophoto;'
                 ' centerlines fitted to the PNOA orthophoto",\n'
-                ' "features": [\n')
+                ' "features": [\n' % WORLD_NAME)
         f.write(",\n".join(json.dumps(ft, separators=(",", ":")) for ft in features))
         f.write("\n]}\n")
 
@@ -521,7 +594,7 @@ def route_waypoints(roads, to_world):
         seg = np.c_[np.interp(s, d, seg[:, 0]), np.interp(s, d, seg[:, 1])]
         tang = np.gradient(seg, axis=0)
         tang /= np.maximum(np.linalg.norm(tang, axis=1, keepdims=True), 1e-9)
-        off = LANE_OFFSET.get(r["type"], LANE_OFFSET_DEFAULT)
+        off = 0.0 if r.get("oneway") else LANE_OFFSET.get(r["type"], LANE_OFFSET_DEFAULT)
         seg = seg + off * np.c_[tang[:, 1], -tang[:, 0]]
         pts.append(seg)
     p = np.concatenate(pts)
@@ -530,7 +603,8 @@ def route_waypoints(roads, to_world):
     p = np.c_[ndimage.uniform_filter1d(p[:, 0], k, mode="wrap"), ndimage.uniform_filter1d(p[:, 1], k, mode="wrap")]
     p = p[::4]
     p = np.vstack([p, p[:1]])
-    w = np.array([to_world(x, y) for x, y in p])
+    # (times from the positions as written, so the speed is constant along the file)
+    w = np.round(np.array([to_world(x, y) for x, y in p]), 2)
     t = np.r_[0, np.cumsum(np.hypot(*np.diff(w, axis=0).T))] / ROUTE_SPEED
     return t, w
 
@@ -539,15 +613,16 @@ def write_trajectory(path, t, w):
     with open(path, "w") as f:
         f.write(
             "<!--\n"
-            "  Exactly-reproducible trajectory for mvsim_tutorial/demo_farmland.world.xml: a closed\n"
+            "  Exactly-reproducible trajectory for mvsim_tutorial/%s.world.xml: a closed\n"
             "  loop of %.0f m at %.1f m/s along the right lane of farm roads and tracks, generated by\n"
-            "  mvsim_tutorial/generate_demo_farmland_assets.py. Intended to be <include>d inside a\n"
+            "  mvsim_tutorial/generate_demo_farmland_assets.py from OpenStreetMap data\n"
+            "  ((c) OpenStreetMap contributors, ODbL). Intended to be <include>d inside a\n"
             "  <controller class=\"trajectory\"> node, with loop=\"true\" (the default).\n"
-            "-->\n" % (t[-1] * ROUTE_SPEED, ROUTE_SPEED))
+            "-->\n" % (WORLD_NAME, t[-1] * ROUTE_SPEED, ROUTE_SPEED))
         f.write("<lookahead_distance>4.0</lookahead_distance>\n")
         f.write("<max_angular_speed>0.8</max_angular_speed>\n")
         for ti, (x, y) in zip(t, w):
-            f.write('<waypoint t="%.1f" x="%.2f" y="%.2f" />\n' % (ti, x, y))
+            f.write('<waypoint t="%.3f" x="%.2f" y="%.2f" />\n' % (ti, x, y))
 
 
 # ---------------------------------------------------------------------------
@@ -743,8 +818,8 @@ def snap_roads(ribbons, blend=5.0, tolerance=0.15):
         sv = arclength(orig)
         # fitted centers, or the OSM vertices for roads not found in the orthophoto:
         pts, s = (rb["center"].copy(), rb["s"]) if rb["found"] else (orig.copy(), sv)
-        ctrl = sorted((sv[j], junctions[key(v)] - np.array([np.interp(sv[j], s, pts[:, d]) for d in (0, 1)]))
-                      for j, v in enumerate(orig) if key(v) in junctions)
+        ctrl = sorted(((sv[j], junctions[key(v)] - np.array([np.interp(sv[j], s, pts[:, d]) for d in (0, 1)]))
+                       for j, v in enumerate(orig) if key(v) in junctions), key=lambda c: c[0])
         cs = []
         cd = []
         for i, (sk, dk) in enumerate(ctrl):
@@ -999,7 +1074,9 @@ def load_footprints(parts_gml, buildings_gml):
             cu = next((e.text for e in b.iter() if e.tag.endswith("}currentUse")), None)
             if lid:
                 use[lid] = cu
+    xmin, ymin, xmax, ymax = BOX_UTM
     out = []
+    outside = 0
     for p in ET.parse(parts_gml).getroot().iter():
         if not p.tag.endswith("}BuildingPart"):
             continue
@@ -1015,8 +1092,14 @@ def load_footprints(parts_gml, buildings_gml):
             ring = ring[:-1]
         if polygon_area(ring) < 0:
             ring = ring[::-1]
+        # Only those inside the area, with terrain, orthophoto and LiDAR heights:
+        if not all(xmin <= x <= xmax and ymin <= y <= ymax for x, y in ring):
+            outside += 1
+            continue
         out.append({"id": lid, "floors": int(floors), "ring": ring,
                     "use": use.get(lid.split("_")[0]) or "1_residential"})
+    if outside:
+        print("Building parts not inside the area, skipped: %d" % outside)
     return out
 
 
@@ -1114,7 +1197,7 @@ def roof_atlas(ortho, footprints, width=1024, margin=2):
         place[k] = (y, x)
         x += c1 - c0
         row_h = max(row_h, r1 - r0)
-    height = max((y + row_h + 3) // 4 * 4, 4)  # (no buildings: a small empty image)
+    height = (y + row_h + 3) // 4 * 4
     atlas = np.zeros((height, width, 3), np.uint8)
     for k, (r0, r1, c0, c1) in enumerate(boxes):
         ay, ax = place[k]
@@ -1215,6 +1298,27 @@ def building_meshes(footprints, grids, to_world, roof_uv, out_dir, texture_name)
     return heights
 
 
+def write_readme(path):
+    """The data sources and their attribution, next to the assets."""
+    xmin, ymin, xmax, ymax = BOX_UTM
+    with open(path, "w") as f:
+        f.write(
+            "%s, %.0f x %.0f m, for mvsim_tutorial/%s.world.xml.\n"
+            "Generated by mvsim_tutorial/generate_demo_farmland_assets.py (MVSim repository) from:\n"
+            "- Terrain (elevation.png, 16-bit, %g m, roads graded flat) and tree/building heights: PNOA-LiDAR,\n"
+            "  (c) %s, CC BY 4.0.\n"
+            "- Ground texture (texture.jpg, %g m/pixel, resampled from %g m) and roof textures (roofs.jpg):\n"
+            "  PNOA orthophoto, (c) Instituto Geografico Nacional, CC BY 4.0. Road surfaces fitted to the\n"
+            "  orthophoto along OpenStreetMap roads, (c) OpenStreetMap contributors, ODbL.\n"
+            "- ground_classes.png: classes of texture.jpg pixels (0: soil, 1: paved road, 2: unpaved road).\n"
+            "- Building footprints (buildings.obj, those inside the area): (c) Direccion General del Catastro.\n"
+            "- Trees (trees.ply): crowns detected in the orthophoto, heights from PNOA-LiDAR; crowns end at\n"
+            "  least %g m outside the tree-free band of the drivable roads.\n"
+            "- Detail texture (detail_texture.png, detail_normal.png): \"Dirt02\" by cgbookcase.com, CC0 1.0.\n"
+            % (AREA_NAME, xmax - xmin, ymax - ymin, WORLD_NAME, DTM_RES, LIDAR_CREDIT, TEXTURE_RES, ORTHO_RES,
+               TREE_ROAD_CLEARANCE))
+
+
 # ---------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1261,16 +1365,24 @@ def main():
     detail_texture(detail_file, os.path.join(a.out, "detail_texture.png"))
     shutil.copyfile(detail_normal_file, os.path.join(a.out, "detail_normal.png"))
 
-    atlas, roof_uv = roof_atlas(ortho, footprints)
-    Image.fromarray(atlas).save(os.path.join(a.out, "roofs.jpg"), quality=90)
-    heights = building_meshes(footprints, grids, to_world, roof_uv, a.out, "roofs.jpg")
-    print("Building parts: %d, height p10/50/90: %s" % (
-        len(footprints), np.percentile(heights, [10, 50, 90]).round(1)))
+    # A mesh without faces cannot be loaded: none is written, and the world XML must not use it
+    if footprints:
+        atlas, roof_uv = roof_atlas(ortho, footprints)
+        Image.fromarray(atlas).save(os.path.join(a.out, "roofs.jpg"), quality=90)
+        heights = building_meshes(footprints, grids, to_world, roof_uv, a.out, "roofs.jpg")
+        print("Building parts: %d, height p10/50/90: %s" % (
+            len(footprints), np.percentile(heights, [10, 50, 90]).round(1)))
+    else:
+        print("No buildings in the area: remove the \"buildings\" block from the world XML")
 
     trees = detect_trees(ortho, grids, roads, footprints)
-    verts, colors, faces = tree_mesh(trees, grids, to_world)
-    write_ply(os.path.join(a.out, "trees.ply"), verts, colors, faces)
-    print("Trees: %d, height p10/50/90: %s" % (len(trees), np.percentile(trees[:, 2], [10, 50, 90]).round(1)))
+    if len(trees):
+        verts, colors, faces = tree_mesh(trees, grids, to_world)
+        write_ply(os.path.join(a.out, "trees.ply"), verts, colors, faces)
+        print("Trees: %d, height p10/50/90: %s" % (len(trees), np.percentile(trees[:, 2], [10, 50, 90]).round(1)))
+    else:
+        print("No trees in the area: remove the \"trees\" block from the world XML")
+    write_readme(os.path.join(a.out, "README.txt"))
 
     graph, junctions = road_graph(roads, to_world)
     roads_file = a.roads_out or os.path.join(a.out, "roads.geojson")
@@ -1287,10 +1399,14 @@ def main():
 
     print("\nWorld XML values:")
     print("  <georeference> latitude=%.9f longitude=%.9f height=%.2f world_to_enu_rotation_deg=%.4f"
-          % (lat0, lon0, z_ref + GEOID_UNDULATION, rot_deg))
+          " (minus the grid convergence)" % (lat0, lon0, z_ref + GEOID_UNDULATION, rot_deg))
     print("  scale (true m per UTM m) = %.6f, z_ref = %d m" % (scale, z_ref))
     print("  <elevation_map> resolution=%.6f corner_min_x=%.3f corner_min_y=%.3f min_z=%.3f max_z=%.3f"
-          % (DTM_RES * scale, to_world(xmin, ymin)[0], to_world(xmin, ymin)[1], zmin, zmax))
+          " texture_extension_x=%.3f texture_extension_y=%.3f"
+          % (DTM_RES * scale, to_world(xmin, ymin)[0], to_world(xmin, ymin)[1], zmin, zmax,
+             (xmax - xmin) * scale, (ymax - ymin) * scale))
+    yaw = math.degrees(math.atan2(w[1, 1] - w[0, 1], w[1, 0] - w[0, 0]))
+    print("  vehicle <init_pose3d> %.2f %.2f <z> %.1f 0 0 (start of the demo loop)" % (w[0, 0], w[0, 1], yaw))
 
 
 if __name__ == "__main__":
