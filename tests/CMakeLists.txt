@@ -252,6 +252,12 @@ mvsim_add_test(
 	)
 
 mvsim_add_test(
+	TARGET test_elevation_image_16bit
+	SOURCES test_elevation_image_16bit.cpp
+	LINK_LIBRARIES mvsim::simulator
+	)
+
+mvsim_add_test(
 	TARGET test_world_include
 	SOURCES test_world_include.cpp
 	LINK_LIBRARIES mvsim::simulator
@@ -284,6 +290,12 @@ mvsim_add_test(
 mvsim_add_test(
 	TARGET test_slope_load
 	SOURCES test_slope_load.cpp
+	LINK_LIBRARIES mvsim::simulator
+	)
+
+mvsim_add_test(
+	TARGET test_slope_obstacles
+	SOURCES test_slope_obstacles.cpp
 	LINK_LIBRARIES mvsim::simulator
 	)
 

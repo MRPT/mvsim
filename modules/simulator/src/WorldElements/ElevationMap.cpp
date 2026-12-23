@@ -7,6 +7,7 @@
   |   See COPYING                                                           |
   +-------------------------------------------------------------------------+ */
 
+#include <mrpt/io/vector_loadsave.h>
 #include <mrpt/maps/CSimplePointsMap.h>
 #include <mrpt/version.h>
 #include <mrpt/viz/CVisualObject.h>	 // MRPT_VIZ_HAS_DETAIL_MAPS
@@ -289,20 +290,41 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 
 	if (!sElevationImgFile.empty())
 	{
-		sElevationImgFile = world_->local_to_abs_path(sElevationImgFile);
+		sElevationImgFile = world_->xmlPathToActualPath(sElevationImgFile);
 
+		// Decoded from memory, which keeps the bit depth of 16-bit images
+		// (loadFromFile() always decodes to 8 bits):
+		const auto encoded = mrpt::io::loadBinaryFile(sElevationImgFile);
 		mrpt::img::CImage imgElev;
-		if (!imgElev.loadFromFile(
-				sElevationImgFile, mrpt::img::TImageChannels::CH_GRAY /*force load grayscale*/))
+		if (!encoded || !imgElev.loadFromEncodedBuffer(
+							encoded->data(), encoded->size(),
+							mrpt::img::TImageChannels::CH_GRAY /*force load grayscale*/))
 		{
 			throw std::runtime_error(mrpt::format(
 				"[ElevationMap] ERROR: Cannot read elevation image '%s'",
 				sElevationImgFile.c_str()));
 		}
 
-		// Scale: [0,1] => [min_z,max_z]
-		// Get image normalized in range [0,1]
-		imgElev.getAsMatrix(elevation_data);
+		// Pixel values, then scaled from their [min,max] to [min_z,max_z]. 16-bit images
+		// (e.g. real DEMs) keep their full resolution: 256 levels make visible steps.
+		if (imgElev.getPixelDepth() == mrpt::img::PixelDepth::D16U)
+		{
+			const auto nRows = static_cast<int>(imgElev.getHeight());
+			const auto nCols = static_cast<int>(imgElev.getWidth());
+			elevation_data.resize(nRows, nCols);
+			for (int r = 0; r < nRows; r++)
+			{
+				const auto* line = imgElev.ptrLine<uint16_t>(r);
+				for (int c = 0; c < nCols; c++)
+				{
+					elevation_data(r, c) = static_cast<float>(line[c]);
+				}
+			}
+		}
+		else
+		{
+			imgElev.getAsMatrix(elevation_data);
+		}
 		ASSERT_(img_min_z != img_max_z);
 
 		const double vmin = elevation_data.minCoeff();
@@ -334,7 +356,7 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 			"Either <elevation_image>, <elevation_data_matrix> or <dem_xyzrgb_file> must be "
 			"provided");
 
-		sDemTextFile = world_->local_to_abs_path(sDemTextFile);
+		sDemTextFile = world_->xmlPathToActualPath(sDemTextFile);
 
 		mrpt::math::CMatrixDouble data;
 		data.loadFromTextFile(sDemTextFile);

@@ -181,6 +181,11 @@ class MVSimNode
 	mrpt::WorkerThreadsPool ros_publisher_workers_{
 		4 /*threads*/, mrpt::WorkerThreadsPool::POLICY_FIFO};
 
+	/// High-rate, light observations (IMU, GNSS) are published by a single
+	/// thread, so they keep their order (consumers integrate them in sequence).
+	mrpt::WorkerThreadsPool ros_ordered_publisher_workers_{
+		1 /*threads*/, mrpt::WorkerThreadsPool::POLICY_FIFO};
+
 	/// Simulation speed wrt real time (default=1.0): >1: speed-up,
 	/// <1: slow-down, <=0: as fast as possible.
 	double realtime_factor_ = 1.0;

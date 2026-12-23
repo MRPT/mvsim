@@ -45,6 +45,7 @@ class ElevationMap : public WorldElementBase
 
 	std::optional<float> getElevationAt(const mrpt::math::TPoint2D& pt) const override;
 	std::optional<mrpt::math::TBoundingBox> elevationBoundingBox() const override;
+	bool isSolidGround() const override { return true; }
 
 	/** Read-only access to the elevation grid, for exact (non-visual)
 	 * consumers such as the offline ray tracer. `meshZ()(row,col)` gives

@@ -576,8 +576,6 @@ void World::internal_simul_pre_step_terrain_elevation()
 	mrpt::tfest::TMatchingPairList corrs;
 	mrpt::poses::CPose3D optimalTf;
 
-	std::map<const VehicleBase*, std::vector<float>> wheel_heights_per_vehicle;
-
 	const World::VehicleList& lstVehs = getListOfVehicles();
 	for (auto& [name, veh] : lstVehs)
 	{
@@ -605,10 +603,6 @@ void World::internal_simul_pre_step_terrain_elevation()
 			bool all_equal = true;
 			std::optional<float> equal_zs;
 
-			// Store wheels height for the posterior stage of collision detection:
-			auto& wheelHeights = wheel_heights_per_vehicle[veh.get()];
-			wheelHeights.resize(nWheels);
-
 			for (size_t iW = 0; iW < nWheels; iW++)
 			{
 				const Wheel& wheel = veh->getWheelInfo(iW);
@@ -627,8 +621,6 @@ void World::internal_simul_pre_step_terrain_elevation()
 
 				// Get "the ground" under my wheel axis:
 				const float z = this->getHighestElevationUnder(gPtWheelsAxis);
-
-				wheelHeights[iW] = z;
 
 				if (!equal_zs)
 				{
@@ -773,12 +765,6 @@ void World::internal_simul_pre_step_terrain_elevation()
 		const auto& tw = veh->getRefVelocityGlobal();
 		ipv.speed = mrpt::math::TVector2D(tw.vx, tw.vy).norm();
 
-		if (auto it = wheel_heights_per_vehicle.find(veh.get());
-			it != wheel_heights_per_vehicle.end())
-		{
-			ipv.wheel_heights = &it->second;
-		}
-
 		objIdx++;
 	}
 
@@ -813,24 +799,19 @@ void World::internal_simul_pre_step_terrain_elevation()
 
 		TInfoPerCollidableobj& ipv = e.value();
 
-		ASSERT_(ipv.wheel_heights);
-		// Get mean wheels elevation:
-		float avrg_wheels_z = .0f;
-		for (const auto z : *ipv.wheel_heights)
-		{
-			avrg_wheels_z += z;
-		}
-		avrg_wheels_z /= 1.0f * ipv.wheel_heights->size();
-
 		ipv.contour_heights.assign(ipv.contour.size(), 0);
-		// 1) get obstacles around the vehicle:
+		// 1) get obstacles around the vehicle: the ground under each contour
+		// point, above the plane of the wheels there (a uniform slope is not an
+		// obstacle, only a step on it):
 		for (size_t k = 0; k < ipv.contour.size(); k++)
 		{
 			const auto ptLocal = mrpt::math::TPoint3D(
 				ipv.contour.at(k).x, ipv.contour.at(k).y, ipv.representativeHeight);
 			const auto ptGlobal = ipv.pose.composePoint(ptLocal);
 			const float z = getHighestElevationUnder(ptGlobal);
-			ipv.contour_heights.at(k) = z;
+			const auto ptOnPlane = ipv.pose.composePoint(
+				mrpt::math::TPoint3D(ipv.contour.at(k).x, ipv.contour.at(k).y, 0));
+			ipv.contour_heights.at(k) = z - static_cast<float>(ptOnPlane.z);
 		}
 		// 2) Create a Box2D "ground body" with square "fixtures" so the
 		// vehicle can collide with the occ. grid:
@@ -869,8 +850,7 @@ void World::internal_simul_pre_step_terrain_elevation()
 				ipv.collide_fixtures[k].fixture = ipv.collide_body->CreateFixture(&fixtureDef);
 			}
 
-			const bool is_collision =
-				(ipv.contour_heights[k] - avrg_wheels_z) > ipv.maxWorkableStepHeight;
+			const bool is_collision = ipv.contour_heights[k] > ipv.maxWorkableStepHeight;
 
 			if (!is_collision)
 			{

@@ -289,7 +289,11 @@ MVSimNode::MVSimNode(rclcpp::Node::SharedPtr& n)
 				return;
 			}
 			const mrpt::obs::CObservation::Ptr obsCopy = obs;
-			const auto fut = ros_publisher_workers_.enqueue(
+			const bool keepOrder =
+				dynamic_cast<const mrpt::obs::CObservationIMU*>(obs.get()) != nullptr ||
+				dynamic_cast<const mrpt::obs::CObservationGPS*>(obs.get()) != nullptr;
+			auto& workers = keepOrder ? ros_ordered_publisher_workers_ : ros_publisher_workers_;
+			const auto fut = workers.enqueue(
 				[this, pubsPtr, obsCopy]()
 				{
 					try
@@ -394,6 +398,7 @@ void MVSimNode::terminateSimulation()
 	mvsim_world_->free_opengl_resources();
 
 	ros_publisher_workers_.clear();
+	ros_ordered_publisher_workers_.clear();
 	// Don't destroy mvsim_server_ yet, since "world" needs to unregister.
 	mvsim_world_.reset();
 	std::cout << "[MVSimNode::terminateSimulation] All done." << std::endl;
@@ -448,7 +453,10 @@ void MVSimNode::spin()
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
 		// Back-pressure: let the ROS publishers keep up with the simulation:
-		while (ros_publisher_workers_.pendingTasks() > afapMaxPendingPublications_ && ok())
+		while (ros_publisher_workers_.pendingTasks() +
+					   ros_ordered_publisher_workers_.pendingTasks() >
+				   afapMaxPendingPublications_ &&
+			   ok())
 		{
 			std::this_thread::sleep_for(std::chrono::microseconds(100));
 		}

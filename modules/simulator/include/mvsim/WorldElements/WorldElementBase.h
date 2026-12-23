@@ -64,6 +64,10 @@ class WorldElementBase : public CVisualObject, public Simulable
 	 * queried everywhere). */
 	virtual std::optional<mrpt::math::TBoundingBox> elevationBoundingBox() const { return {}; }
 
+	/** True for solid ground surfaces (terrain), which have nothing below
+	 * them: a point under one is inside the ground. */
+	virtual bool isSolidGround() const { return false; }
+
 	/** Called after vehicles or blocks are inserted or removed at runtime, so
 	 * caches indexed by object are rebuilt. Called with no simulation step
 	 * running. */
