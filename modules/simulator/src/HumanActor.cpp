@@ -408,8 +408,13 @@ void HumanActor::updateTerrainHeight()
 
 	auto pose = getPose();
 	const double queryZ = terrainZ_ ? *terrainZ_ + maxStepHeight : firstQueryHeight;
-	terrainZ_ = world_->getHighestElevationUnder(mrpt::math::TPoint3Df(
+	const float z = world_->getHighestElevationUnder(mrpt::math::TPoint3Df(
 		static_cast<float>(pose.x), static_cast<float>(pose.y), static_cast<float>(queryZ)));
+	// Ground higher than one step (a cliff): keep walking at the current height.
+	if (!terrainZ_ || z <= queryZ)
+	{
+		terrainZ_ = z;
+	}
 	if (pose.z != *terrainZ_)
 	{
 		pose.z = *terrainZ_;

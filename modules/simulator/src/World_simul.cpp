@@ -714,6 +714,18 @@ void World::internal_simul_pre_step_terrain_elevation()
 				new_pose.pitch = optimalTf.pitch();
 				new_pose.roll = optimalTf.roll();
 			}
+			else if (corrs.size() == 2)
+			{
+				// Two wheels only (e.g. a differential robot): the height and roll
+				// of the line between them; no pitch information.
+				const auto& a = corrs[0];
+				const auto& b = corrs[1];
+				const double dy = b.local.y - a.local.y;
+				new_pose.z = 0.5 * (a.global.z + b.global.z);
+				new_pose.pitch = 0;
+				new_pose.roll =
+					std::abs(dy) > 1e-6 ? std::atan((b.global.z - a.global.z) / dy) : 0.0;
+			}
 
 			veh->setPose(new_pose);
 
@@ -802,15 +814,17 @@ void World::internal_simul_pre_step_terrain_elevation()
 		ipv.contour_heights.assign(ipv.contour.size(), 0);
 		// 1) get obstacles around the vehicle: the ground under each contour
 		// point, above the plane of the wheels there (a uniform slope is not an
-		// obstacle, only a step on it):
+		// obstacle, only a step on it). The ground is searched below a point
+		// right above the contour point on that plane, so a tilted vehicle
+		// samples it where its contour is:
 		for (size_t k = 0; k < ipv.contour.size(); k++)
 		{
-			const auto ptLocal = mrpt::math::TPoint3D(
-				ipv.contour.at(k).x, ipv.contour.at(k).y, ipv.representativeHeight);
-			const auto ptGlobal = ipv.pose.composePoint(ptLocal);
-			const float z = getHighestElevationUnder(ptGlobal);
 			const auto ptOnPlane = ipv.pose.composePoint(
 				mrpt::math::TPoint3D(ipv.contour.at(k).x, ipv.contour.at(k).y, 0));
+			const auto query = mrpt::math::TPoint3Df(
+				static_cast<float>(ptOnPlane.x), static_cast<float>(ptOnPlane.y),
+				static_cast<float>(ptOnPlane.z + ipv.representativeHeight));
+			const float z = getHighestElevationUnder(query);
 			ipv.contour_heights.at(k) = z - static_cast<float>(ptOnPlane.z);
 		}
 		// 2) Create a Box2D "ground body" with square "fixtures" so the
@@ -868,9 +882,13 @@ void World::internal_simul_pre_step_terrain_elevation()
 					dynamic_cast<b2PolygonShape*>(ipv.collide_fixtures[k].fixture->GetShape());
 				ASSERT_(poly != nullptr);
 
-				const auto ptLocal = mrpt::math::TPoint3D(
-					ipv.contour.at(k).x, ipv.contour.at(k).y, ipv.representativeHeight);
-				auto ptGlobal = ipv.pose.composePoint(ptLocal);
+				// At the contour point of the (2D, full size) Box2D chassis:
+				const double cosYaw = std::cos(ipv.pose.yaw());
+				const double sinYaw = std::sin(ipv.pose.yaw());
+				const auto& c = ipv.contour.at(k);
+				auto ptGlobal = mrpt::math::TPoint2D(
+					ipv.pose.x() + cosYaw * c.x - sinYaw * c.y,
+					ipv.pose.y() + sinYaw * c.x + cosYaw * c.y);
 				ptGlobal.x = mrpt::round(ptGlobal.x / obsW) * obsW;
 				ptGlobal.y = mrpt::round(ptGlobal.y / obsW) * obsW;
 

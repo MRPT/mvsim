@@ -62,7 +62,7 @@ void test_16bit_levels()
 				continue;
 			}
 			const double expected = row + 0.007 * col;
-			if (std::abs(*z - expected) > 1e-4)
+			if (!std::isfinite(*z) || std::abs(*z - expected) > 1e-4)
 			{
 				std::cerr << "row=" << row << " col=" << col << " z=" << *z
 						  << " expected=" << expected << "\n";

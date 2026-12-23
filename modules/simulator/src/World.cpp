@@ -17,6 +17,7 @@
 #include <mrpt/version.h>
 #include <mvsim/World.h>
 
+#include <cmath>
 #include <filesystem>
 #include <map>
 
@@ -582,6 +583,10 @@ float World::getHighestElevationUnder(const mrpt::math::TPoint3Df& pt) const
 		{pt.x, pt.y},
 		[&](float z, bool solidGround)
 		{
+			if (!std::isfinite(z))
+			{
+				return;
+			}
 			if (z <= pt.z)
 			{
 				if (!highest || z > *highest)

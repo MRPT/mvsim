@@ -293,7 +293,7 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 		sElevationImgFile = world_->xmlPathToActualPath(sElevationImgFile);
 
 		// Decoded from memory, which keeps the bit depth of 16-bit images
-		// (loadFromFile() always decodes to 8 bits):
+		// (loadFromFile() decodes them to 8 bits in MRPT <= 3.8.1):
 		const auto encoded = mrpt::io::loadBinaryFile(sElevationImgFile);
 		mrpt::img::CImage imgElev;
 		if (!encoded || !imgElev.loadFromEncodedBuffer(
@@ -331,7 +331,8 @@ void ElevationMap::loadConfigFrom(const rapidxml::xml_node<char>* root)
 		const double vmax = elevation_data.maxCoeff();
 		mrpt::math::CMatrixFloat f = elevation_data;
 		f -= vmin;
-		f *= (img_max_z - img_min_z) / (vmax - vmin);
+		// A constant image is flat at min_z:
+		f *= vmax > vmin ? (img_max_z - img_min_z) / (vmax - vmin) : 0.0;
 		mrpt::math::CMatrixFloat m(elevation_data.rows(), elevation_data.cols());
 		m.setConstant(img_min_z);
 		f += m;
