@@ -476,25 +476,11 @@ mrpt::obs::CObservationGPS::Ptr GNSS::simulateReading(
 		}
 	}
 
-	// The vehicle pose relative to the georeference origin (in UTM worlds,
-	// world coordinates are UTM coordinates):
-	mrpt::poses::CPose3D vehPoseLocal = vehiclePose;
+	// The sensor position in ENU, without noise (in UTM worlds, world coordinates
+	// are UTM coordinates):
 	const auto& georef = world()->georeferenceOptions();
-	if (georef.world_is_utm)
-	{
-		auto posLocal = vehPoseLocal.translation() - georef.utmRef;
-
-		vehPoseLocal.x(posLocal.x);
-		vehPoseLocal.y(posLocal.y);
-		vehPoseLocal.z(posLocal.z);
-	}
-
-	const auto worldRotation =
-		mrpt::poses::CPose3D::FromYawPitchRoll(georef.world_to_enu_rotation, .0, .0);
-
-	// The sensor position in ENU, without noise:
 	const mrpt::math::TPoint3D sensorPtNoNoise =
-		(worldRotation + (vehPoseLocal + obs_model_.sensorPose)).translation();
+		georef.worldToEnu((vehiclePose + obs_model_.sensorPose).translation());
 
 	// Quality and degradation events:
 	const Quality q = qualityAt(t, baseQuality.value_or(nominalQuality()));

@@ -1171,7 +1171,8 @@ class World : public mrpt::system::COutputLogger
 		mrpt::topography::TGeodeticCoords georefCoord;
 
 		/** Optional world rotation (in radians, in degrees in the XML file)
-		 *  wrt ENU frame: 0 (default) means +X points East.
+		 *  wrt ENU frame: 0 (default) means +X points East. Always 0 in UTM
+		 *  worlds: use worldToEnuRotation() for the actual rotation.
 		 */
 		double world_to_enu_rotation = .0;
 
@@ -1182,6 +1183,21 @@ class World : public mrpt::system::COutputLogger
 		mrpt::topography::TUTMCoords utmRef;
 		int utm_zone = 0;  // auto calculated
 		char utm_band = 'X';  // auto calculated
+
+		/** In UTM worlds, the yaw (radians) of the UTM grid East axis in the ENU frame at
+		 *  georefCoord, i.e. minus the grid convergence there (calculated on start up). */
+		double utm_grid_to_enu_rotation = .0;
+
+		/** The yaw (radians) of the world +X axis in the ENU frame at georefCoord. */
+		double worldToEnuRotation() const
+		{
+			return world_is_utm ? utm_grid_to_enu_rotation : world_to_enu_rotation;
+		}
+
+		/** A world point in the ENU frame at georefCoord. In UTM worlds (UTM coordinates
+		 *  and height over the ellipsoid) it is the exact conversion, which includes the
+		 *  grid convergence and scale factor; otherwise, a rotation of the world point. */
+		mrpt::math::TPoint3D worldToEnu(const mrpt::math::TPoint3D& p) const;
 
 		const TParameterDefinitions params = {
 			{"latitude", {"%lf", &georefCoord.lat.decimal_value}},

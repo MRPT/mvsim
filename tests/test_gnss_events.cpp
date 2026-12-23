@@ -7,7 +7,7 @@
   +-------------------------------------------------------------------------+ */
 
 // GNSS sensor: fix type, degradation events (outages, quality changes,
-// position jumps) and no-coverage regions.
+// position jumps), no-coverage regions, and readings in UTM worlds.
 
 #include <mrpt/core/format.h>
 #include <mrpt/obs/CObservationGPS.h>
@@ -245,6 +245,64 @@ int main()
 		};
 		EXPECT_TRUE(readingAt(utmX + 10) == nullptr);
 		EXPECT_TRUE(readingAt(utmX) != nullptr);
+	}
+	catch (const std::exception& e)
+	{
+		std::cerr << "Exception: " << e.what() << std::endl;
+		return 1;
+	}
+	// UTM worlds away from the central meridian (North/East and South/West of it):
+	// readings must match the exact UTM conversion (grid convergence and scale
+	// factor included), and the world to ENU rotation (used for IMU orientations)
+	// must be the grid convergence.
+	const auto testUtmWorld = [&](double lat0, double lon0, double expectedRotDeg)
+	{
+		const std::string geoLine =
+			"<latitude>36.0</latitude> <longitude>-2.0</longitude> <height>100.0</height>";
+		std::string xml = kWorldXml;
+		xml.replace(
+			xml.find(geoLine), geoLine.size(),
+			mrpt::format(
+				"<latitude>%.2f</latitude> <longitude>%.2f</longitude> <height>100.0</height>"
+				"<world_is_utm>true</world_is_utm>",
+				lat0, lon0));
+		mvsim::World world;
+		world.headless(true);
+		world.load_from_XML(xml, ".");
+		const auto& g = world.georeferenceOptions();
+		// -atan(tan(lon0 - central meridian) * sin(lat0)):
+		EXPECT_NEAR(mrpt::RAD2DEG(g.worldToEnuRotation()), expectedRotDeg, 0.005);
+
+		const auto gnss = std::dynamic_pointer_cast<mvsim::GNSS>(
+			world.getListOfVehicles().begin()->second->getSensors().at(0));
+		ASSERT_(gnss);
+		mrpt::random::CRandomGenerator rng;
+		for (const auto& [dx, dy] :
+			 std::vector<std::pair<double, double>>{{0, 0}, {350, 0}, {0, 350}, {-300, 250}})
+		{
+			const double x = g.utmRef.x + dx;
+			const double y = g.utmRef.y + dy;
+			const auto obs = gnss->simulateReading(
+				mrpt::poses::CPose3D(x, y, 120.0, 0, 0, 0), 0.5, mrpt::Clock::now(), rng,
+				0.0 /* noiseless */);
+			ASSERT_(obs && obs->has_GGA_datum());
+			const auto& f = obs->getMsgByClass<mrpt::obs::gnss::Message_NMEA_GGA>().fields;
+			// Back to UTM, with the forward projection:
+			double ux = 0;
+			double uy = 0;
+			int zone = 0;
+			char band = 0;
+			mrpt::topography::GeodeticToUTM(
+				f.latitude_degrees, f.longitude_degrees, ux, uy, zone, band);
+			EXPECT_NEAR(zone, g.utm_zone, 0.1);
+			EXPECT_LT(std::hypot(ux - x, uy - y), 0.01);
+			EXPECT_LT(std::abs(f.altitude_meters - 120.0), 0.01);
+		}
+	};
+	try
+	{
+		testUtmWorld(37.65, -2.07, -0.568);
+		testUtmWorld(-33.9, 18.4, -1.451);
 	}
 	catch (const std::exception& e)
 	{
