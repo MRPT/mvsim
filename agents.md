@@ -162,7 +162,7 @@ Exact analytic ray casting, no Box2D/GUI/ZMQ dependency (only `mrpt-math`, `mrpt
 ## ROS 2 node (`mvsim_node_src/`)
 
 - `mvsim_node_main.cpp` — entry point
-- `mvsim_node.cpp` — `MvSimNode` class wrapping `World`, publishing sensor observations as ROS topics, subscribing to `cmd_vel`, advertising TF transforms and ROS 2 parameters.
+- `mvsim_node.cpp`: `MvSimNode` class wrapping `World`, publishing sensor observations as ROS topics (from a 4-thread pool; IMU and GNSS from their own single thread, so they keep their order), subscribing to `cmd_vel`, advertising TF transforms and ROS 2 parameters.
 - `mvsim_node_src/include/` — node header
 
 **As fast as possible:** `realtime_factor<=0` (node parameter and `launch_world.launch.py` argument) or `--realtime-factor 0` (`mvsim launch`) runs fixed chunks of physics steps back to back; OpenGL sensors already block the simulation until rendered, and the node also waits for its sensor publication queue (back-pressure), so no sensor data is skipped.
