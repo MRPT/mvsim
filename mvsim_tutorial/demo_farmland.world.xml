@@ -7,23 +7,27 @@
 	  orthophoto with their LiDAR heights, and Cadastre building footprints. See
 	  generate_demo_farmland_assets.py.
 
-	  World frame: X/Y along the UTM zone 30N grid (ETRS89), origin at
-	  E=582350 N=4166545, so the GNSS readings match the real place.
+	  World frame: X/Y along the UTM zone 30N grid axes (ETRS89), scaled by
+	  1.000449 to true meters (grid and height scale factor), origin at
+	  E=582350 N=4166545, so the GNSS readings match the real place. ETRS89
+	  coordinates are used as WGS84 (they differ by about 1 m, irrelevant here).
 	  demo_farmland_roads.geojson has the drivable road graph (route graph in
 	  the GeoJSON format of nav2_route) in WGS84 longitude/latitude.
 
 	  A pickup with a 3D LiDAR, an IMU, a low-cost GNSS receiver (meters of slowly
 	  varying error) and wheel odometry with systematic errors drives a 1.1 km
-	  loop (definitions/trajectories/farmland_loop.trajectory.xml) unattended.
-	  To teleoperate it instead, set the environment variable:
+	  loop (definitions/trajectories/farmland_loop.trajectory.xml, derived from
+	  OpenStreetMap data, ODbL) unattended. To teleoperate it instead, set the
+	  environment variable:
 	      MVSIM_DEMO_TRAJECTORY=0
 
-	  Data: (c) Instituto Geografico Nacional (PNOA, CC BY 4.0),
-	  (c) Direccion General del Catastro, (c) OpenStreetMap contributors (ODbL).
+	  Data: (c) Instituto Geografico Nacional (PNOA orthophoto and LiDAR, CC BY 4.0;
+	  PNOA-LiDAR also (c) Junta de Andalucia, REDIAM), (c) Direccion General del
+	  Catastro, (c) OpenStreetMap contributors (ODbL).
 	-->
 
 	<!-- Georeferenced coordinates of the world origin, for the GNSS sensor.
-	     The rotation is the UTM grid convergence at this place. -->
+	     The rotation is minus the UTM grid convergence at this place (+0.570 deg). -->
 	<georeference>
 		<latitude>37.642359769</latitude>
 		<longitude>-2.066569888</longitude>
@@ -92,7 +96,8 @@
 	</element>
 
 	<!-- Trees and buildings: one mesh each, in world coordinates. Visual only:
-	     cameras and 3D LiDARs see them, but they do not collide. -->
+	     the cameras and 3D LiDARs of the simulator see them, but they do not
+	     collide; mvsim-dataset-gen does not ray-trace them (intangible blocks). -->
 	<block name="trees">
 		<intangible>true</intangible>
 		<init_pose>0 0 0</init_pose>
@@ -122,16 +127,16 @@
 	</if>
 
 	<vehicle name="r1" class="pickup">
-		<!-- At the start of the loop, heading east. Its z, above the terrain, is
-		     replaced by the terrain height below it. -->
-		<init_pose3d>-233.3 -37.4 40.0 -32 0 0</init_pose3d>
+		<!-- At the first waypoint of the loop, heading along its first segment.
+		     Its z, above the terrain, is replaced by the terrain height below it. -->
+		<init_pose3d>-232.23 -36.91 40.0 -22.8 0 0</init_pose3d>
 
 		<!-- Wheel odometry with systematic errors (distance and heading scale),
 		     set with MVSIM_ODOM_X_MULTIPLIER and MVSIM_ODOM_YAW_MULTIPLIER -->
 		<odometry x_multiplier="$env{MVSIM_ODOM_X_MULTIPLIER|1.02}" y_multiplier="1.0"
 			yaw_multiplier="$env{MVSIM_ODOM_YAW_MULTIPLIER|0.97}" />
 
-		<!-- 64-ring 3D LiDAR on the roof -->
+		<!-- 3D LiDAR on the roof: 64 rings, 22.5 deg vertical FOV -->
 		<include file="../definitions/ouster-os1.sensor.xml"
 			sensor_name="lidar1"
 			vert_nrays="64"
