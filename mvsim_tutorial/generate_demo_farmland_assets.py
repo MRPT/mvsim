@@ -101,6 +101,8 @@ DRIVABLE = {"tertiary", "unclassified", "residential", "service", "track"}
 # Tree crowns end at least this far outside the tree-free band of drivable roads [m]
 # (a vehicle a few meters off its lane must not drive its sensors into them):
 TREE_ROAD_CLEARANCE = 1.0
+# Crown rings of the tree meshes reach up to this times the crown radius:
+CROWN_MAX_SCALE = 1.15
 # Roads are graded flat across their half width (above), then blended back into
 # the natural terrain over this distance [m]; their longitudinal profile is the
 # terrain under the centerline, smoothed with this sigma [m]:
@@ -311,8 +313,11 @@ def load_roads(osm_file):
         if "highway" not in tags:
             continue
         pts = [nodes[nd.get("ref")] for nd in w.findall("nd") if nd.get("ref") in nodes]
+        # One-way roads: 1 along the OSM way, -1 against it, 0 two-way:
+        oneway = {"yes": 1, "true": 1, "1": 1, "-1": -1, "reverse": -1}.get(tags.get("oneway", ""), 0)
         roads.append({"id": "osm_" + w.get("id"), "type": tags["highway"],
-                      "name": tags.get("name", ""), "surface": tags.get("surface", ""), "utm": pts})
+                      "name": tags.get("name", ""), "surface": tags.get("surface", ""), "utm": pts,
+                      "oneway": oneway})
     for k, lane in enumerate(EXTRA_LANES):
         roads.append({"id": "lane_%d" % k, "type": lane["type"], "name": lane["name"],
                       "surface": lane.get("surface", ""),
@@ -469,9 +474,14 @@ def route_graph_geojson(graph, junctions, to_lonlat):
         meta = {"road": r["id"], "type": r["type"],
                 "width": 2 * ROAD_HALF_WIDTH.get(r["type"], 3.0),
                 "lane_offset": LANE_OFFSET.get(r["type"], LANE_OFFSET_DEFAULT)}
+        oneway = r.get("oneway", 0)
         for a, b in zip(ids, ids[1:]):
-            if a != b:
-                edges += [(a, b, meta), (b, a, meta)]
+            if a == b:
+                continue
+            if oneway >= 0:
+                edges.append((a, b, meta))
+            if oneway <= 0:
+                edges.append((b, a, meta))
     ll = to_lonlat(nodes)
     features = [{"type": "Feature", "properties": {"id": i, "frame": "wgs84"},
                  "geometry": {"type": "Point", "coordinates": p}} for i, p in enumerate(ll)]
@@ -688,8 +698,12 @@ def simplify_polyline(p, tolerance, keep):
         if b <= a + 1:
             return
         ab = p[b] - p[a]
-        d = np.abs(ab[0] * (p[a + 1:b, 1] - p[a, 1]) - ab[1] * (p[a + 1:b, 0] - p[a, 0]))
-        d /= max(math.hypot(*ab), 1e-9)
+        if math.hypot(*ab) < 1e-6:
+            # Closed piece (same end points): distances to that point
+            d = np.hypot(p[a + 1:b, 0] - p[a, 0], p[a + 1:b, 1] - p[a, 1])
+        else:
+            d = np.abs(ab[0] * (p[a + 1:b, 1] - p[a, 1]) - ab[1] * (p[a + 1:b, 0] - p[a, 0]))
+            d /= math.hypot(*ab)
         i = a + 1 + int(np.argmax(d))
         if d[i - a - 1] > tolerance:
             out.add(i)
@@ -890,7 +904,7 @@ def detect_trees(ortho_rgb, grids, roads, footprints):
     keep = grids.cell(x, y, ndimage.maximum_filter(grids.bh, size=3)) < 2.0
     keep &= dist_to_polylines(x, y, roads) > radius * 0.5
     drivable = [r for r in roads if r["type"] in DRIVABLE]
-    keep &= dist_to_polylines(x, y, drivable) > radius + TREE_ROAD_CLEARANCE
+    keep &= dist_to_polylines(x, y, drivable) > CROWN_MAX_SCALE * radius + TREE_ROAD_CLEARANCE
     keep &= ~points_in_any_polygon(x, y, footprints, margin=1.0)
     return np.c_[x, y, height, radius][keep]
 
@@ -931,7 +945,7 @@ def tree_mesh(trees, grids, to_world, seed=0):
         for ring, (el, bright) in enumerate(rings):
             for k in range(nseg):
                 a = rot + (k + 0.5 * ring) * 2 * math.pi / nseg
-                rr = r * math.cos(el) * rng.uniform(0.85, 1.15)
+                rr = r * math.cos(el) * rng.uniform(2.0 - CROWN_MAX_SCALE, CROWN_MAX_SCALE)
                 verts.append((wx + rr * math.cos(a), wy + rr * math.sin(a),
                               zc + rz * math.sin(el) * rng.uniform(0.85, 1.15)))
                 colors.append(tuple(np.clip(base_col * bright, 0, 255).astype(int)))
@@ -1002,7 +1016,7 @@ def load_footprints(parts_gml, buildings_gml):
         if polygon_area(ring) < 0:
             ring = ring[::-1]
         out.append({"id": lid, "floors": int(floors), "ring": ring,
-                    "use": use.get(lid.split("_")[0], "1_residential")})
+                    "use": use.get(lid.split("_")[0]) or "1_residential"})
     return out
 
 
@@ -1100,7 +1114,7 @@ def roof_atlas(ortho, footprints, width=1024, margin=2):
         place[k] = (y, x)
         x += c1 - c0
         row_h = max(row_h, r1 - r0)
-    height = (y + row_h + 3) // 4 * 4
+    height = max((y + row_h + 3) // 4 * 4, 4)  # (no buildings: a small empty image)
     atlas = np.zeros((height, width, 3), np.uint8)
     for k, (r0, r1, c0, c1) in enumerate(boxes):
         ay, ax = place[k]
@@ -1153,7 +1167,8 @@ def building_meshes(footprints, grids, to_world, roof_uv, out_dir, texture_name)
         heights.append(h)
         zb = float(zg.min()) - 0.5
         zt = float(zg.mean()) + h
-        mat = "wall_" + fp["use"].split("_")[-1]
+        wall_use = fp["use"] if fp["use"] in WALL_COLORS else "1_residential"
+        mat = "wall_" + wall_use.split("_")[-1]
         groups.setdefault(mat, [])
         groups.setdefault("roof", [])
         wpts = [to_world(x, y) for x, y in ring]
