@@ -369,10 +369,10 @@
 	<!-- ========================
 	       Garden
 	     ======================== -->
-	<!-- Path to the front door -->
+	<!-- Path to the front door, up to the hallway floor -->
 	<element class="horizontal_plane">
 		<x_min>6.4</x_min> <y_min>-6.0</y_min>
-		<x_max>7.6</x_max> <y_max>-0.12</y_max>
+		<x_max>7.6</x_max> <y_max>0</y_max>
 		<z>0.003</z>
 		<texture>${PH}/concrete_pavers_02_diff_1k.jpg</texture>
 		<normal_map>${PH}/concrete_pavers_02_nor_gl_1k.png</normal_map>
