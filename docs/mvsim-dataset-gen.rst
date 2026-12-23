@@ -512,8 +512,11 @@ format, ``mvsim/dataset_gt/1``:
    seed: 0
    noiseless: false
    noise_scale: 1
-   georeference: {...}         # if the world has one (in UTM worlds, also
-                               # utm_zone and utm_grid_to_enu_rotation_deg)
+   georeference: {...}         # if the world has one. In UTM worlds, also
+                               # utm_zone and utm_grid_to_enu_rotation_deg:
+                               # the yaw of the world X axis (grid East) in
+                               # ENU at the reference, minus the grid
+                               # convergence (IMU orientations include it)
    sensors:
      <sensor label>:
        type: lidar3d           # lidar3d | imu | gnss | odometry | camera
