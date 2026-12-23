@@ -1,0 +1,199 @@
+<mvsim_world version="1.0">
+	<!--
+	  Georeferenced farmland: a real 700 x 610 m area of olive and almond groves,
+	  farmhouses, local roads and dirt tracks near Velez-Rubio (Almeria, Spain),
+	  rebuilt from public data: PNOA-LiDAR terrain (1 m), PNOA orthophoto texture
+	  (0.25 m/pixel, resampled to 0.1 m with sharp road edges), trees found in the
+	  orthophoto with their LiDAR heights, and Cadastre building footprints. See
+	  generate_demo_farmland_assets.py.
+
+	  World frame: X/Y along the UTM zone 30N grid axes (ETRS89), scaled by
+	  1.000449 to true meters (grid and height scale factor), origin at
+	  E=582350 N=4166545, so the GNSS readings match the real place. ETRS89
+	  coordinates are used as WGS84 (they differ by about 1 m, irrelevant here).
+	  demo_farmland_roads.geojson has the drivable road graph (route graph in
+	  the GeoJSON format of nav2_route) in WGS84 longitude/latitude.
+
+	  A pickup with a 3D LiDAR, an IMU, a low-cost GNSS receiver (meters of slowly
+	  varying error) and wheel odometry with systematic errors drives a 1.1 km
+	  loop (definitions/trajectories/farmland_loop.trajectory.xml, derived from
+	  OpenStreetMap data, ODbL) unattended. To teleoperate it instead, set the
+	  environment variable:
+	      MVSIM_DEMO_TRAJECTORY=0
+
+	  Data: (c) Instituto Geografico Nacional (PNOA orthophoto and LiDAR, CC BY 4.0;
+	  PNOA-LiDAR also (c) Junta de Andalucia, REDIAM), (c) Direccion General del
+	  Catastro, (c) OpenStreetMap contributors (ODbL).
+	-->
+
+	<!-- Georeferenced coordinates of the world origin, for the GNSS sensor.
+	     The rotation is minus the UTM grid convergence at this place (+0.570 deg). -->
+	<georeference>
+		<latitude>37.642359769</latitude>
+		<longitude>-2.066569888</longitude>
+		<height>843.0</height>  <!-- ellipsoidal height of world z=0 -->
+		<world_to_enu_rotation_deg>-0.5701</world_to_enu_rotation_deg>
+	</georeference>
+
+	<!-- General simulation options -->
+	<simul_timestep>0</simul_timestep> <!-- 0: auto-determine -->
+	<random_seed>$env{MVSIM_RANDOM_SEED|1}</random_seed>
+
+	<!-- Optional: save all sensor data into an MRPT .rawlog dataset file: -->
+	<!-- <save_to_rawlog>farmland_dataset.rawlog</save_to_rawlog> -->
+	<!-- <save_ground_truth_trajectory>gt.txt</save_ground_truth_trajectory> -->
+
+	<gui>
+		<ortho>false</ortho>
+		<show_forces>false</show_forces>
+		<cam_distance>25</cam_distance>
+		<cam_azimuth>200</cam_azimuth>
+		<cam_elevation>20</cam_elevation>
+		<fov_deg>60</fov_deg>
+		<refresh_fps>20</refresh_fps>
+		<follow_vehicle>r1</follow_vehicle>
+		<show_trajectories>false</show_trajectories>
+	</gui>
+
+	<lights>
+		<enable_shadows>true</enable_shadows>
+		<light_azimuth_deg>-60.0</light_azimuth_deg>
+		<light_elevation_deg>50.0</light_elevation_deg>
+		<light_ambient>0.4</light_ambient>
+		<shadow_map_size>4096</shadow_map_size>
+	</lights>
+
+	<variable name="MODELS" value="https://mrpt.github.io/mvsim-models"></variable>
+	<!-- Terrain, trees and buildings (generate_demo_farmland_assets.py output). Set
+	     MVSIM_FARMLAND_ASSETS to a local directory to use a locally generated copy. -->
+	<variable name="FARMLAND_REMOTE" value="${MODELS}/farmland_velez_rubio.zip/farmland_velez_rubio"></variable>
+	<variable name="FARMLAND" value="$env{MVSIM_FARMLAND_ASSETS|${FARMLAND_REMOTE}}"></variable>
+	<variable name="USE_TRAJECTORY" value="$env{MVSIM_DEMO_TRAJECTORY|1}"></variable>
+	<variable name="CAMERA_DEPTH" value="$env{MVSIM_FARMLAND_CAMERA_DEPTH|0}"></variable>
+
+	<element class="skybox">
+		<textures>${MODELS}/skyboxes/TropicalSunnyDay.zip/TropicalSunnyDay/TropicalSunnyDay%s.jpg</textures>
+	</element>
+
+	<!-- ========================
+	       Terrain: 700x610 m
+	     ======================== -->
+	<element class="elevation_map">
+		<elevation_image>${FARMLAND}/elevation.png</elevation_image>  <!-- 16-bit -->
+		<elevation_image_min_z>-16.797</elevation_image_min_z>
+		<elevation_image_max_z>30.985</elevation_image_max_z>
+		<resolution>1.000449</resolution>  <!-- 1 m in UTM grid units -->
+		<texture_image>${FARMLAND}/texture.jpg</texture_image>
+		<texture_extension_x>700.314</texture_extension_x>
+		<texture_extension_y>610.274</texture_extension_y>
+		<corner_min_x>-350.157</corner_min_x>
+		<corner_min_y>-305.137</corner_min_y>
+		<!-- Soil grain close to the cameras -->
+		<detail_texture>${FARMLAND}/detail_texture.png</detail_texture>
+		<detail_texture_size_x>1.5</detail_texture_size_x>
+		<detail_texture_size_y>1.5</detail_texture_size_y>
+		<detail_normal_map>${FARMLAND}/detail_normal.png</detail_normal_map>
+	</element>
+
+	<!-- Trees and buildings: one mesh each, in world coordinates. Visual only:
+	     the cameras and 3D LiDARs of the simulator see them, but they do not
+	     collide; mvsim-dataset-gen does not ray-trace them (intangible blocks). -->
+	<block name="trees">
+		<intangible>true</intangible>
+		<init_pose>0 0 0</init_pose>
+		<skip_elevation_adjust />
+		<shape> <pt>-0.1 -0.1</pt> <pt>0.1 -0.1</pt> <pt>0.1 0.1</pt> <pt>-0.1 0.1</pt> </shape>
+		<visual> <model_uri>${FARMLAND}/trees.ply</model_uri> </visual>
+	</block>
+	<block name="buildings">
+		<intangible>true</intangible>
+		<init_pose>0 0 0</init_pose>
+		<skip_elevation_adjust />
+		<shape> <pt>-0.1 -0.1</pt> <pt>0.1 -0.1</pt> <pt>0.1 0.1</pt> <pt>-0.1 0.1</pt> </shape>
+		<visual> <model_uri>${FARMLAND}/buildings.obj</model_uri> </visual>
+	</block>
+
+	<!-- ========================
+	       Vehicle
+	     ======================== -->
+	<if condition="$f{USE_TRAJECTORY == 0}">
+		<include file="../definitions/pickup.vehicle.xml" />
+	</if>
+	<if condition="$f{USE_TRAJECTORY != 0}">
+		<include file="../definitions/pickup.vehicle.xml"
+			controller="trajectory" use_trajectory_file="true"
+			trajectory_file="trajectories/farmland_loop.trajectory.xml"
+		/>
+	</if>
+
+	<vehicle name="r1" class="pickup">
+		<!-- At the first waypoint of the loop, heading along its first segment.
+		     Its z, above the terrain, is replaced by the terrain height below it. -->
+		<init_pose3d>-232.23 -36.91 40.0 -22.8 0 0</init_pose3d>
+
+		<!-- Wheel odometry with systematic errors (distance and heading scale),
+		     set with MVSIM_ODOM_X_MULTIPLIER and MVSIM_ODOM_YAW_MULTIPLIER -->
+		<odometry x_multiplier="$env{MVSIM_ODOM_X_MULTIPLIER|1.02}" y_multiplier="1.0"
+			yaw_multiplier="$env{MVSIM_ODOM_YAW_MULTIPLIER|0.97}" />
+
+		<!-- 3D LiDAR on the roof: 64 rings, 22.5 deg vertical FOV -->
+		<include file="../definitions/ouster-os1.sensor.xml"
+			sensor_name="lidar1"
+			vert_nrays="64"
+			sensor_x="0.0" sensor_z="2.10"
+		/>
+		<!-- IMU at the lidar position -->
+		<include file="../definitions/imu.sensor.xml"
+			sensor_name="imu1"
+			sensor_x="0.0" sensor_z="2.10"
+			sensor_period_sec="0.01"
+		/>
+		<!-- Front camera at the top of the windshield, 90 deg horizontal field of view,
+		     looking 10 deg down (roll = -90 - tilt) -->
+		<include file="../definitions/camera.sensor.xml"
+			sensor_name="camera_front"
+			sensor_x="0.6" sensor_z="1.9"
+			sensor_roll="-100.0"
+			ncols="1280" nrows="720" cx="640" cy="360" fx="640" fy="640"
+			sensor_period_sec="0.5"
+		/>
+		<!-- Optional depth camera aligned with camera_front (same pose and intrinsics,
+		     no noise), e.g. to label its pixels: set MVSIM_FARMLAND_CAMERA_DEPTH=1 -->
+		<if condition="$f{CAMERA_DEPTH != 0}">
+			<include file="../definitions/rgbd_camera.sensor.xml"
+				sensor_name="camera_front_depth"
+				sensor_x="0.6" sensor_z="1.9" sensor_pitch="10.0"
+				sense_rgb="false" show_3d_pointcloud="false" preview_win_visible="false"
+				depth_ncols="1280" depth_nrows="720" depth_cx="640" depth_cy="360" depth_fx="640" depth_fy="640"
+				depth_clip_max="300.0" depth_noise_sigma="0" ros_depth_image_encoding="32FC1"
+				sensor_period_sec="0.5"
+			/>
+		</if>
+		<!-- Low-cost GNSS receiver: a few meters of slowly varying (time-correlated)
+		     error, plus some white noise. No RTK. The horizontal sigmas [m] and the
+		     correlation time [s] can be changed with the environment variables
+		     MVSIM_GNSS_WHITE_STD, MVSIM_GNSS_CORRELATED_STD, MVSIM_GNSS_CORRELATED_TIME. -->
+		<include file="../definitions/gnss.sensor.xml"
+			sensor_name="gps1"
+			sensor_x="-0.5" sensor_z="2.0"
+			sensor_period_sec="1.0"
+			sensor_horizontal_std_noise="$env{MVSIM_GNSS_WHITE_STD|0.5}"
+			sensor_vertical_std_noise="1.0"
+			sensor_correlated_horizontal_std="$env{MVSIM_GNSS_CORRELATED_STD|2.0}"
+			sensor_correlated_vertical_std="3.0"
+			sensor_correlated_time_constant="$env{MVSIM_GNSS_CORRELATED_TIME|120}"
+			sensor_fix_type="single"
+		/>
+		<!-- Ground truth position, as an ideal GNSS receiver at the vehicle origin
+		     (base_link), e.g. to compare it with estimates on a map -->
+		<include file="../definitions/gnss.sensor.xml"
+			sensor_name="gps_ground_truth"
+			sensor_period_sec="0.2"
+			sensor_horizontal_std_noise="0"
+			sensor_vertical_std_noise="0"
+			sensor_fix_type="rtk_fixed"
+			sensor_custom_visual="false"
+		/>
+	</vehicle>
+
+</mvsim_world>
