@@ -18,6 +18,7 @@
 #include <mrpt/version.h>
 #include <mvsim/World.h>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace mvsim;
@@ -717,14 +718,23 @@ void World::internal_simul_pre_step_terrain_elevation()
 			else if (corrs.size() == 2)
 			{
 				// Two wheels only (e.g. a differential robot): the height and roll
-				// of the line between them; no pitch information.
+				// of the rigid axle between them; no pitch information.
 				const auto& a = corrs[0];
 				const auto& b = corrs[1];
 				const double dy = b.local.y - a.local.y;
-				new_pose.z = 0.5 * (a.global.z + b.global.z);
+				const double dz = b.global.z - a.global.z;
 				new_pose.pitch = 0;
-				new_pose.roll =
-					std::abs(dy) > 1e-6 ? std::atan((b.global.z - a.global.z) / dy) : 0.0;
+				if (std::abs(dy) > 1e-6)
+				{
+					// Height at the vehicle origin (local y=0) along the axle:
+					new_pose.z = a.global.z + (0.0 - a.local.y) * dz / dy;
+					new_pose.roll = std::asin(std::clamp(dz / dy, -1.0, 1.0));
+				}
+				else
+				{
+					new_pose.z = 0.5 * (a.global.z + b.global.z);
+					new_pose.roll = 0;
+				}
 			}
 
 			veh->setPose(new_pose);
