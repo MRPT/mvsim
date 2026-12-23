@@ -129,16 +129,21 @@ void uvGradients(const mrpt::viz::TTriangle& t, TVector3Df& gradU, TVector3Df& g
 	const auto& p0 = t.vertices[0].xyzrgba.pt;
 	const auto e1 = t.vertices[1].xyzrgba.pt - p0;
 	const auto e2 = t.vertices[2].xyzrgba.pt - p0;
-	// grad = a e1 + b e2, with grad . e1 = d1 and grad . e2 = d2:
-	const float g11 = e1.dot(e1);
-	const float g12 = e1.dot(e2);
-	const float g22 = e2.dot(e2);
-	const float det = g11 * g22 - g12 * g12;
-	const auto grad = [&](float d1, float d2)
+	// grad = a e1 + b e2, with grad . e1 = d1 and grad . e2 = d2. In double
+	// precision, since the determinant cancels out for long and thin triangles:
+	const auto dot = [](const TVector3Df& a, const TVector3Df& b)
+	{ return double(a.x) * b.x + double(a.y) * b.y + double(a.z) * b.z; };
+	const double g11 = dot(e1, e1);
+	const double g12 = dot(e1, e2);
+	const double g22 = dot(e2, e2);
+	const double det = g11 * g22 - g12 * g12;
+	const auto grad = [&](double d1, double d2)
 	{
-		const float a = (g22 * d1 - g12 * d2) / det;
-		const float b = (g11 * d2 - g12 * d1) / det;
-		return e1 * a + e2 * b;
+		const double a = (g22 * d1 - g12 * d2) / det;
+		const double b = (g11 * d2 - g12 * d1) / det;
+		return TVector3Df(
+			static_cast<float>(a * e1.x + b * e2.x), static_cast<float>(a * e1.y + b * e2.y),
+			static_cast<float>(a * e1.z + b * e2.z));
 	};
 	gradU = grad(t.u(1) - t.u(0), t.u(2) - t.u(0));
 	gradV = grad(t.v(1) - t.v(0), t.v(2) - t.v(0));
@@ -235,8 +240,10 @@ Expected expectedForWall(const mvsim::VerticalPlane& w, const mrpt::viz::TTriang
 	return {"unknown", {0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
 }
 
-/** Every triangle of a wall is within its height, and none of its two faces
- * covers an opening (whose heights are above the wall base). */
+/** Every triangle of a wall is within its height, none of its two faces
+ * covers an opening (whose heights are above the wall base), and there is
+ * nothing at the wall base under openings that reach it, such as doors: it
+ * would be coplanar with the floor. */
 bool checkOpeningsCut(const mrpt::viz::CSetOfTexturedTriangles& obj, const mvsim::VerticalPlane& w)
 {
 	const TPoint3Df p0(w.x0(), w.y0(), w.z());
@@ -265,6 +272,15 @@ bool checkOpeningsCut(const mrpt::viz::CSetOfTexturedTriangles& obj, const mvsim
 			onFace = onFace && std::abs(std::abs((p - p0).dot(left)) - halfT) < tol;
 		}
 		ok = ok && zMin > w.z() - tol && zMax < w.z() + w.height() + tol;
+		const bool atBase = zMax < w.z() + tol;
+		for (const auto& o : w.openings())
+		{
+			const float o0 = o.position * len - 0.5f * o.width;
+			const float o1 = o.position * len + 0.5f * o.width;
+			const bool under =
+				atBase && o.z_min <= 0 && o.z_max > 0 && sMin < o1 - tol && sMax > o0 + tol;
+			ok = ok && !under;
+		}
 		if (!onFace)
 		{
 			continue;

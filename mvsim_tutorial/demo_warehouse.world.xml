@@ -158,7 +158,8 @@
 	</element>
 	<!-- Storage hall -->
 	<element class="horizontal_plane">
-		<x_min>-15</x_min> <y_min>-13</y_min> <x_max>8</x_max> <y_max>13</y_max> <z>0.0</z>
+		<!-- Up to the outer side of the west wall, to cover the doorway -->
+		<x_min>$f{-15-0.5*${WALL_T}}</x_min> <y_min>-13</y_min> <x_max>8</x_max> <y_max>13</y_max> <z>0.0</z>
 		<texture>${PH}/hangar_concrete_floor_diff_1k.jpg</texture>
 		<normal_map>${PH}/hangar_concrete_floor_nor_gl_1k.png</normal_map>
 		<texture_size_x>2.0</texture_size_x> <texture_size_y>2.0</texture_size_y>

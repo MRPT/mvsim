@@ -603,14 +603,14 @@ void VerticalPlane::renderWallEdges(
 	const float z1 = z_ + height_;
 
 	// Spans along p0->p1 of the top (or bottom) edge: the wall length without
-	// the openings that cross that edge.
+	// the openings that cross that edge, or start at the bottom one.
 	const auto edgeSpans = [&](bool top)
 	{
 		std::vector<std::pair<float, float>> cuts;
 		for (const auto& o : openings_)
 		{
 			const bool crosses =
-				top ? o.z_min < height_ && o.z_max > height_ : o.z_min < 0.0f && o.z_max > 0.0f;
+				top ? o.z_min < height_ && o.z_max > height_ : o.z_min <= 0.0f && o.z_max > 0.0f;
 			if (crosses)
 			{
 				const float c = o.position * wall_length;
@@ -730,8 +730,9 @@ void VerticalPlane::renderOpeningReveals(
 		}
 
 		// 4. BOTTOM REVEAL (horizontal surface at bottom of opening, facing up),
-		// unless the opening goes past the bottom of the wall
-		if (opening.z_min >= 0.0f)
+		// only if there is wall below the opening: a sill at the wall base would
+		// be coplanar with the floor, and flicker (z-fighting)
+		if (opening.z_min > 0.0f)
 		{
 			addFaceQuad(
 				{withZ(opening_p0_outer, z_bottom), withZ(opening_p1_outer, z_bottom),
