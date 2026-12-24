@@ -102,9 +102,13 @@ circle, up the ramp, and stopped on it.
 .. tab-set::
     .. tab-item:: Standalone MVSim build
 
+        Assuming you compiled MVSim in the directory ``MVSIM_ROOT``,
+        with cmake build directory ``build-Release``, run:
+
         .. code-block:: bash
 
-            mvsim launch mvsim_tutorial/demo_mecanum.world.xml
+            cd MVSIM_ROOT
+            build-Release/bin/mvsim launch mvsim_tutorial/demo_mecanum.world.xml
 
     .. tab-item:: ROS 2
 
