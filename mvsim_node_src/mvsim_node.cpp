@@ -478,23 +478,27 @@ void MVSimNode::spin()
 	// the *next* spin even later -> the simulation publishes odometry/TF/sensors
 	// in multi-hundred-ms bursts instead of smoothly. Capping lets sim time fall
 	// slightly behind wall-clock under load and recover, rather than cascading.
-	if (realtime_factor_ > 0 && max_simul_catchup_time_ > 0 && incr_time > max_simul_catchup_time_)
+	// (at least one time step, see below)
+	const double timestep = mvsim_world_->get_simul_timestep();
+	const double maxCatchup = std::max(max_simul_catchup_time_, timestep);
+	if (realtime_factor_ > 0 && max_simul_catchup_time_ > 0 && incr_time > maxCatchup)
 	{
 		ROS12_WARN_THROTTLE(
 			10000,
 			"Simulation slower than real time: capping catch-up %.3f s -> %.3f "
 			"s (this spin fired %.3f s late). Reduce sensor/GUI load or raise "
 			"'max_simul_catchup_time' if this persists.",
-			incr_time, max_simul_catchup_time_, wall_gap);
-		incr_time = max_simul_catchup_time_;
+			incr_time, maxCatchup, wall_gap);
+		incr_time = maxCatchup;
 	}
 
 	// Run whole time steps only, and leave the rest for the next call: a shorter
 	// last step would make the ros2_control update period irregular.
+	// (while paused, run_simulation() ignores the time, which must be >0 anyway
+	// in case it resumes meanwhile)
 	double pendingTime = 0;
-	if (realtime_factor_ > 0)
+	if (realtime_factor_ > 0 && !paused)
 	{
-		const double timestep = mvsim_world_->get_simul_timestep();
 		const double wholeSteps = std::floor(incr_time / timestep + 1e-6) * timestep;
 		pendingTime = std::max(0.0, incr_time - wholeSteps) / realtime_factor_;
 		incr_time = wholeSteps;
