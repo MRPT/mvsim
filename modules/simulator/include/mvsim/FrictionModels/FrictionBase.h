@@ -77,6 +77,15 @@ class FrictionBase
 		double lateralMass = 0;
 		double longitudinalMass = 0;
 
+		/** Off-diagonal term of the inverse effective mass matrix of the
+		 *  chassis at the wheel contact point, in the wheel frame [1/kg]:
+		 *  the velocity change along the wheel longitudinal direction per unit
+		 *  impulse along its lateral direction (and vice versa). Its diagonal
+		 *  terms are 1/longitudinalMass and 1/lateralMass. Needed for forces
+		 *  along directions other than these two (e.g. mecanum rollers).
+		 *  Only meaningful if both masses are >0. */
+		double crossInvMass = 0;
+
 		/** Optional closed-loop motor model, only used if its damping is >0.
 		 *  Then, it replaces motorTorque in the wheel spin dynamics. */
 		MotorTorqueModel motor;
@@ -111,6 +120,10 @@ class FrictionBase
 	/** Peak friction coefficient of the model (ratio of maximum friction force
 	 *  to normal force), e.g. to estimate traction limits. */
 	virtual double peakFrictionCoefficient() const = 0;
+
+	/** Whether the model supports wheels with rollers (see
+	 *  Wheel::roller_angle). Checked when loading the vehicle. */
+	virtual bool supportsRollers() const { return false; }
 
 	bool hasLogger() const { return logger_.has_value(); }
 	void setLogger(const std::weak_ptr<CSVLogger>& logger);
@@ -182,6 +195,29 @@ class FrictionBase
 	static void solveContact(
 		const TFrictionInput& input, double otherTorque, double spinDamping, double desiredAlpha,
 		double R, double latForceToStick, const mrpt::math::TVector2D& slipVel, double maxF,
+		double& Fx, double& Fy, double& alpha);
+
+	/** Solves the contact of a wheel with rollers (mecanum or omni wheels,
+	 *  see Wheel::roller_angle): the ground pushes the wheel along the roller
+	 *  axis \f$ \mathbf{n} \f$ with the force that cancels the slip velocity
+	 *  of the contact point along that axis at the end of the step (accounting
+	 *  for the wheel spin dynamics, as solveWheelSpin(), and the chassis
+	 *  reaction, see TFrictionInput::crossInvMass). Along the perpendicular
+	 *  direction the rollers spin freely, with an optional viscous damping
+	 *  (Wheel::roller_damping). Both forces are solved together and implicitly,
+	 *  then scaled down to the friction circle of radius maxF.
+	 *  A wheel at rest is not spun by the ground against (or without) its motor
+	 *  torque, see contactHoldsWheel(): then its spin is held at zero.
+	 *  \param[in] vel_w Velocity of the wheel center, in the wheel frame
+	 *  \param[in] gravSlope_w Gravity slope force on the wheel share of the
+	 *  vehicle mass, in the wheel frame
+	 *  \param[out] Fx Longitudinal friction force (wheel frame) [N]
+	 *  \param[out] Fy Lateral friction force (wheel frame) [N]
+	 *  \param[out] alpha Wheel angular acceleration [rad/s^2]
+	 */
+	static void solveRollerContact(
+		const TFrictionInput& input, double otherTorque, double spinDamping, double R,
+		const mrpt::math::TVector2D& vel_w, const mrpt::math::TVector2D& gravSlope_w, double maxF,
 		double& Fx, double& Fy, double& alpha);
 
 	std::optional<std::weak_ptr<CSVLogger>> logger_;

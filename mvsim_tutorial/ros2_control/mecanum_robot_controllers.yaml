@@ -1,0 +1,37 @@
+# ros2_control controllers for the "mecanum_robot" vehicle (4 mecanum wheels),
+# used with: <controller class="ros2_control">
+# See jackal_controllers.yaml for the "/**/" prefix.
+/**/controller_manager:
+  ros__parameters:
+    update_rate: 100  # Hz. The simulation rate should be a multiple of this.
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    mecanum_drive_controller:
+      type: mecanum_drive_controller/MecanumDriveController
+
+/**/joint_state_broadcaster:
+  ros__parameters:
+    use_sim_time: true
+
+/**/mecanum_drive_controller:
+  ros__parameters:
+    use_sim_time: true
+    reference_timeout: 0.5
+
+    # Joint names: wheel "joint_name" attributes in the vehicle XML,
+    # or "<wheel tag>_joint" by default.
+    front_left_wheel_command_joint_name: fl_wheel_joint
+    front_right_wheel_command_joint_name: fr_wheel_joint
+    rear_right_wheel_command_joint_name: rr_wheel_joint
+    rear_left_wheel_command_joint_name: rl_wheel_joint
+
+    kinematics:
+      wheels_radius: 0.076
+      # lx + ly: distances from the vehicle center to the wheels
+      sum_of_robot_center_projection_on_X_Y_axis: 0.43
+
+    odom_frame_id: odom
+    base_frame_id: base_link
+    enable_odom_tf: true

@@ -207,8 +207,13 @@ WHEEL_TAGS = {
     'differential_4_wheels': ['lf_wheel', 'rf_wheel', 'lr_wheel', 'rr_wheel'],
     'ackermann': ['rl_wheel', 'rr_wheel', 'fl_wheel', 'fr_wheel'],
     'ackermann_drivetrain': ['rl_wheel', 'rr_wheel', 'fl_wheel', 'fr_wheel'],
+    'mecanum': ['fl_wheel', 'fr_wheel', 'rl_wheel', 'rr_wheel'],
 }
 ACKERMANN_CLASSES = ('ackermann', 'ackermann_drivetrain')
+# Roller angles of the wheels without "roller_angle_deg" [deg]:
+DEFAULT_ROLLER_ANGLES = {
+    'mecanum': {'fl_wheel': 45.0, 'fr_wheel': -45.0, 'rl_wheel': -45.0, 'rr_wheel': 45.0},
+}
 DEFAULT_BASE_FRAME = 'base_link'  # MVSim vehicle frame name, if not set
 
 
@@ -256,9 +261,14 @@ class Model:
                     f'radius is {radius:.3f}: MVSim vehicle frames are on the ground, so '
                     f'"{self.base}" should be a frame on the ground (e.g. base_footprint), '
                     f'or TFs will differ by {radius - z:.3f} m in z')
-            wheels.append({'tag': tag, 'joint': joint, 'x': x, 'y': y, 'z': z,
-                           'diameter': 2 * radius, 'width': width,
-                           'mass': self.urdf.mass(link) or 1.0})
+            wheel = {'tag': tag, 'joint': joint, 'x': x, 'y': y, 'z': z,
+                     'diameter': 2 * radius, 'width': width,
+                     'mass': self.urdf.mass(link) or 1.0}
+            # Optional roller angles (mecanum/omni wheels), wheel tag -> deg:
+            rollers = self.map.get('roller_angle_deg', {}) or {}
+            if tag in rollers:
+                wheel['roller_angle_deg'] = float(rollers[tag])
+            wheels.append(wheel)
         return wheels
 
     def _steering(self):
@@ -424,7 +434,10 @@ def generate_xml(model, out_dir='.'):
         lines.append(
             f'    <{w["tag"]} pos="{fmt(w["x"])} {fmt(w["y"])}" mass="{fmt(w["mass"])}" '
             f'width="{fmt(w["width"])}" diameter="{fmt(w["diameter"])}" '
-            f'joint_name={quoteattr(w["joint"])} />')
+            f'joint_name={quoteattr(w["joint"])}'
+            + (f' roller_angle_deg="{fmt(w["roller_angle_deg"])}"'
+               if 'roller_angle_deg' in w else '')
+            + ' />')
     for name, value in model.steering.items():
         lines.append(f'    <{name}>{fmt(value)}</{name}>')
     ch = model.chassis
@@ -517,6 +530,11 @@ def check_xml(model, xml_text, tol_pos=1e-3, tol_ang_deg=0.1):
         jn = e.attrib.get('joint_name', w['tag'] + '_joint')
         if jn != w['joint']:
             errors.append(f'Wheel <{w["tag"]}> joint_name: XML="{jn}" URDF="{w["joint"]}"')
+        default_ra = DEFAULT_ROLLER_ANGLES.get(model.dynamics, {}).get(w['tag'], 0.0)
+        ra = num(e.attrib.get('roller_angle_deg', default_ra), f'{w["tag"]} roller_angle_deg')
+        ref_ra = w.get('roller_angle_deg', default_ra)
+        if ra is not None and abs(ra - ref_ra) > tol_ang_deg:
+            errors.append(f'Wheel <{w["tag"]}> roller_angle_deg: XML={ra} mapping={ref_ra:g}')
 
     for name, ref in model.steering.items():
         e = dyn.find(name)

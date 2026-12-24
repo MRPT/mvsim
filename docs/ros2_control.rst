@@ -13,7 +13,8 @@ hardware layer: same controllers, topics and frames.
    Requires the ROS 2 node (``mvsim_node``) built with ``controller_manager`` and
    ``hardware_interface`` available (ROS 2 Humble, Jazzy and newer). Supported for
    ``differential``, ``differential_3_wheels``, ``differential_4_wheels`` (skid steer),
-   ``ackermann`` and ``ackermann_drivetrain`` vehicles (see :ref:`ros2_control_ackermann`).
+   ``mecanum`` (e.g. with ``mecanum_drive_controller``), ``ackermann`` and
+   ``ackermann_drivetrain`` vehicles (see :ref:`ros2_control_ackermann`).
    Vehicles with other controllers, and MVSim without ROS, are not affected.
 
 |
@@ -137,6 +138,10 @@ of MVSim: install them to run the Ackermann demos, e.g.
        ground, ``base_link`` above it) with :ref:`mvsim-urdf2xml`
      - ``diff_drive_controller``
      - ``/diff_drive_controller/cmd_vel``
+   * - ``mecanum_robot``
+     - ``mecanum`` (holonomic, four velocity-controlled mecanum wheels)
+     - ``mecanum_drive_controller``
+     - ``/mecanum_drive_controller/reference`` (``linear.y`` moves it sideways)
 
 .. code-block:: bash
 

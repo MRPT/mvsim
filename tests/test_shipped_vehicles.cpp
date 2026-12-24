@@ -53,6 +53,7 @@ const std::vector<ShippedVehicle> kVehicles = {
 	{"definitions/turtlebot3_burger.vehicle.xml", "turtlebot3_burger", "twist_pid", true, 0.2, 1.0},
 	{"definitions/jackal.vehicle.xml", "jackal", "twist_pid", true, 0.5, 0.5},
 	{"definitions/jackal-ellipse.vehicle.xml", "jackal", "twist_pid", true, 0.5, 0.5},
+	{"definitions/mecanum_robot.vehicle.xml", "mecanum_robot", "twist_pid", true, 0.5, 1.0},
 	{"mvsim_tutorial/urdf2xml/skid_steer_4wd.vehicle.xml", "skid_steer_4wd", "twist_pid", true, 0.5,
 	 0.5},
 	{"mvsim_tutorial/urdf2xml/jackal_from_urdf.vehicle.xml", "jackal_from_urdf", "twist_pid", true,

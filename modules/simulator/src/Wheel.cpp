@@ -8,6 +8,10 @@
   +-------------------------------------------------------------------------+ */
 
 #include <mrpt/img/TColor.h>
+#include <mrpt/math/CMatrixFixed.h>
+#include <mrpt/math/CVectorFixed.h>
+#include <mrpt/math/TPoint3D.h>
+#include <mrpt/math/geometry.h>
 #include <mrpt/version.h>
 #include <mrpt/viz/CBox.h>
 #include <mrpt/viz/CCylinder.h>
@@ -16,6 +20,7 @@
 #include <mvsim/Wheel.h>
 #include <mvsim/World.h>
 
+#include <algorithm>
 #include <cmath>
 #include <rapidxml.hpp>
 
@@ -23,6 +28,69 @@
 
 using namespace mvsim;
 using namespace std;
+
+namespace
+{
+// Default 3D model of a wheel with rollers (wheel frame: x forward, y along
+// the axle, z up): a hub and barrel-shaped rollers, each tangent to the rim,
+// with the roller angle of the one touching the ground.
+void insertRollerWheel(
+	mrpt::viz::CSetOfObjects& obj, float R, float W, double rollerAngle,
+	const mrpt::img::TColor& color)
+{
+	const auto hubColor = mrpt::img::TColor(
+		static_cast<uint8_t>((color.R + 0xc0) / 2), static_cast<uint8_t>((color.G + 0xc0) / 2),
+		static_cast<uint8_t>((color.B + 0xc0) / 2), color.A);
+
+	constexpr int numRollers = 10;
+	const float r = 0.18f * R;	// roller radius at its center
+	const float rc = R - r;	 // radius of the roller axes
+	const double sg = std::sin(rollerAngle);
+	const double cg = std::cos(rollerAngle);
+	const double L = std::min(
+		1.1 * 2 * M_PI * rc / numRollers / std::max(std::abs(sg), 1e-3),
+		W / std::max(std::abs(cg), 1e-3));
+
+	auto gl_hub = mrpt::viz::CCylinder::Create(rc - 0.6f * r, rc - 0.6f * r, 0.8f * W, 32);
+	gl_hub->setColor_u8(hubColor);
+	gl_hub->setPose(mrpt::poses::CPose3D(0, 0.4 * W, 0, 0, 0, mrpt::DEG2RAD(90)));
+	obj.insert(gl_hub);
+
+	for (int k = 0; k < numRollers; k++)
+	{
+		// The ground roller, (0, 0, -rc) with axis (-sin, cos, 0), turned
+		// about the axle:
+		const double th = 2 * M_PI * k / numRollers;
+		const double c = std::cos(th);
+		const double s = std::sin(th);
+		const mrpt::math::TVector3D a(-sg * c, cg, sg * s);
+		const mrpt::math::TVector3D p(-rc * s, 0, -rc * c);
+
+		// Two cones from the roller center to its ends:
+		for (const double side : {1.0, -1.0})
+		{
+			const mrpt::math::TVector3D z = a * side;
+			// Any unit vector normal to z, and the third axis:
+			const mrpt::math::TVector3D x0 = std::abs(z.y) < 0.9 ? mrpt::math::TVector3D(0, 1, 0)
+																 : mrpt::math::TVector3D(1, 0, 0);
+			const mrpt::math::TVector3D x = mrpt::math::crossProduct3D(x0, z).unitarize();
+			const mrpt::math::TVector3D y = mrpt::math::crossProduct3D(z, x);
+			mrpt::math::CMatrixDouble33 rot;
+			for (int i = 0; i < 3; i++)
+			{
+				rot(i, 0) = x[i];
+				rot(i, 1) = y[i];
+				rot(i, 2) = z[i];
+			}
+			auto gl_roller = mrpt::viz::CCylinder::Create(r, 0.6f * r, 0.5f * L, 12);
+			gl_roller->setColor_u8(k % 2 == 0 ? color : hubColor);
+			gl_roller->setPose(
+				mrpt::poses::CPose3D(rot, mrpt::math::CVectorFixedDouble<3>({p.x, p.y, p.z})));
+			obj.insert(gl_roller);
+		}
+	}
+}
+}  // namespace
 
 Wheel::Wheel(World* world) : CVisualObject(world) { recalcInertia(); }
 
@@ -33,6 +101,12 @@ void Wheel::getAs3DObject(mrpt::viz::CSetOfObjects& obj, [[maybe_unused]] bool i
 	if (glCustomVisual_)
 	{
 		obj.insert(glCustomVisual_);
+	}
+	else if (hasRollers())
+	{
+		insertRollerWheel(
+			obj, static_cast<float>(0.5 * diameter), static_cast<float>(width), roller_angle,
+			color);
 	}
 	else
 	{
@@ -101,6 +175,12 @@ void Wheel::loadFromXML(const rapidxml::xml_node<char>* xml_node)
 
 	parse_xmlnode_attribs(*xml_node, params_, {}, "[Wheel]");
 
+	// Rollers in the wheel plane cannot transmit any traction:
+	ASSERTMSG_(
+		!hasRollers() || std::abs(std::sin(roller_angle)) > 1e-6,
+		"[Wheel] 'roller_angle_deg' cannot be 180 deg");
+	ASSERTMSG_(roller_damping >= 0, "[Wheel] 'roller_damping' cannot be negative");
+
 	// If not manually overridden, calc automatically:
 	if (Iyy == INERTIA_NOT_SET)
 	{
@@ -149,6 +229,7 @@ std::string Wheel::asString() const
 	   << "Width: " << width << "\n"
 	   << "Mass: " << mass << "\n"
 	   << "Iyy: " << Iyy << "\n"
+	   << "Roller angle: " << mrpt::RAD2DEG(roller_angle) << " deg\n"
 	   << "Kinematic status: phi:" << mrpt::RAD2DEG(phi)
 	   << " deg "
 		  " w:"

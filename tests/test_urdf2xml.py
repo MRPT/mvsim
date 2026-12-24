@@ -169,6 +169,32 @@ class TestUrdf2Xml(unittest.TestCase):
         del mapping['steering_joints']
         self.assertEqual(set(u2x.Model(urdf, mapping).steering), {'f_wheels_x', 'f_wheels_d'})
 
+    def test_mecanum(self):
+        mapping = u2x.load_mapping(MAPPING)
+        mapping['dynamics'] = 'mecanum'
+        mapping['wheels'] = {'fl_wheel': 'front_left_wheel_joint',
+                             'fr_wheel': 'front_right_wheel_joint',
+                             'rl_wheel': 'rear_left_wheel_joint',
+                             'rr_wheel': 'rear_right_wheel_joint'}
+        urdf = u2x.Urdf(open(URDF).read())
+        # Default roller angles (+-45 deg):
+        model = u2x.Model(urdf, mapping)
+        xml = u2x.generate_xml(model)
+        self.assertIn('<dynamics class="mecanum">', xml)
+        self.assertNotIn('roller_angle_deg', xml)
+        self.assertEqual(u2x.check_xml(model, xml), [])
+        explicit = xml.replace('<fl_wheel ', '<fl_wheel roller_angle_deg="45" ')
+        self.assertEqual(u2x.check_xml(model, explicit), [])
+        bad = xml.replace('<fl_wheel ', '<fl_wheel roller_angle_deg="-45" ')
+        self.assertEqual(len(u2x.check_xml(model, bad)), 1)
+        # Omni wheels from the mapping:
+        mapping['roller_angle_deg'] = {t: 90 for t in mapping['wheels']}
+        model = u2x.Model(urdf, mapping)
+        xml = u2x.generate_xml(model)
+        self.assertEqual(xml.count('roller_angle_deg="90"'), 4)
+        self.assertEqual(u2x.check_xml(model, xml), [])
+        self.assertEqual(len(u2x.check_xml(model, xml.replace('"90"', '"45"', 1))), 1)
+
     def test_tutorial_examples_up_to_date(self):
         tutorial = os.path.join(HERE, '..', 'mvsim_tutorial')
         for name, xml in (('jackal', 'jackal_from_urdf'), ('skid_steer_4wd', 'skid_steer_4wd')):

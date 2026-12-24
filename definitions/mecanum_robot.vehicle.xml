@@ -1,0 +1,65 @@
+<!--
+  Vehicle class definition file.
+  Intended to be included into world XML files.
+  A holonomic robot with four mecanum wheels (6" wheels, 45 deg rollers).
+  Refer to mvsim_tutorial/demo_mecanum.world.xml
+-->
+<vehicle:class name="mecanum_robot">
+
+    <!--  Dynamical model -->
+    <dynamics class="mecanum">
+        <!-- Params. roller_angle_deg: angle between the axle and the axis of
+             the rollers touching the ground (these are the defaults) -->
+        <fl_wheel pos=" 0.20  0.23" mass="0.6" width="0.06" diameter="0.152" color="#ffb000" roller_angle_deg="45" />
+        <fr_wheel pos=" 0.20 -0.23" mass="0.6" width="0.06" diameter="0.152" color="#ffb000" roller_angle_deg="-45" />
+        <rl_wheel pos="-0.20  0.23" mass="0.6" width="0.06" diameter="0.152" color="#ffb000" roller_angle_deg="-45" />
+        <rr_wheel pos="-0.20 -0.23" mass="0.6" width="0.06" diameter="0.152" color="#ffb000" roller_angle_deg="45" />
+        <chassis mass="15.0" zmin="0.10" zmax="0.22" color="#3060c0">
+            <shape>
+                <pt>-0.32 -0.19</pt> <pt>0.32 -0.19</pt> <pt>0.32 0.19</pt> <pt>-0.32 0.19</pt>
+            </shape>
+        </chassis>
+
+        <!--   Motor controller -->
+        <controller class="${controller|twist_pid}">  <!-- "twist_pid", "twist_ideal", "raw" or "ros2_control" -->
+          <!-- Parameters from the mvsim-pid-tuner tool -->
+          <KP>74.8</KP>
+          <KI>10.6</KI>
+          <KD>0.0000</KD>
+          <max_torque>2.6</max_torque>
+          <!-- Joystick teleop maximum speeds (overridable via include variables) -->
+          <joyMaxLinSpeed>${joyMaxLinSpeed|1.0}</joyMaxLinSpeed>
+          <joyMaxAngSpeed>${joyMaxAngSpeed|1.0}</joyMaxAngSpeed>
+          <!-- Only for controller="ros2_control" (ROS 2 node): -->
+          <command_interface>${command_interface|velocity}</command_interface>
+          <controllers_yaml>${controllers_yaml|}</controllers_yaml>
+          <robot_description>${robot_description|generated}</robot_description>
+        </controller>
+    </dynamics>
+
+    <!-- Friction force simulation (wheels with rollers need the "default" model) -->
+    <friction class="default">
+        <mu>0.8</mu>
+        <C_damping>0.01</C_damping>
+        <C_rr>0.01</C_rr>  <!-- Rolling resistance coefficient -->
+    </friction>
+
+    <!-- Noisy odometry parameters. These are multipliers to actual SE(2) increments -->
+    <odometry
+      x_multiplier="$f{1.0+0.02*randn()}"
+      y_multiplier="$f{1.0+0.02*randn()}"
+      yaw_multiplier="$f{1.0+0.03*randn()}"
+    />
+
+    <if condition="${default_sensors|true}">
+      <!-- Sensors -->
+      <include file="lidar2d.sensor.xml"
+        sensor_x="0.28" sensor_z="0.27"
+        sensor_period_sec="0.10"
+        raytrace_3d="${lidar2d_raytrace|false}"
+        fov_degrees="${lidar2d_fov_degrees|270}"
+        sensor_name="scanner1"
+      />
+    </if>
+
+</vehicle:class>

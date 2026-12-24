@@ -22,6 +22,7 @@
 #include <mvsim/VehicleDynamics/VehicleAckermann.h>
 #include <mvsim/VehicleDynamics/VehicleAckermann_Drivetrain.h>
 #include <mvsim/VehicleDynamics/VehicleDifferential.h>
+#include <mvsim/VehicleDynamics/VehicleMecanum.h>
 #include <mvsim/World.h>
 
 #include <algorithm>
@@ -60,6 +61,7 @@ void register_all_veh_dynamics()
 	REGISTER_VEHICLE_DYNAMICS("differential_4_wheels", DynamicsDifferential_4_wheels)
 	REGISTER_VEHICLE_DYNAMICS("ackermann", DynamicsAckermann)
 	REGISTER_VEHICLE_DYNAMICS("ackermann_drivetrain", DynamicsAckermannDrivetrain)
+	REGISTER_VEHICLE_DYNAMICS("mecanum", DynamicsMecanum)
 }
 
 // Protected ctor:
@@ -468,6 +470,13 @@ VehicleBase::Ptr VehicleBase::factory(World* parent, const rapidxml::xml_node<ch
 				ASSERT_(friction);
 				veh->frictions_.push_back(friction);
 			}
+		}
+		for (size_t i = 0; i < veh->getNumWheels(); i++)
+		{
+			ASSERTMSG_(
+				!veh->getWheelInfo(i).hasRollers() || veh->frictions_.at(i)->supportsRollers(),
+				"Wheels with rollers (mecanum, omni) are only supported by the 'default' "
+				"friction model");
 		}
 	}
 
@@ -926,6 +935,11 @@ void VehicleBase::simul_pre_timestep(const TSimulContext& context)
 			const double sn = std::sin(w.yaw);
 			fi.longitudinalMass = effectiveMass(rFromCom[i], c, sn);
 			fi.lateralMass = effectiveMass(rFromCom[i], -sn, c);
+			// Cross term of the inverse mass matrix (wheel frame):
+			const auto& r = rFromCom[i];
+			const double kLon = r.x * sn - r.y * c;
+			const double kLat = r.x * c + r.y * sn;
+			fi.crossInvMass = kLon * kLat / Icom;
 		}
 
 		// Share of the gravity force along the ground plane (vehicle frame):
@@ -1602,8 +1616,11 @@ void VehicleBase::setPoseAndVelocity(
 	for (size_t i = 0; i < wheels_info_.size(); i++)
 	{
 		auto& w = wheels_info_[i];
-		const double vLong = std::cos(w.yaw) * vels[i].x + std::sin(w.yaw) * vels[i].y;
-		w.setW(vLong / (0.5 * w.diameter));
+		const double c = std::cos(w.yaw);
+		const double sn = std::sin(w.yaw);
+		const double vLong = c * vels[i].x + sn * vels[i].y;
+		const double vLat = -sn * vels[i].x + c * vels[i].y;
+		w.setW(w.noSlipRimSpeed(vLong, vLat) / (0.5 * w.diameter));
 	}
 
 	// The jump is not a motion of the vehicle:

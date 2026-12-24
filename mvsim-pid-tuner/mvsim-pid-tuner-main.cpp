@@ -9,8 +9,9 @@
 // mvsim-pid-tuner: tunes the twist PID controller of a vehicle definition.
 //
 // Each candidate set of gains drives the vehicle (in an empty world) through
-// twist command profiles (stop-and-go, S-curve, forward/backward, and spinning
-// in place for differential robots), at the requested time steps and also on a
+// twist command profiles (stop-and-go, S-curve, forward/backward, spinning in
+// place for differential and mecanum robots, and sideways and diagonal motions
+// for mecanum robots), at the requested time steps and also on a
 // low-friction ground. The cost is the velocity tracking error (integral of
 // the absolute error of the actual chassis velocity), penalizing overshoot,
 // vehicles that do not stop, and instability. The best gains of a coarse grid
@@ -24,6 +25,7 @@
 #include <mvsim/VehicleDynamics/VehicleAckermann.h>
 #include <mvsim/VehicleDynamics/VehicleAckermann_Drivetrain.h>
 #include <mvsim/VehicleDynamics/VehicleDifferential.h>
+#include <mvsim/VehicleDynamics/VehicleMecanum.h>
 #include <mvsim/World.h>
 
 #include <CLI/CLI.hpp>
@@ -54,6 +56,7 @@ struct Segment
 	double duration;
 	double vx;
 	double w;
+	double vy = 0;	// holonomic vehicles only
 };
 
 struct Profile
@@ -70,9 +73,9 @@ struct Condition
 
 struct RunResult
 {
-	double iaeVx = 0;  // integral of |vx - vx_cmd|
+	double iaeVx = 0;  // integral of |(vx,vy) - (vx,vy)_cmd|
 	double iaeW = 0;  // integral of |w - w_cmd|
-	double overshoot = 0;  // max relative overshoot in the vx steps
+	double overshoot = 0;  // max relative overshoot in the linear velocity steps
 	double endSpeed = 0;  // |v| + |w|*halfLength at the end (stopped?)
 	bool valid = true;	// false on NaN or exceptions
 };
@@ -88,9 +91,10 @@ struct Evaluation
 
 struct VehicleInfo
 {
-	std::string dynClass;  // "differential", "ackermann" or "ackermann_drivetrain"
+	std::string dynClass;  // "differential", "ackermann", "ackermann_drivetrain", "mecanum"
 	size_t numWheels = 0;
-	double halfLength = 0;	// half track (differential) or wheelbase (Ackermann) [m]
+	// half track (differential), wheelbase (Ackermann) or lx+ly (mecanum) [m]
+	double halfLength = 0;
 	double minTurnRadius = 0;  // Ackermann only [m]
 	double xmlKP = 0;
 	double xmlKI = 0;
@@ -202,7 +206,8 @@ bool setupController(mvsim::VehicleBase& v, const Gains* g, VehicleInfo* info)
 		}
 		return true;
 	}
-	return setupPid<DynamicsAckermann, DynamicsAckermann::ControllerTwistFrontSteerPID>(
+	return setupPid<DynamicsMecanum, DynamicsMecanum::ControllerTwistPID>(v, g, info) ||
+		   setupPid<DynamicsAckermann, DynamicsAckermann::ControllerTwistFrontSteerPID>(
 			   v, g, info) ||
 		   setupPid<
 			   DynamicsAckermannDrivetrain,
@@ -223,8 +228,11 @@ RunResult runProfile(
 
 		for (const auto& s : profile.segments)
 		{
-			ctrl->setTwistCommand(mrpt::math::TTwist2D(s.vx, 0, s.w));
-			const double step = s.vx - veh->getRefVelocityLocal().vx;
+			ctrl->setTwistCommand(mrpt::math::TTwist2D(s.vx, s.vy, s.w));
+			const auto v0 = veh->getRefVelocityLocal();
+			const double stepX = s.vx - v0.vx;
+			const double stepY = s.vy - v0.vy;
+			const double step = std::hypot(stepX, stepY);
 			const int n = static_cast<int>(std::round(s.duration / cond.dt));
 			for (int k = 0; k < n; k++)
 			{
@@ -235,11 +243,13 @@ RunResult runProfile(
 					res.valid = false;
 					return res;
 				}
-				res.iaeVx += std::abs(vel.vx - s.vx) * cond.dt;
+				res.iaeVx += std::hypot(vel.vx - s.vx, vel.vy - s.vy) * cond.dt;
 				res.iaeW += std::abs(vel.omega - s.w) * cond.dt;
-				if (std::abs(step) > 0.05)
+				if (step > 0.05)
 				{
-					res.overshoot = std::max(res.overshoot, (vel.vx - s.vx) / step);
+					// Along the step direction:
+					const double over = (vel.vx - s.vx) * stepX + (vel.vy - s.vy) * stepY;
+					res.overshoot = std::max(res.overshoot, over / (step * step));
 				}
 			}
 		}
@@ -326,8 +336,8 @@ VehicleInfo inspectVehicle(const std::string& xmlFile, const std::string& cls, d
 	if (!setupController(*veh, nullptr, &info))
 	{
 		THROW_EXCEPTION(
-			"Unsupported vehicle dynamics: differential, ackermann and "
-			"ackermann_drivetrain are supported.");
+			"Unsupported vehicle dynamics: differential, ackermann, "
+			"ackermann_drivetrain and mecanum are supported.");
 	}
 	info.numWheels = veh->getNumWheels();
 	world->run_simulation(dt);	// computes the wheel loads
@@ -342,6 +352,16 @@ VehicleInfo inspectVehicle(const std::string& xmlFile, const std::string& cls, d
 		{
 			driven = {0, 1, 2, 3};
 		}
+	}
+	else if (dynamic_cast<mvsim::DynamicsMecanum*>(veh.get()))
+	{
+		info.dynClass = "mecanum";
+		for (size_t i = 0; i < info.numWheels; i++)
+		{
+			const auto& w = veh->getWheelInfo(i);
+			info.halfLength = std::max(info.halfLength, std::abs(w.x) + std::abs(w.y));
+		}
+		driven = {0, 1, 2, 3};
 	}
 	else
 	{
@@ -395,9 +415,16 @@ std::vector<Profile> makeProfiles(const VehicleInfo& info, double v, double radi
 		{"s_curve",
 		 {{2.0, v, 0}, {tq, v, w}, {2 * tq, v, -w}, {tq, v, w}, {2.0, v, 0}, {3.0, 0, 0}}},
 		{"fwd_back", {{4.0, v, 0}, {4.0, -v, 0}, {3.0, 0, 0}}}};
-	if (info.dynClass == "differential")
+	if (info.dynClass == "differential" || info.dynClass == "mecanum")
 	{
 		profiles.push_back({"spin", {{2 * M_PI / spinRate, 0, spinRate}, {3.0, 0, 0}}});
+	}
+	if (info.dynClass == "mecanum")
+	{
+		const double d = v / std::sqrt(2.0);
+		profiles.push_back(
+			{"sideways", {{3.0, 0, 0, v}, {2.0, 0, 0}, {3.0, 0, 0, -v}, {3.0, 0, 0}}});
+		profiles.push_back({"diagonal", {{3.0, d, 0, d}, {3.0, -d, 0, d}, {3.0, 0, 0}}});
 	}
 	return profiles;
 }
@@ -454,10 +481,11 @@ int main(int argc, char** argv)
 		app.add_option(
 			"-r,--radius", radius,
 			"Turn radius of the S-curve profile [m]. Default: 2 times the minimum turn radius "
-			"(Ackermann) or 1.5 m (differential).");
+			"(Ackermann) or 1.5 m (differential, mecanum).");
 		double spinRate = 1.0;
 		app.add_option(
-			"--spin-rate", spinRate, "Angular speed of the spin profile (differential) [rad/s]");
+			"--spin-rate", spinRate,
+			"Angular speed of the spin profile (differential, mecanum) [rad/s]");
 		std::string dts = "0.001,0.005";
 		app.add_option(
 			"-s,--sim-steps", dts, "Comma-separated simulation time steps to evaluate [s]");
@@ -487,7 +515,9 @@ int main(int argc, char** argv)
 
 		if (radius <= 0)
 		{
-			radius = info.dynClass == "differential" ? 1.5 : 2.0 * info.minTurnRadius;
+			radius = info.dynClass == "ackermann" || info.dynClass == "ackermann_drivetrain"
+						 ? 2.0 * info.minTurnRadius
+						 : 1.5;
 		}
 		if (maxTorque <= 0)
 		{
@@ -505,7 +535,11 @@ int main(int argc, char** argv)
 			info.dynClass.c_str(), info.numWheels, info.tractionTorque);
 		std::printf(
 			"  Profiles: speed=%.3g m/s, turn radius=%.3g m%s. max_torque=%.4g N.m\n", speed,
-			radius, info.dynClass == "differential" ? ", spin" : "", maxTorque);
+			radius,
+			info.dynClass == "mecanum"		  ? ", spin, sideways, diagonal"
+			: info.dynClass == "differential" ? ", spin"
+											  : "",
+			maxTorque);
 
 		const auto profiles = makeProfiles(info, speed, radius, spinRate);
 		std::vector<Condition> conditions;

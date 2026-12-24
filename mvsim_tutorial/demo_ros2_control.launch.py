@@ -8,6 +8,8 @@
 #    (ackermann_drivetrain), with bicycle_steering_controller.
 #  - vehicle:=skid_steer_4wd: skid-steer robot whose vehicle definition is
 #    generated from its URDF (mvsim-urdf2xml), with diff_drive_controller.
+#  - vehicle:=mecanum_robot: holonomic robot with mecanum wheels (mecanum),
+#    with mecanum_drive_controller.
 # All of them, with joint_state_broadcaster.
 #
 # Usage:
@@ -49,6 +51,12 @@ VEHICLES = {
         'urdf': 'skid_steer_4wd.urdf',
         'controller': 'diff_drive_controller',
         'cmd_topic': '/diff_drive_controller/cmd_vel',
+    },
+    'mecanum_robot': {
+        'world': 'demo_ros2_control_mecanum.world.xml',
+        'urdf': 'mecanum_robot.urdf',
+        'controller': 'mecanum_drive_controller',
+        'cmd_topic': '/mecanum_drive_controller/reference',
     },
 }
 
