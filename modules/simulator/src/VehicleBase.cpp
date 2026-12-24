@@ -471,6 +471,13 @@ VehicleBase::Ptr VehicleBase::factory(World* parent, const rapidxml::xml_node<ch
 				veh->frictions_.push_back(friction);
 			}
 		}
+		for (size_t i = 0; i < veh->getNumWheels(); i++)
+		{
+			ASSERTMSG_(
+				!veh->getWheelInfo(i).hasRollers() || veh->frictions_.at(i)->supportsRollers(),
+				"Wheels with rollers (mecanum, omni) are only supported by the 'default' "
+				"friction model");
+		}
 	}
 
 	// Sensors: <sensor class='XXX'> entries
@@ -1609,8 +1616,11 @@ void VehicleBase::setPoseAndVelocity(
 	for (size_t i = 0; i < wheels_info_.size(); i++)
 	{
 		auto& w = wheels_info_[i];
-		const double vLong = std::cos(w.yaw) * vels[i].x + std::sin(w.yaw) * vels[i].y;
-		w.setW(vLong / (0.5 * w.diameter));
+		const double c = std::cos(w.yaw);
+		const double sn = std::sin(w.yaw);
+		const double vLong = c * vels[i].x + sn * vels[i].y;
+		const double vLat = -sn * vels[i].x + c * vels[i].y;
+		w.setW(w.noSlipRimSpeed(vLong, vLat) / (0.5 * w.diameter));
 	}
 
 	// The jump is not a motion of the vehicle:

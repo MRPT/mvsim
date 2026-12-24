@@ -7,6 +7,7 @@
   +-------------------------------------------------------------------------+ */
 
 #include <mvsim/VehicleDynamics/VehicleMecanum.h>
+#include <mvsim/World.h>
 
 #include <algorithm>
 #include <cmath>
@@ -15,6 +16,12 @@
 #include "xml_utils.h"
 
 using namespace mvsim;
+
+namespace
+{
+constexpr std::array<const char*, DynamicsMecanum::NUM_WHEELS> wheelNames = {
+	"fl", "fr", "rl", "rr"};
+}  // namespace
 
 // ---------------------------------------------------------------------------
 // raw
@@ -84,10 +91,11 @@ void DynamicsMecanum::ControllerTwistBase::teleop_interface(
 		if (in.js && in.js->axes.size() >= 2)
 		{
 			const auto& js = in.js.value();
+			// Left stick: translation. Right stick X axis (if any): rotation
+			// (axis 2 is a trigger in many gamepads, resting at -1)
 			setpoint_.vx = -js.axes[1] * joyMaxLinSpeed;
-			// Second stick (if any): lateral motion; first stick X: rotation
-			setpoint_.vy = js.axes.size() >= 4 ? -js.axes[2] * joyMaxLinSpeed : 0.0;
-			setpoint_.omega = -js.axes[0] * joyMaxAngSpeed;
+			setpoint_.vy = -js.axes[0] * joyMaxLinSpeed;
+			setpoint_.omega = js.axes.size() > 3 ? -js.axes[3] * joyMaxAngSpeed : 0.0;
 			if (js.buttons.size() > 3 && js.buttons[3])
 			{
 				setpoint_ = {0, 0, 0};
@@ -107,7 +115,8 @@ void DynamicsMecanum::ControllerTwistBase::teleop_interface(
 		"w/s=forward/backward.\n"
 		"q/e=left/right (sideways).\n"
 		"a/d=turn left/right.\n"
-		"spacebar=stop.\n";
+		"spacebar=stop.\n"
+		"Joystick: left stick=move, right stick=turn.\n";
 	out.append_gui_lines += mrpt::format(
 		"setpoint: vx=%.03f vy=%.03f m/s omega=%.03f deg/s\n", sp.vx, sp.vy,
 		mrpt::RAD2DEG(sp.omega));
@@ -123,14 +132,44 @@ void DynamicsMecanum::ControllerTwistPID::control_step(
 	const auto wSp = veh_.wheelSpeedsForTwist(sp);
 	const double dt = ci.context.dt;
 
+	// Wheel speed setpoints at their radius [m/s], optionally filtered:
 	constexpr double zero_threshold = 0.001;  // m/s
 	bool setpointIsZero = true;
+	std::array<double, NUM_WHEELS> spVel{};
 	for (size_t i = 0; i < NUM_WHEELS; i++)
 	{
-		const double R = 0.5 * veh_.getWheelInfo(i).diameter;
-		if (std::abs(wSp[i] * R) >= zero_threshold)
+		auto& pid = PIDs_[i];
+		pid.KP = KP;
+		pid.KI = KI;
+		pid.KD = KD;
+		pid.N = N;
+		pid.max_out = max_torque;
+		pid.enable_antiwindup = enable_antiwindup;
+		pid.enable_reference_filter = enable_reference_filter;
+		pid.reference_filter_tau = reference_filter_tau;
+		pid.reference_filter_order = reference_filter_order;
+
+		spVel[i] = pid.filterReference(wSp[i] * 0.5 * veh_.getWheelInfo(i).diameter, dt);
+		if (std::abs(spVel[i]) >= zero_threshold)
 		{
 			setpointIsZero = false;
+		}
+	}
+
+	// Slope feedforward, in the PID output units (forward positive):
+	std::array<double, NUM_WHEELS> ff{};
+	if (enable_feedforward)
+	{
+		const b2Body* body = veh_.getBox2DChassisBody();
+		const auto& down = veh_.getSlopeDirection();
+		const double mg = body->GetMass() * veh_.parent()->get_gravity();
+		const b2Vec2 com = body->GetLocalCenter();
+		const double Fx = -mg * down.x;
+		const double Fy = -mg * down.y;
+		const auto F = veh_.rimForcesForWrench(Fx, Fy, com.x * Fy - com.y * Fx);
+		for (size_t i = 0; i < NUM_WHEELS; i++)
+		{
+			ff[i] = feedforward_gain * 0.5 * veh_.getWheelInfo(i).diameter * F[i];
 		}
 	}
 
@@ -140,17 +179,9 @@ void DynamicsMecanum::ControllerTwistPID::control_step(
 	{
 		const auto& wheel = veh_.getWheelInfo(i);
 		const double R = 0.5 * wheel.diameter;
-		const double spVel = wSp[i] * R;
 		const double actVel = wheel.getW() * R;
 
 		auto& pid = PIDs_[i];
-		pid.KP = KP;
-		pid.KI = KI;
-		pid.KD = KD;
-		pid.N = N;
-		pid.max_out = max_torque;
-		pid.enable_antiwindup = enable_antiwindup;
-
 		double sens = 0;
 		auto& motor = co.wheel_motors[i];
 		if (setpointIsZero)
@@ -158,14 +189,14 @@ void DynamicsMecanum::ControllerTwistPID::control_step(
 			// Braking toward a full stop: proportional action only (see the
 			// differential twist_pid controller).
 			pid.reset();
-			co.wheel_torques[i] = std::clamp(KP * actVel, -maxT, maxT);
-			motor.unsaturated = -KP * actVel;
+			co.wheel_torques[i] = std::clamp(KP * actVel - ff[i], -maxT, maxT);
+			motor.unsaturated = ff[i] - KP * actVel;
 			sens = KP;
 		}
 		else
 		{
 			// "-" because tau<0 makes the vehicle move forwards:
-			co.wheel_torques[i] = -pid.compute(spVel - actVel, dt);
+			co.wheel_torques[i] = -pid.compute(spVel[i] - actVel, dt, ff[i]);
 			motor.unsaturated = pid.lastUnsaturatedOutput();
 			sens = pid.lastOutputSensitivity();
 		}
@@ -179,11 +210,12 @@ void DynamicsMecanum::ControllerTwistPID::control_step(
 	{
 		if (logger->isActive())
 		{
-			static const char* names[NUM_WHEELS] = {"fl", "fr", "rl", "rr"};
 			for (size_t i = 0; i < NUM_WHEELS; i++)
 			{
-				logger->updateColumn(std::string("pid_sp_w_") + names[i], wSp[i]);
-				logger->updateColumn(std::string("pid_torque_") + names[i], co.wheel_torques[i]);
+				logger->updateColumn(std::string("pid_sp_w_") + wheelNames[i], wSp[i]);
+				logger->updateColumn(
+					std::string("pid_torque_") + wheelNames[i], co.wheel_torques[i]);
+				logger->updateColumn(std::string("pid_feedforward_") + wheelNames[i], ff[i]);
 			}
 		}
 	}
@@ -206,6 +238,11 @@ void DynamicsMecanum::ControllerTwistPID::load_config(const rapidxml::xml_node<c
 	params["N"] = TParamEntry("%lf", &N);
 	params["max_torque"] = TParamEntry("%lf", &max_torque);
 	params["enable_antiwindup"] = TParamEntry("%bool", &enable_antiwindup);
+	params["enable_feedforward"] = TParamEntry("%bool", &enable_feedforward);
+	params["feedforward_gain"] = TParamEntry("%lf", &feedforward_gain);
+	params["enable_reference_filter"] = TParamEntry("%bool", &enable_reference_filter);
+	params["reference_filter_tau"] = TParamEntry("%lf", &reference_filter_tau);
+	params["reference_filter_order"] = TParamEntry("%d", &reference_filter_order);
 	params["joyMaxLinSpeed"] = TParamEntry("%lf", &joyMaxLinSpeed);
 	params["joyMaxAngSpeed"] = TParamEntry("%lf", &joyMaxAngSpeed);
 

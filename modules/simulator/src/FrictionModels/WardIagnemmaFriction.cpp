@@ -53,11 +53,6 @@ WardIagnemmaFriction::WardIagnemmaFriction(
 mrpt::math::TVector2D WardIagnemmaFriction::evaluate_friction(
 	const FrictionBase::TFrictionInput& input) const
 {
-	ASSERTMSG_(
-		!input.wheel.hasRollers(),
-		"Wheels with rollers (mecanum, omni) are only supported by the "
-		"'default' friction model");
-
 	// Rotate wheel velocity vector from veh. frame => wheel frame
 	const mrpt::poses::CPose2D wRot(0, 0, input.wheel.yaw);
 	const mrpt::poses::CPose2D wRotInv(0, 0, -input.wheel.yaw);

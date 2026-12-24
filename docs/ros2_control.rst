@@ -138,6 +138,10 @@ of MVSim: install them to run the Ackermann demos, e.g.
        ground, ``base_link`` above it) with :ref:`mvsim-urdf2xml`
      - ``diff_drive_controller``
      - ``/diff_drive_controller/cmd_vel``
+   * - ``mecanum_robot``
+     - ``mecanum`` (holonomic, four velocity-controlled mecanum wheels)
+     - ``mecanum_drive_controller``
+     - ``/mecanum_drive_controller/reference`` (``linear.y`` moves it sideways)
 
 .. code-block:: bash
 

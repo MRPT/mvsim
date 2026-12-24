@@ -187,14 +187,16 @@ void FrictionBase::solveRollerContact(
 	const mrpt::math::TVector2D& vel_w, const mrpt::math::TVector2D& gravSlope_w, double maxF,
 	double& Fx, double& Fy, double& alpha)
 {
+	using mrpt::math::TVector2D;
+
 	const double dt = input.context.dt;
 	const double gamma = input.wheel.roller_angle;
 	ASSERT_(gamma != 0);
 
 	// Roller axis (the only direction the ground can push the wheel along),
 	// and the free rolling direction of the rollers, in the wheel frame:
-	const mrpt::math::TVector2D n(-std::sin(gamma), std::cos(gamma));
-	const mrpt::math::TVector2D t(std::cos(gamma), std::sin(gamma));
+	const TVector2D n(-std::sin(gamma), std::cos(gamma));
+	const TVector2D t(std::cos(gamma), std::sin(gamma));
 
 	// Inverse effective mass matrix of the chassis at the contact point, in
 	// the wheel frame (zero if the chassis does not react to the wheel
@@ -203,65 +205,91 @@ void FrictionBase::solveRollerContact(
 	const double Wxx = chassisReacts ? 1.0 / input.longitudinalMass : 0.0;
 	const double Wyy = chassisReacts ? 1.0 / input.lateralMass : 0.0;
 	const double Wxy = chassisReacts ? input.crossInvMass : 0.0;
-	const auto W = [&](const mrpt::math::TVector2D& u, const mrpt::math::TVector2D& v)
+	const auto W = [&](const TVector2D& u, const TVector2D& v)
 	{ return u.x * (Wxx * v.x + Wxy * v.y) + u.y * (Wxy * v.x + Wyy * v.y); };
-	const auto dot = [](const mrpt::math::TVector2D& u, const mrpt::math::TVector2D& v)
-	{ return u.x * v.x + u.y * v.y; };
-
-	// Slip velocity of the contact point (wheel frame):
-	const mrpt::math::TVector2D slip(vel_w.x - input.wheel.getW() * R, vel_w.y);
+	const auto dot = [](const TVector2D& u, const TVector2D& v) { return u.x * v.x + u.y * v.y; };
 
 	// Gravity along the slope accelerates the chassis within the step:
-	const mrpt::math::TVector2D g = chassisReacts ? gravSlope_w : mrpt::math::TVector2D(0, 0);
+	const TVector2D g = chassisReacts ? gravSlope_w : TVector2D(0, 0);
+	const double c = input.wheel.roller_damping;
 
-	// 1) Viscous damping of the free roller spin (explicit, from the current
-	// slip), never larger than the force that cancels that slip in the step:
+	// Forces along the roller axis (f) and the free direction (Ft) such that,
+	// at the end of the step, the contact point does not slip along n, and
+	// the roller damping opposes its slip along t (implicit, so it is passive).
+	// slip: initial slip velocity; invI: wheel spin compliance (0: the spin
+	// does not change); torque: on the wheel, other than the ground one.
+	// The slip at the end of the step is slip + dt*(b + M*(f*n + Ft*t)), with
+	// M = W + R^2*invI*ex*ex' and b = W*g - ex*R*torque*invI.
+	double f = 0;
 	double Ft = 0;
-	if (input.wheel.roller_damping > 0)
+	const auto solveForces = [&](const TVector2D& slip, double invI, double torque)
 	{
-		const double vt = dot(t, slip);
-		const double I = input.wheel.Iyy + dt * spinDamping;
-		const double invMt = W(t, t) + t.x * t.x * R * R / I;
-		Ft = -input.wheel.roller_damping * vt;
-		if (invMt > 0)
+		const auto M = [&](const TVector2D& u, const TVector2D& v)
+		{ return W(u, v) + u.x * v.x * R * R * invI; };
+		const double Mnn = M(n, n);
+		const double Mnt = M(n, t);
+		const double Mtt = M(t, t);
+		const double bn = dot(n, slip) / dt + W(n, g) - n.x * R * torque * invI;
+		const double bt = dot(t, slip) / dt + W(t, g) - t.x * R * torque * invI;
+		//  Mnn*f + Mnt*Ft = -bn
+		//  k*Mnt*f + (1 + k*Mtt)*Ft = -k*bt,  with k = c*dt
+		const double k = c * dt;
+		const double det = Mnn * (1 + k * Mtt) - k * Mnt * Mnt;
+		if (det <= 0)
 		{
-			const double FtStick = std::abs(vt) / (dt * invMt);
-			Ft = std::clamp(Ft, -FtStick, FtStick);
+			f = 0;
+			Ft = 0;
+			return;
 		}
-		Ft = std::clamp(Ft, -0.5 * maxF, 0.5 * maxF);
-	}
-	const double maxFn = std::sqrt(std::max(0.0, maxF * maxF - Ft * Ft));
+		f = (k * Mnt * bt - (1 + k * Mtt) * bn) / det;
+		Ft = k * (Mnt * bn - Mnn * bt) / det;
 
-	// 2) Force along the roller axis that cancels the slip along it at the end
-	// of the step, with the wheel spin integrated implicitly:
-	//  Iyy*alpha = torque - R*(f*n.x + Ft*t.x)
-	//  n.slip + dt*n'W(f*n + Ft*t + g) - R*dt*n.x*alpha = 0
-	const auto solve = [&](double motorTorque, double motorDamping, double& f)
-	{
-		const double I = input.wheel.Iyy + dt * (motorDamping + spinDamping);
-		const double torque = motorTorque + otherTorque - R * Ft * t.x;
-		const double num = n.x * R * torque / I - dot(n, slip) / dt - W(n, t) * Ft - W(n, g);
-		const double den = W(n, n) + n.x * n.x * R * R / I;
-		f = den > 0 ? std::clamp(num / den, -maxFn, maxFn) : 0.0;
-		alpha = (torque - R * f * n.x) / I;
+		// Coulomb limit (a smaller impulse along the same direction is still
+		// passive):
+		const double norm = std::hypot(f, Ft);
+		if (norm > maxF)
+		{
+			const double scale = maxF / norm;
+			f *= scale;
+			Ft *= scale;
+		}
 	};
 
-	double f = 0;
+	const TVector2D slip(vel_w.x - input.wheel.getW() * R, vel_w.y);
+	double torque = 0;
+	const auto solve = [&](double motorTorque, double motorDamping)
+	{
+		const double I = input.wheel.Iyy + dt * (motorDamping + spinDamping);
+		torque = motorTorque + otherTorque;
+		solveForces(slip, 1.0 / I, torque);
+		alpha = (torque - R * (f * n.x + Ft * t.x)) / I;
+	};
+
 	const auto& m = input.motor;
 	if (m.damping <= 0)
 	{
-		solve(input.motorTorque, 0, f);
+		solve(input.motorTorque, 0);
 	}
 	else
 	{
-		solve(m.unsaturated, m.damping, f);
+		solve(m.unsaturated, m.damping);
 		// If the motor would end up saturated, it applies its limit all along
 		// the step (as in solveWheelSpin()):
 		const double endTorque = m.unsaturated - m.damping * dt * alpha;
 		if (m.limit > 0 && std::abs(endTorque) > m.limit)
 		{
-			solve(endTorque > 0 ? m.limit : -m.limit, 0, f);
+			solve(endTorque > 0 ? m.limit : -m.limit, 0);
 		}
+	}
+
+	// A wheel at rest is not spun by the ground unless its motor drives it
+	// (as a non-backdrivable drivetrain or a brake): then it is stopped, and
+	// the ground force only accounts for the chassis motion.
+	if (chassisReacts && contactHoldsWheel(input, std::hypot(vel_w.x, vel_w.y), R) &&
+		alpha * torque <= 0)
+	{
+		solveForces(vel_w, 0.0, 0.0);
+		alpha = -input.wheel.getW() / dt;
 	}
 
 	Fx = f * n.x + Ft * t.x;

@@ -1,0 +1,79 @@
+<?xml version="1.0"?>
+<!--
+  Example URDF of the "mecanum_robot" MVSim vehicle, as it could be used for
+  Gazebo or real hardware: its <ros2_control> block names another hardware
+  plugin, but MVSim binds its joints to the simulated wheels by name.
+  Used by demo_ros2_control.launch.py with vehicle:=mecanum_robot robot_description:=urdf
+-->
+<robot name="mecanum_robot">
+  <link name="base_link"/>
+  <link name="chassis_link">
+    <visual><geometry><box size="0.64 0.38 0.12"/></geometry></visual>
+  </link>
+  <joint name="chassis_joint" type="fixed">
+    <parent link="base_link"/><child link="chassis_link"/>
+    <origin xyz="0 0 0.16" rpy="0 0 0"/>
+  </joint>
+  <link name="fl_wheel">
+    <visual><origin xyz="0 0 0" rpy="1.5708 0 0"/><geometry><cylinder radius="0.076" length="0.06"/></geometry></visual>
+  </link>
+  <joint name="fl_wheel_joint" type="continuous">
+    <parent link="base_link"/><child link="fl_wheel"/>
+    <origin xyz="0.20 0.23 0.076" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <link name="fr_wheel">
+    <visual><origin xyz="0 0 0" rpy="1.5708 0 0"/><geometry><cylinder radius="0.076" length="0.06"/></geometry></visual>
+  </link>
+  <joint name="fr_wheel_joint" type="continuous">
+    <parent link="base_link"/><child link="fr_wheel"/>
+    <origin xyz="0.20 -0.23 0.076" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <link name="rl_wheel">
+    <visual><origin xyz="0 0 0" rpy="1.5708 0 0"/><geometry><cylinder radius="0.076" length="0.06"/></geometry></visual>
+  </link>
+  <joint name="rl_wheel_joint" type="continuous">
+    <parent link="base_link"/><child link="rl_wheel"/>
+    <origin xyz="-0.20 0.23 0.076" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <link name="rr_wheel">
+    <visual><origin xyz="0 0 0" rpy="1.5708 0 0"/><geometry><cylinder radius="0.076" length="0.06"/></geometry></visual>
+  </link>
+  <joint name="rr_wheel_joint" type="continuous">
+    <parent link="base_link"/><child link="rr_wheel"/>
+    <origin xyz="-0.20 -0.23 0.076" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <link name="scanner1"/>
+  <joint name="scanner1_joint" type="fixed">
+    <parent link="base_link"/><child link="scanner1"/>
+    <origin xyz="0.28 0 0.27" rpy="0 0 0"/>
+  </joint>
+  <ros2_control name="GazeboSimSystem" type="system">
+    <hardware>
+      <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+    </hardware>
+    <joint name="fl_wheel_joint">
+      <command_interface name="velocity"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="fr_wheel_joint">
+      <command_interface name="velocity"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="rl_wheel_joint">
+      <command_interface name="velocity"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="rr_wheel_joint">
+      <command_interface name="velocity"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+  </ros2_control>
+</robot>

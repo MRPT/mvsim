@@ -210,6 +210,10 @@ WHEEL_TAGS = {
     'mecanum': ['fl_wheel', 'fr_wheel', 'rl_wheel', 'rr_wheel'],
 }
 ACKERMANN_CLASSES = ('ackermann', 'ackermann_drivetrain')
+# Roller angles of the wheels without "roller_angle_deg" [deg]:
+DEFAULT_ROLLER_ANGLES = {
+    'mecanum': {'fl_wheel': 45.0, 'fr_wheel': -45.0, 'rl_wheel': -45.0, 'rr_wheel': 45.0},
+}
 DEFAULT_BASE_FRAME = 'base_link'  # MVSim vehicle frame name, if not set
 
 
@@ -526,6 +530,11 @@ def check_xml(model, xml_text, tol_pos=1e-3, tol_ang_deg=0.1):
         jn = e.attrib.get('joint_name', w['tag'] + '_joint')
         if jn != w['joint']:
             errors.append(f'Wheel <{w["tag"]}> joint_name: XML="{jn}" URDF="{w["joint"]}"')
+        default_ra = DEFAULT_ROLLER_ANGLES.get(model.dynamics, {}).get(w['tag'], 0.0)
+        ra = num(e.attrib.get('roller_angle_deg', default_ra), f'{w["tag"]} roller_angle_deg')
+        ref_ra = w.get('roller_angle_deg', default_ra)
+        if ra is not None and abs(ra - ref_ra) > tol_ang_deg:
+            errors.append(f'Wheel <{w["tag"]}> roller_angle_deg: XML={ra} mapping={ref_ra:g}')
 
     for name, ref in model.steering.items():
         e = dyn.find(name)

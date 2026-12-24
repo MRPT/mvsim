@@ -63,11 +63,6 @@ double saturation(double x, double x_abs_max)
 mrpt::math::TVector2D EllipseCurveMethod::evaluate_friction(
 	const FrictionBase::TFrictionInput& input) const
 {
-	ASSERTMSG_(
-		!input.wheel.hasRollers(),
-		"Wheels with rollers (mecanum, omni) are only supported by the "
-		"'default' friction model");
-
 	// This function is called once for each wheel of the vehicle, for each simulation time step.
 
 	// Rotate wheel velocity vector from veh. frame => wheel frame

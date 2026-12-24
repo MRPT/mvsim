@@ -60,10 +60,13 @@ mrpt::math::TVector2D DefaultFriction::evaluate_friction(
 	// Mecanum/omni wheels: the ground pushes along the roller axis only:
 	if (input.wheel.hasRollers())
 	{
-		double T_rr = 0, dTrr_dw = 0;
+		double T_rr = 0;
+		double dTrr_dw = 0;
 		rollingResistance(
 			input.C_rr_override.value_or(C_rr_), partial_mass * gravity, R, w, T_rr, dTrr_dw);
-		double Fx = 0, Fy = 0, alpha = 0;
+		double Fx = 0;
+		double Fy = 0;
+		double alpha = 0;
 		solveRollerContact(
 			input, -C_damping_ * w - T_rr, C_damping_ + dTrr_dw, R, vel_w, gravSlope_w,
 			max_friction, Fx, Fy, alpha);
@@ -75,7 +78,8 @@ mrpt::math::TVector2D DefaultFriction::evaluate_friction(
 		if (logger_ && !logger_->expired())
 		{
 			auto logger = logger_->lock();
-			logger->updateColumn("desired_wheel_alpha", 0.0);
+			logger->updateColumn(
+				"desired_wheel_alpha", (input.wheel.noSlipRimSpeed(vel_w.x, vel_w.y) / R - w) / dt);
 			logger->updateColumn("wheel_lateral_friction", Fy);
 			logger->updateColumn("actual_wheel_alpha", alpha);
 			logger->updateColumn("motor_torque", input.motorTorque);

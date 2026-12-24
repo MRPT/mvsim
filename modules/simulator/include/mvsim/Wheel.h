@@ -19,6 +19,7 @@
 #include <mvsim/VisualObject.h>
 #include <mvsim/basic_types.h>
 
+#include <cmath>
 #include <cstdint>
 
 namespace mvsim
@@ -71,7 +72,8 @@ class Wheel : public CVisualObject
 	/** Mecanum/omni wheels: angle [rad] between the axis of the rollers in
 	 * contact with the ground and the wheel axle (shaft), seen from above,
 	 * positive counterclockwise (e.g. +-45 deg for mecanum wheels, 90 deg for
-	 * omni wheels). 0 (default) means a conventional wheel, without rollers.
+	 * omni wheels, which then need wheels at different yaw angles, e.g. +-45 deg
+	 * in an "X-drive"). 0 (default) means a conventional wheel, without rollers.
 	 * The ground can only push such a wheel along the roller axis: it rolls
 	 * freely in the perpendicular direction. Only the "default" friction
 	 * model supports rollers. XML: "roller_angle_deg". */
@@ -79,6 +81,14 @@ class Wheel : public CVisualObject
 
 	/** Whether this wheel has rollers, see roller_angle */
 	bool hasRollers() const { return roller_angle != 0; }
+
+	/** Speed of the wheel rim (w*R) [m/s] for which the wheel rolls without
+	 *  slipping, given the velocity (vx, vy) of its center in the wheel frame
+	 *  (for wheels with rollers, along the roller axis). */
+	double noSlipRimSpeed(double vx, double vy) const
+	{
+		return hasRollers() ? vx - vy * std::cos(roller_angle) / std::sin(roller_angle) : vx;
+	}
 
 	/** Viscous damping of the free spin of the rollers [N.s/m]: force
 	 *  opposing the velocity of the contact point along the free rolling

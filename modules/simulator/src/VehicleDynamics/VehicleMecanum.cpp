@@ -21,7 +21,9 @@ namespace
 struct WheelDefaults
 {
 	const char* tag;
-	double x, y, rollerAngleDeg;
+	double x;
+	double y;
+	double rollerAngleDeg;
 };
 constexpr std::array<WheelDefaults, DynamicsMecanum::NUM_WHEELS> wheelDefaults = {{
 	{"fl_wheel", 0.2, 0.2, 45.0},
@@ -157,10 +159,12 @@ void DynamicsMecanum::updateKinematics()
 	const double det = AtA[0][0] * (AtA[1][1] * AtA[2][2] - AtA[1][2] * AtA[2][1]) -
 					   AtA[0][1] * (AtA[1][0] * AtA[2][2] - AtA[1][2] * AtA[2][0]) +
 					   AtA[0][2] * (AtA[1][0] * AtA[2][1] - AtA[1][1] * AtA[2][0]);
+	// (relative to the product of the diagonal, an upper bound of det(A^T A),
+	// so the test does not depend on the vehicle size)
 	ASSERTMSG_(
-		std::abs(det) > 1e-12,
+		det > 1e-9 * AtA[0][0] * AtA[1][1] * AtA[2][2],
 		"[DynamicsMecanum] The vehicle twist cannot be recovered from the wheel speeds: "
-		"check the wheel positions and roller angles");
+		"check the wheel positions, yaw angles and roller angles");
 	double inv[3][3];
 	inv[0][0] = (AtA[1][1] * AtA[2][2] - AtA[1][2] * AtA[2][1]) / det;
 	inv[0][1] = (AtA[0][2] * AtA[2][1] - AtA[0][1] * AtA[2][2]) / det;
@@ -211,6 +215,19 @@ mrpt::math::TTwist2D DynamicsMecanum::twistFromWheelSpeeds(
 		}
 	}
 	return {v[0], v[1], v[2]};
+}
+
+std::array<double, DynamicsMecanum::NUM_WHEELS> DynamicsMecanum::rimForcesForWrench(
+	double Fx, double Fy, double Mz) const
+{
+	// The wrench is A' * F (virtual power), whose minimum-norm solution is
+	// F = A * (A'A)^-1 * wrench = kinPinv' * wrench:
+	std::array<double, NUM_WHEELS> F{};
+	for (size_t i = 0; i < NUM_WHEELS; i++)
+	{
+		F[i] = kinPinv_[0][i] * Fx + kinPinv_[1][i] * Fy + kinPinv_[2][i] * Mz;
+	}
+	return F;
 }
 
 mrpt::math::TTwist2D DynamicsMecanum::getVelocityLocalOdoEstimate() const

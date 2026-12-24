@@ -23,9 +23,9 @@ namespace mvsim
  *
  * Wheels: `fl_wheel`, `fr_wheel`, `rl_wheel`, `rr_wheel` (front/rear,
  * left/right), with default roller angles +45, -45, -45 and +45 deg (the usual
- * "X" layout: the rollers touching the ground form an X seen from above), so
- * that, without slip, each wheel spin speed w_i (rad/s) for a vehicle twist
- * (vx, vy, omega) is:
+ * layout: seen from above, the rollers on top of the wheels form an "X", and
+ * those touching the ground a diamond), so that, without slip, each wheel spin
+ * speed w_i (rad/s) for a vehicle twist (vx, vy, omega) is:
  *
  *  - FL: w*R = vx - vy - (lx+ly)*omega
  *  - FR: w*R = vx + vy + (lx+ly)*omega
@@ -34,12 +34,15 @@ namespace mvsim
  *
  * with lx, ly the longitudinal and lateral distances from the vehicle frame
  * to the wheels (as in ROS mecanum_drive_controller). Any other roller angle
- * or wheel layout can be set in the XML (`roller_angle_deg` of each wheel),
- * as long as the vehicle twist can be recovered from the wheel speeds.
+ * or wheel layout can be set in the XML (`roller_angle_deg` and yaw of each
+ * wheel, e.g. 90 deg omni wheels yawed +-45 deg for an "X-drive"), as long as
+ * the vehicle twist can be recovered from the wheel speeds.
  *
  * The ground forces on the wheels come from the friction model ("default"),
  * along the roller axis of each wheel, so the vehicle may slip, e.g. when
- * accelerating beyond the traction limits.
+ * accelerating beyond the traction limits (about mu*g/sqrt(2) forward or
+ * sideways with 45 deg rollers). A wheel at rest is held unless its motor
+ * drives it, so the vehicle does not creep on slopes.
  *
  * Controllers: `raw` (constant torques), `twist_ideal`, `twist_pid` (one PID
  * per wheel speed, the setpoints from the inverse kinematics; uses the "vy"
@@ -103,7 +106,8 @@ class DynamicsMecanum : public VehicleBase
 	};
 
 	/** Common base of the controllers that accept twist commands, with
-	 * holonomic teleoperation (w/s: vx, q/e: vy, a/d: omega) */
+	 * holonomic teleoperation (keys w/s: vx, q/e: vy, a/d: omega; joystick:
+	 * left stick for vx and vy, right stick X axis for omega) */
 	class ControllerTwistBase : public ControllerBase
 	{
 	   public:
@@ -151,12 +155,30 @@ class DynamicsMecanum : public VehicleBase
 		void load_config(const rapidxml::xml_node<char>& node) override;
 
 		/// PID controller parameters
-		double KP = 10, KI = 0, KD = 0;
+		double KP = 10;
+		double KI = 0;
+		double KD = 0;
 		/** Derivative filter coefficient (0=unfiltered, typical: 2-20) */
 		double N = 0;
 		/// Maximum abs. value torque (for clamp) [Nm]
 		double max_torque = 100;
 		bool enable_antiwindup = false;
+
+		/** Slope feedforward: the wheel torques that hold the vehicle against
+		 *  gravity along the ground (see rimForcesForWrench()) */
+		bool enable_feedforward = false;
+
+		/** Gain for slope feedforward (1.0 = full compensation) */
+		double feedforward_gain = 1.0;
+
+		/** Enable reference (setpoint) filter, see PID_Controller */
+		bool enable_reference_filter = false;
+
+		/** Time constant for reference filter [seconds] */
+		double reference_filter_tau = 0.1;
+
+		/** Order of the reference filter (1 or 2) */
+		int reference_filter_order = 1;
 
 	   protected:
 		void onStopCommand() override;
@@ -221,6 +243,11 @@ class DynamicsMecanum : public VehicleBase
 	/** Vehicle twist from the wheel spin speeds [rad/s], assuming no slip
 	 * (forward kinematics, least squares). */
 	mrpt::math::TTwist2D twistFromWheelSpeeds(const std::array<double, NUM_WHEELS>& w) const;
+
+	/** Forces at the wheel rims [N] (along their rolling direction, forward
+	 * positive) that apply the force (Fx, Fy) and the moment Mz (about the
+	 * vehicle frame origin) to the vehicle, with the minimum sum of squares. */
+	std::array<double, NUM_WHEELS> rimForcesForWrench(double Fx, double Fy, double Mz) const;
 
    protected:
 	void dynamics_load_params_from_xml(const rapidxml::xml_node<char>* xml_node) override;

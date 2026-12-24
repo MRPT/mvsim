@@ -21,7 +21,9 @@ command profiles:
 * **stop_go**: forward, stop, forward, stop, backward, stop.
 * **s_curve**: straight, left turn, right turn, left turn, straight, stop.
 * **fwd_back**: forward, then backward, then stop.
-* **spin** (differential robots only): turn in place, then stop.
+* **spin** (differential and mecanum robots): turn in place, then stop.
+* **sideways** and **diagonal** (mecanum robots only): sideways left, stop, right, stop; and
+  diagonal motions, then stop.
 
 The candidates are evaluated at each requested simulation time step (by default 1 ms and
 5 ms, the latter being the automatic time step of most worlds), and also on a low-friction
@@ -30,7 +32,8 @@ world), so the gains are robust to both.
 
 The cost of a candidate is the velocity tracking error: the integral of the absolute error of
 the actual chassis linear and angular velocities (not the wheel odometry), the latter
-weighted by half the wheel track (differential) or wheelbase (Ackermann). It is increased if
+weighted by half the wheel track (differential), half the wheelbase (Ackermann) or
+:math:`l_x+l_y` (mecanum). It is increased if
 the linear velocity overshoots more than 5%, if the vehicle does not come to a full stop, and
 candidates that become unstable are discarded.
 

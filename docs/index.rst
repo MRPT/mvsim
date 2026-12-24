@@ -52,8 +52,9 @@ accurate simulation of typical robot sensors.
 
 |
 
-- **Vehicles**: differential drive and skid steer robots, Ackermann cars with
-  mechanical differentials, trucks and tractors with trailers, optional chassis suspension.
+- **Vehicles**: differential drive and skid steer robots, holonomic robots with mecanum or
+  omni wheels, Ackermann cars with mechanical differentials, trucks and tractors with
+  trailers, optional chassis suspension.
 - **Sensors**: 2D and 3D LiDARs (including RGB-colored Ouster Rev8), RGB and depth cameras,
   IMU, and GNSS.
 - **Worlds**: warehouses, homes, greenhouses, cities and off-road terrain, with elevation maps,

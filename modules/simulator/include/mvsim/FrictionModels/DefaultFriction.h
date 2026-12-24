@@ -30,6 +30,7 @@ class DefaultFriction : public FrictionBase
 		const FrictionBase::TFrictionInput& input) const override;
 
 	double peakFrictionCoefficient() const override { return mu_; }
+	bool supportsRollers() const override { return true; }
 
    private:
 	double mu_ = 0.8;  //!< friction coefficient (non-dimensional)

@@ -121,6 +121,10 @@ class FrictionBase
 	 *  to normal force), e.g. to estimate traction limits. */
 	virtual double peakFrictionCoefficient() const = 0;
 
+	/** Whether the model supports wheels with rollers (see
+	 *  Wheel::roller_angle). Checked when loading the vehicle. */
+	virtual bool supportsRollers() const { return false; }
+
 	bool hasLogger() const { return logger_.has_value(); }
 	void setLogger(const std::weak_ptr<CSVLogger>& logger);
 
@@ -194,14 +198,16 @@ class FrictionBase
 		double& Fx, double& Fy, double& alpha);
 
 	/** Solves the contact of a wheel with rollers (mecanum or omni wheels,
-	 *  see Wheel::roller_angle): the ground force on the wheel is along the
-	 *  roller axis \f$ \mathbf{n} \f$, the one that cancels the slip
-	 *  velocity of the contact point along that axis at the end of the step
-	 *  (accounting for the wheel spin dynamics, as solveWheelSpin(), and the
-	 *  chassis reaction, see TFrictionInput::crossInvMass), clamped to maxF.
-	 *  Along the perpendicular direction the rollers spin freely, with an
-	 *  optional viscous damping (Wheel::roller_damping) within the remaining
-	 *  friction circle.
+	 *  see Wheel::roller_angle): the ground pushes the wheel along the roller
+	 *  axis \f$ \mathbf{n} \f$ with the force that cancels the slip velocity
+	 *  of the contact point along that axis at the end of the step (accounting
+	 *  for the wheel spin dynamics, as solveWheelSpin(), and the chassis
+	 *  reaction, see TFrictionInput::crossInvMass). Along the perpendicular
+	 *  direction the rollers spin freely, with an optional viscous damping
+	 *  (Wheel::roller_damping). Both forces are solved together and implicitly,
+	 *  then scaled down to the friction circle of radius maxF.
+	 *  A wheel at rest is not spun by the ground against (or without) its motor
+	 *  torque, see contactHoldsWheel(): then its spin is held at zero.
 	 *  \param[in] vel_w Velocity of the wheel center, in the wheel frame
 	 *  \param[in] gravSlope_w Gravity slope force on the wheel share of the
 	 *  vehicle mass, in the wheel frame

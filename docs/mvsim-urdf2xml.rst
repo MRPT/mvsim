@@ -48,8 +48,8 @@ Example (``mvsim_tutorial/urdf2xml/jackal_mapping.yaml``):
   class to a URDF joint. Wheel position, diameter, width (from a ``cylinder`` geometry) and
   mass come from the URDF, and the joint name is written as the wheel ``joint_name`` (used
   by :ref:`ros2_control`). Optionally, ``roller_angle_deg`` maps wheel tags to their roller
-  angle (mecanum/omni wheels, see :ref:`vehicles`); ``mecanum`` vehicles default to the
-  usual X layout.
+  angle (mecanum/omni wheels, see :ref:`vehicles`, also compared by ``--check``);
+  ``mecanum`` vehicles default to the usual +-45 deg layout.
 - Ackermann classes: the front axle position and track (``f_wheels_x``, ``f_wheels_d``)
   come from the front wheels. Optionally, ``steering_joints`` lists the URDF steering joints,
   either one central joint or the two front wheel ones, whose ``<limit>`` gives

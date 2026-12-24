@@ -284,7 +284,9 @@ turn at the same time. The rollers of each wheel can spin freely, so the ground 
 the wheel along the axis of the roller in contact with it: MVSim solves the contact force
 along that axis (Coulomb friction, implicit wheel spin, chassis reaction), and the wheel
 rolls freely in the perpendicular direction. Wheels may slip when the traction limit is
-exceeded, as conventional ones.
+exceeded, as conventional ones. A ready-to-use vehicle is shipped in
+``definitions/mecanum_robot.vehicle.xml``; try it with ``mvsim launch
+mvsim_tutorial/demo_mecanum.world.xml``.
 
 .. code-block:: xml
 
@@ -302,14 +304,22 @@ exceeded, as conventional ones.
 
 **Wheel parameters** (besides those of other vehicles):
 
-* **roller_angle_deg** - Angle between the roller axis and the wheel axle, seen from above,
-  counterclockwise [deg]. Defaults: +45 (``fl_wheel``, ``rr_wheel``) and -45 (``fr_wheel``,
-  ``rl_wheel``), the usual "X" layout. 90 deg means omni wheels. Any wheel of any vehicle
-  may have rollers, but only the ``default`` friction model supports them.
-* **roller_damping** - Optional viscous damping of the free spin of the rollers [N.s/m].
+* **roller_angle_deg** - Angle between the axis of the roller in contact with the ground and
+  the wheel axle, seen from above, counterclockwise [deg]. Defaults: +45 (``fl_wheel``,
+  ``rr_wheel``) and -45 (``fr_wheel``, ``rl_wheel``), the usual layout: seen from above, the
+  rollers on top of the wheels form an "X" (those touching the ground, a diamond). 90 deg
+  means omni wheels, which need wheels at different yaw angles (the third value of ``pos``),
+  e.g. -45, +45, +45 and -45 deg for an "X-drive": with all of them at yaw 0 the vehicle could
+  not move sideways, and loading it fails. 180 deg is not valid. Any wheel of any vehicle may
+  have rollers, but only the ``default`` friction model supports them (others fail to load).
+* **roller_damping** - Optional viscous damping of the free spin of the rollers [N.s/m],
+  integrated implicitly, so it is stable for any value and time step.
 
-**Kinematics** (X layout, :math:`l_x, l_y` the distances from the vehicle frame to the
-wheels, as in ROS ``mecanum_drive_controller``):
+Wheels with rollers get a default 3D model with visible rollers, unless they have their own
+``<visual>``.
+
+**Kinematics** (default roller angles, :math:`l_x, l_y` the distances from the vehicle frame
+to the wheels, as in ROS ``mecanum_drive_controller``):
 
 .. math::
 
@@ -324,10 +334,21 @@ slipping when :math:`n_x \omega R = \mathbf{n} \cdot \mathbf{v}_{wheel}`. MVSim 
 equations from the actual wheel poses and roller angles, uses them as inverse kinematics in
 ``twist_pid`` and solves them by least squares for the odometry.
 
-**Controllers:** ``raw`` (constant torques ``T_fl``, ``T_fr``, ``T_rl``, ``T_rr``),
-``twist_ideal``, ``twist_pid`` (one PID per wheel speed, using the ``vy`` of twist commands;
-teleop keys ``w/s`` forward, ``q/e`` sideways, ``a/d`` turn) and ``ros2_control`` (one
-joint per wheel, e.g. for ``mecanum_drive_controller``, see :ref:`ros2_control`).
+**Traction and slopes:** each wheel only pushes along its roller axis, so with 45 deg rollers
+the maximum acceleration is about :math:`\mu g / \sqrt{2}` forward or sideways, and
+:math:`\mu g / 2` diagonally (only two wheels push then). A wheel at rest is held, as by a
+non-backdrivable drivetrain or a brake, unless its motor drives it: so, as vehicles with
+conventional wheels, a mecanum vehicle stopped on a slope does not creep.
+
+**Controllers:** ``raw`` (constant torques ``T_fl``, ``T_fr``, ``T_rl``, ``T_rr`` [N.m];
+negative torques make the vehicle move forwards, as in other vehicles), ``twist_ideal``,
+``twist_pid`` (one PID per wheel speed, using the ``vy`` of twist commands, with the same
+parameters as the differential one, including the optional slope feedforward
+``enable_feedforward``/``feedforward_gain`` and reference filter; teleop keys ``w/s``
+forward, ``q/e`` sideways, ``a/d`` turn; joystick: left stick to move, right stick to turn)
+and ``ros2_control`` (one joint per wheel, e.g. for ``mecanum_drive_controller``, see
+:ref:`ros2_control`). ``mvsim-pid-tuner`` tunes the ``twist_pid`` gains, with sideways and
+diagonal motions too.
 
 4. Motor Controllers
 ----------------------
@@ -337,7 +358,7 @@ Controllers translate high-level commands (velocity, steering) into wheel torque
 Raw Controllers
 ~~~~~~~~~~~~~~~
 
-**Class:** ``raw`` (differential), ``front_steer`` (Ackermann)
+**Class:** ``raw`` (differential, mecanum), ``front_steer`` (Ackermann)
 
 Direct control of wheel torques and steering angles. User provides:
 
@@ -353,7 +374,7 @@ Direct control of wheel torques and steering angles. User provides:
 Twist PID Controllers
 ~~~~~~~~~~~~~~~~~~~~~
 
-**Class:** ``twist_pid`` (differential), ``twist_front_steer_pid`` (Ackermann)
+**Class:** ``twist_pid`` (differential, mecanum), ``twist_front_steer_pid`` (Ackermann)
 
 PID control of linear and angular velocities. Automatically computes required wheel
 torques to achieve desired twist commands.
@@ -517,7 +538,7 @@ toggled with the **"Trajectories"** item of the GUI "View" menu. Whether it star
 ros2_control
 ~~~~~~~~~~~~
 
-**Class:** ``ros2_control`` (differential, Ackermann and Ackermann with drivetrain)
+**Class:** ``ros2_control`` (differential, mecanum, Ackermann and Ackermann with drivetrain)
 
 Joint-level commands (wheel velocities or torques, and steering angles) from standard
 ros2_control controllers, through the ROS 2 node. See :ref:`ros2_control`.
