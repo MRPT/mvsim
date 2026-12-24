@@ -274,6 +274,8 @@ slip. So, when one wheel loses traction (e.g. on ice), the other one can still g
 :math:`b` times its torque, instead of the same torque as with an open differential. See
 :ref:`physics` for the equations.
 
+.. _vehicles-mecanum:
+
 Mecanum (holonomic)
 ~~~~~~~~~~~~~~~~~~~
 
@@ -286,7 +288,15 @@ along that axis (Coulomb friction, implicit wheel spin, chassis reaction), and t
 rolls freely in the perpendicular direction. Wheels may slip when the traction limit is
 exceeded, as conventional ones. A ready-to-use vehicle is shipped in
 ``definitions/mecanum_robot.vehicle.xml``; try it with ``mvsim launch
-mvsim_tutorial/demo_mecanum.world.xml``.
+mvsim_tutorial/demo_mecanum.world.xml`` (see :ref:`demo-mecanum`).
+
+.. raw:: html
+
+   <div style="width: 100%; overflow: hidden;">
+     <video controls autoplay loop muted style="width: 100%;">
+       <source src="https://mrpt.github.io/videos/mvsim_demo_mecanum.mp4" type="video/mp4">
+     </video>
+   </div>
 
 .. code-block:: xml
 
