@@ -85,6 +85,54 @@ chassis pitch when accelerating and braking, roll in turns, and bounce over the 
       :language: xml
 
 
+.. _demo-mecanum:
+
+demo_mecanum
+---------------------
+
+A holonomic robot with four :ref:`mecanum wheels <vehicles-mecanum>`
+(``definitions/mecanum_robot.vehicle.xml``), next to a narrow slot between two boxes, only
+reachable moving sideways, and a 10 deg ramp. Drive it with the keyboard (``w/s``
+forward/backward, ``q/e`` sideways, ``a/d`` turn, space to stop), a joystick, or the
+``cmd_vel`` topic in ROS 2 (``linear.y`` moves it sideways): it moves in any direction while
+turning, and it holds still when stopped on the ramp. The video shows a scripted drive:
+forward, sideways into and out of the slot, diagonal, a straight line while turning a full
+circle, up the ramp, and stopped on it.
+
+.. tab-set::
+    .. tab-item:: Standalone MVSim build
+
+        .. code-block:: bash
+
+            mvsim launch mvsim_tutorial/demo_mecanum.world.xml
+
+    .. tab-item:: ROS 2
+
+        .. code-block:: bash
+
+            ros2 launch mvsim launch_world.launch.py \
+              world_file:=$(ros2 pkg prefix mvsim)/share/mvsim/mvsim_tutorial/demo_mecanum.world.xml
+
+For ``ros2_control`` (``mecanum_drive_controller``), see :ref:`ros2_control`
+(``vehicle:=mecanum_robot``).
+
+.. raw:: html
+
+   <div style="width: 100%; overflow: hidden;">
+     <video controls autoplay loop muted style="width: 100%;">
+       <source src="https://mrpt.github.io/videos/mvsim_demo_mecanum.mp4" type="video/mp4">
+     </video>
+   </div>
+
+
+.. dropdown:: World XML code
+
+   File: `mvsim_tutorial/demo_mecanum.world.xml <https://github.com/MRPT/mvsim/blob/develop/mvsim_tutorial/demo_mecanum.world.xml>`_
+
+   .. literalinclude:: ../mvsim_tutorial/demo_mecanum.world.xml
+      :language: xml
+
+
 demo_warehouse
 ---------------------
 

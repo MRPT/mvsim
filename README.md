@@ -27,7 +27,7 @@ Key properties:
 - Works **standalone**, as a **ROS 2 node**, or embedded in a **C++ / Python** application.
 - Interactive **GUI** (world tree, object inspector, lighting controls, live camera previews), or **headless** for CI pipelines and Docker containers.
 - Multi-vehicle worlds with mutual sensing (robots see each other in LiDAR scans and camera images).
-- From small indoor robots to cars, trucks and tractors with trailers, in warehouses, homes, greenhouses, cities or off-road terrain.
+- From small indoor robots (including holonomic ones with mecanum wheels) to cars, trucks and tractors with trailers, in warehouses, homes, greenhouses, cities or off-road terrain.
 
 ---
 
@@ -39,6 +39,7 @@ Key properties:
 | `differential` | 2, 3 or 4-wheel differential drive and skid steer (e.g. TurtleBot, Jackal) |
 | `ackermann` | Car-like Ackermann steering |
 | `ackermann_drivetrain` | Ackermann + mechanical differentials (open / Torsen, 2WD / 4WD) |
+| `mecanum` | Holonomic robots with 4 mecanum or omni wheels (free rollers): moving sideways, diagonally, or turning while translating |
 | Articulated | Tractor-trailer and truck-trailer combinations, linked by joints |
 
 - Controllers: **raw torque**, **twist PID**, **ideal twist**, and **trajectory following** (exactly reproducible paths).
