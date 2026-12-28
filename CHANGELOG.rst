@@ -2,8 +2,8 @@
 Changelog for package mvsim
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.3.4 (2026-12-28)
+------------------
 * Docs: mecanum demo world video, and mecanum robots in the README (`#227 <https://github.com/MRPT/mvsim/issues/227>`_)
   - demo_worlds: new demo_mecanum section (standalone and ROS 2), with a
   video of a scripted drive.
