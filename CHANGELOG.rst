@@ -2,6 +2,201 @@
 Changelog for package mvsim
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Docs: mecanum demo world video, and mecanum robots in the README (`#227 <https://github.com/MRPT/mvsim/issues/227>`_)
+  - demo_worlds: new demo_mecanum section (standalone and ROS 2), with a
+  video of a scripted drive.
+  - vehicles: the same video and a link to the demo in the mecanum section.
+  - README: "mecanum" in the vehicle dynamics table.
+* Mecanum vehicles: wheels with rollers and a "mecanum" dynamics class (`#222 <https://github.com/MRPT/mvsim/issues/222>`_)
+  - Wheel: optional roller_angle_deg (mecanum/omni wheels) and roller_damping.
+  - Default friction: wheels with rollers are pushed along the roller axis
+  only (implicit wheel spin, motor model and chassis reaction), with passive
+  roller damping; wheels at rest are held unless their motor drives them.
+  Other friction models reject them when loading.
+  - New "mecanum" vehicle class: kinematics from wheel poses and roller
+  angles; raw, twist_ideal, twist_pid (optional slope feedforward) and
+  ros2_control controllers.
+  - Shipped mecanum_robot, demo_mecanum.world.xml and a
+  mecanum_drive_controller demo; default 3D model with rollers.
+  - mvsim-pid-tuner and mvsim-urdf2xml support mecanum vehicles.
+  - mvsim_node: in real time, run whole time steps only (never zero-length).
+  - Tests and docs.
+* Merge pull request `#226 <https://github.com/MRPT/mvsim/issues/226>`_ from MRPT/fix/door-sill-z-fighting
+  Vertical planes: no sill at doors (z-fighting with the floor)
+* Vertical planes: no sill at doors, coplanar with the floor
+  - Openings that start at the wall base (z_min=0, as most doors) got a sill
+  at the same height as the floor, which flickered (z-fighting) in all
+  doorways of walls thicker than 5 cm. Now neither the sill nor the bottom
+  cap of the wall are drawn there. Windows keep their sills.
+  - demo_home, demo_warehouse: floors also cover the wall thickness at the
+  exterior doors, where the sill hid a strip of grass.
+  - Test: nothing is drawn at the wall base under openings that reach it;
+  texture gradients in double precision, for long and thin triangles.
+* Merge pull request `#224 <https://github.com/MRPT/mvsim/issues/224>`_ from MRPT/feat/demo-farmland
+  New demo world demo_farmland: real, georeferenced farmland near Velez-Rubio (Spain)
+* Merge branch 'develop' into feat/demo-farmland
+* Merge pull request `#225 <https://github.com/MRPT/mvsim/issues/225>`_ from MRPT/fix/gnss-world-is-utm
+  UTM worlds: exact UTM to geodetic conversion for GNSS, grid convergence for IMU orientations
+* docs: meaning of utm_grid_to_enu_rotation_deg in the dataset ground truth
+* demo_farmland docs: environment variables, route graph frame and widths, how to adapt it
+  - docs: all the environment variables of the world, the "wgs84" node frame
+  of the route graph (understood by mrpt_route_planner, not by nav2_route),
+  edge widths as the tree-free band of each road, the steps to adapt the
+  generator to another place, and the REDIAM credit.
+  - agents.md: shorter paragraph on worlds of real places.
+* demo_farmland: one-way roads in the route graph, constant-speed loop, start pose on it
+  - demo_farmland_roads.geojson: the OSM extract of the area has one-way
+  roads (a roundabout, its approach carriageways and some service roads),
+  which now have only the edges along their direction, with lane offset 0
+  (84 reverse edges removed, edge ids renumbered as the generator does).
+  Nodes and geometry are unchanged.
+  - farmland_loop.trajectory.xml: times from its own waypoints with 1 ms
+  resolution (the 0.1 s rounding made segment speeds vary from 3.1 to
+  4.4 m/s); waypoints unchanged.
+  - World: the vehicle starts at the first waypoint, heading along the first
+  segment. Comments: the rotation is minus the grid convergence, the grid
+  scale, ETRS89 used as WGS84, REDIAM credit, the LiDAR vertical FOV, and
+  intangible blocks are not ray-traced by mvsim-dataset-gen.
+* Farmland generator from review: one-way roads kept, exact loop times, safer downloads and cache
+  - One-way roads (also implied by roundabouts) keep their direction through
+  the road graph, with a single edge and no lane offset in the route graph.
+  - Trajectory times from the waypoints as written, with 1 ms resolution, so
+  the speed is constant along the loop.
+  - Downloads are cached by a hash of their URL, written once complete, and
+  rejected unless they are an image or XML with the expected root (service
+  errors with HTTP 200 are not cached). Cadastre over https.
+  - Building parts not fully inside the area are skipped; areas without
+  buildings or trees write no empty mesh.
+  - The run aborts if the LAZ tiles leave part of the area without points.
+  - Roads leaving the area are cut at its edge; equal arc lengths at junctions
+  no longer break the centerline snapping.
+  - The EPSG code, world and area names and LiDAR credit are constants; it
+  writes a README.txt with the data attribution, and prints the texture
+  extension and the start pose of the vehicle.
+* UTM worlds from review: southern hemisphere test, grid convergence in the ground truth YAML, scale factor documented
+  - Test also South/West of a central meridian, checked with the forward UTM
+  projection.
+  - mvsim-dataset-gen writes utm_zone and utm_grid_to_enu_rotation_deg in UTM
+  worlds, so the ENU orientation of the IMU can be reproduced.
+  - Docs: distances of range sensors and odometry are UTM grid distances; the
+  meaning of <height> in UTM worlds.
+* UTM worlds: exact UTM to geodetic conversion for GNSS readings, grid convergence for ENU orientations
+  GNSS readings in worlds with <world_is_utm> took the UTM offsets from the
+  reference as ENU coordinates, which ignores the grid convergence and the scale
+  factor: meters of error a few hundred meters away from the reference, unless it
+  is on the central meridian. World::GeoreferenceOptions::worldToEnu() now does the
+  exact conversion, and worldToEnuRotation() gives the yaw of the world axes in ENU
+  (the grid convergence in UTM worlds) for IMU orientations. Test away from the
+  central meridian.
+* Farmland generator from review: one-way roads, closed polylines, crown extent, areas without buildings
+  - One-way OSM roads get a single edge in the route graph.
+  - Douglas-Peucker on closed road pieces measures distances to their end point.
+  - The road clearance of trees uses the full crown extent of their meshes.
+  - Buildings without a cadastral use, or an unknown one, get the residential
+  walls; an area without buildings gets a small empty roof atlas.
+* New demo world demo_farmland: 700 x 610 m of real farmland near Velez-Rubio (Spain), georeferenced
+  - Rebuilt from public data by mvsim_tutorial/generate_demo_farmland_assets.py:
+  PNOA-LiDAR terrain (16-bit, 1 m, roads graded flat), PNOA orthophoto texture
+  (0.1 m, sharp road edges, pixel classes saved), ~5000 trees at their real
+  positions and heights (crowns kept 1 m clear of the drivable roads), Cadastre
+  buildings; assets downloaded from mvsim-models (farmland_velez_rubio.zip).
+  - World X/Y along the UTM 30N grid (true meters), with its georeference, so
+  GNSS readings match the real place.
+  - A pickup with a 64-ring LiDAR, IMU, front camera, a low-cost GNSS (meters of
+  time-correlated error) and wheel odometry with systematic errors drives a
+  1.1 km loop (definitions/trajectories/farmland_loop.trajectory.xml), or is
+  teleoperated (MVSIM_DEMO_TRAJECTORY=0).
+  - demo_farmland_roads.geojson: the drivable road graph (nav2_route format,
+  WGS84 lon/lat, width and lane offset per edge; ODbL, from OpenStreetMap).
+  - Docs: demo_worlds.rst; agents.md: how to rebuild the world for another place.
+* Merge pull request `#223 <https://github.com/MRPT/mvsim/issues/223>`_ from MRPT/feat/terrain-16bit-ground-slopes
+  Terrain: 16-bit elevation maps, solid ground, slope obstacles; IMU/GNSS published in order
+* Two-wheel vehicles: height at the origin along the axle, roll from the rigid axle length
+* Terrain obstacles from review: sample the ground right above the contour on the wheels plane
+  - The ground under each chassis contour point is searched vertically above
+  its point on the wheels plane, and compared with the plane height there, so
+  a pitched vehicle neither samples it behind the contour nor biases it; the
+  Box2D obstacle fixtures are placed at the 2D chassis contour.
+  - Two-wheel vehicles without a joint take their height and roll from the
+  wheels (their pose was not updated when the wheels were at different
+  heights).
+  - Non-finite elevations are ignored; a constant elevation image is flat at
+  min_z.
+  - HumanActor: ground above its step height (a cliff) is not climbed.
+  - isSolidGround() is the last virtual of WorldElementBase.
+  - Tests: a step on a 20 deg ramp, a wall taller than the chassis, a two-wheel
+  robot crossing a ramp, a vehicle under the terrain at run time, finite
+  16-bit elevations. Docs and agents.md.
+* ROS 2 node: publish IMU and GNSS in order; more parameters in the rgbd_camera and pickup definitions
+  - IMU and GNSS observations are published from their own single thread, so
+  consumers get them in order.
+  - rgbd_camera.sensor.xml: image sizes and intrinsics are parameters.
+  - pickup.vehicle.xml: optional trajectory file for controller="trajectory".
+* Terrain: 16-bit elevation images, solid ground under the terrain, slope obstacles relative to the wheels
+  - elevation_image: 16-bit PNGs keep their resolution (decoded from memory,
+  since CImage::loadFromFile() decodes to 8 bits); image and DEM paths
+  accept remote URIs.
+  - getHighestElevationUnder(): with nothing below the query point, the lowest
+  solid ground (elevation map) above it, so a vehicle created or pushed under
+  the terrain goes back onto it.
+  - Steep-slope obstacles: the ground under each chassis contour point is
+  compared with the plane of the wheels there, not with their mean height,
+  so uniform ramps no longer act as walls.
+* Merge pull request `#220 <https://github.com/MRPT/mvsim/issues/220>`_ from MRPT/light-defaults
+  [develop] Better default light and antialiasing for camera sensors
+* Merge branch 'develop' into light-defaults
+* Merge pull request `#221 <https://github.com/MRPT/mvsim/issues/221>`_ from MRPT/demo-baked-light
+  [develop] Indoor demo worlds with precomputed light and HDR cameras
+* Unique names for downloads in progress, and a stricter test
+* Downloads replace existing empty files also on Windows
+* Fix the folder of precomputed light files in included worlds
+* Precomputed light from URLs: downloaded while loading the world
+  - The simulation does not wait for the download, which made it look too slow
+  and turned the lamps off. Without network, it works without that light, and
+  mvsim-dataset-gen stops with an error.
+  - Two processes can download the same file at once.
+  - demo_home and demo_warehouse: walls reach the upper side of the ceilings.
+* Interrupted downloads of remote resources are not used later
+* mvsim-dataset-gen: automatic antialiasing also in RGB-D cameras
+* Indoor demo worlds with precomputed light and HDR cameras
+  - <irradiance_volume> can be a URL, downloaded once and cached, as the 3D
+  models. mvsim-bake-light then asks for --output.
+  - demo_home and demo_warehouse use it, with a slab with thickness as ceiling
+  so no light leaks along the top of the walls, and with hdr cameras.
+  - The Jackal has the hdr and hdr_white_balance options for its camera.
+* Better default light and antialiasing for camera sensors
+  - RGB cameras use 4 samples per pixel by default, if MRPT supports it.
+  RGB-D cameras do not, since they would need another render for the depth.
+  - Two shadow cascades instead of one for camera sensors.
+  - The sun is lower (45 deg), warmer and less glossy by default.
+* Merge pull request `#218 <https://github.com/MRPT/mvsim/issues/218>`_ from MRPT/irradiance-volume
+  mvsim-bake-light: realistic indirect light for camera sensors
+* Ground truth: exposure adaptation also with manual exposure, since white balance uses it
+* Reset all invalid shadow distances, and stricter comparison of images in tests
+* mvsim-bake-light: exact number of rays, and checks on tiny steps and light parameters
+* mvsim-bake-light: lamp models do not hide their own light, and other fixes from review
+  - Objects that do not cast shadows do not block the direct light of lamps.
+  - The alpha channel of opaque textures is ignored.
+  - Volumes are exact in worlds with large coordinates.
+  - The warning on outdated files checks all the parameters of the lights.
+  - More reflections by default, and earlier or clearer errors.
+* mvsim-bake-light: new tool to precompute the indirect light of a world
+  It computes the light of the sky through windows, and that reflected by walls,
+  floors, and objects, for the images of camera sensors: see <irradiance_volume>
+  in <lights>.
+* Camera sensors: a single render of RGB-D images also with antialiasing
+  Their depth is then exactly the same as without it.
+* Camera sensors: antialiasing
+* dataset-gen: do not develop the pixels out of the image circle of fisheye cameras
+* Fix a compiler warning in tests
+* Camera sensors: measure the exposure of HDR images in the same way on the CPU and the GPU
+  Also forget invalid shadow distances, and do not report options without effect in the ground truth of datasets.
+* Camera sensors: high dynamic range images, and maximum shadow distance
+* agents.md: document scripts/release.py
+* Contributors: Jose Luis Blanco-Claraco, Rafael Carbonell Lázaro
+
 2.3.3 (2026-12-21)
 ------------------
 * Merge pull request `#215 <https://github.com/MRPT/mvsim/issues/215>`_ from MRPT/fix/collision-flag-and-gil
